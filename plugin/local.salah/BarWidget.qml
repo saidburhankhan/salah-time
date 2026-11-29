@@ -1272,6 +1272,16 @@ BarWidget {
           width: dayScroll.width
           spacing: Style.space(10)
 
+          // Brand motto, centred.
+          Text {
+            objectName: "salahBrandMotto"
+            anchors.horizontalCenter: parent.horizontalCenter
+            textFormat: Text.PlainText
+            text: "فصبر جميل"
+            color: root.mutedForeground
+            font.pixelSize: Style.font.body
+          }
+
           DueReminders {
             width: parent.width
             host: root

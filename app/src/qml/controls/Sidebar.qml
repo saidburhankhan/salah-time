@@ -20,30 +20,30 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: sidebar.height < 700 ? 56 : 64
             spacing: 12
-            Item {
-                width: 28
-                height: 28
-                Rectangle {
-                    width: 24
-                    height: 24
-                    radius: 12
-                    color: sidebar.win.text
-                    anchors.centerIn: parent
-                }
-                Rectangle {
-                    width: 20
-                    height: 20
-                    radius: 10
-                    color: "#1c1b18"
-                    x: 10
-                    y: 0
-                }
+            Image {
+                objectName: "sidebarLogo"
+                source: "qrc:/salah.svg"
+                sourceSize.width: 68
+                sourceSize.height: 68
+                Layout.preferredWidth: 34
+                Layout.preferredHeight: 34
+                smooth: true
             }
-            Label {
-                text: "Salah"
-                color: sidebar.win.text
-                font.pixelSize: 21
-                font.weight: Font.DemiBold
+            ColumnLayout {
+                spacing: 0
+                Label {
+                    text: "Salah"
+                    color: sidebar.win.text
+                    font.pixelSize: 21
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    objectName: "sidebarMotto"
+                    text: "فصبر جميل"
+                    color: sidebar.win.text
+                    opacity: 0.55
+                    font.pixelSize: 13
+                }
             }
         }
         SidebarItem {

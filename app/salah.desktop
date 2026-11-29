@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Salah
-Comment=Plan your day between the prayers
+Comment=فصبر جميل
 Exec=salah open
 Icon=salah
 Terminal=false

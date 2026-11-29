@@ -79,5 +79,6 @@
         <file alias="qml/controls/AppHeader.qml">qml/controls/AppHeader.qml</file>
         <file alias="qml/controls/GlobalShortcuts.qml">qml/controls/GlobalShortcuts.qml</file>
         <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="salah.svg">../salah.svg</file>
     </qresource>
 </RCC>
