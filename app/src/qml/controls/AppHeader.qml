@@ -44,6 +44,8 @@ Rectangle {
                 : header.win.page === 7 ? qsTr("Insights")
                 : header.win.page === 9 ? qsTr("Notes")
                 : header.win.page === 8 ? qsTr("Review")
+                : header.win.page === 10 ? qsTr("Reports")
+                : header.win.page === 11 ? qsTr("Checkpoint review")
                 : header.win.page === 6 ? qsTr("Goals") : qsTr("Settings")
             color: header.win.text
             font.pixelSize: 22

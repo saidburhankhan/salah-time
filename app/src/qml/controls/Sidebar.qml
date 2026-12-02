@@ -95,6 +95,24 @@ Rectangle {
             label: qsTr("Goals")
             iconKind: "goals"
         }
+        // Reports from Day 1 of the horizon; the checkpoint review only while
+        // a goal checkpoint waits for it.
+        SidebarItem {
+            objectName: "reportsSidebarItem"
+            visible: Number((backend.statusHorizon || {}).day || 0) > 0
+            appWindow: sidebar.win
+            pageIndex: 10
+            label: qsTr("Reports")
+            iconKind: "reports"
+        }
+        SidebarItem {
+            objectName: "checkpointSidebarItem"
+            visible: Number((backend.statusHorizon || {}).checkpoints_due || 0) > 0
+            appWindow: sidebar.win
+            pageIndex: 11
+            label: qsTr("Checkpoint")
+            iconKind: "checkpoint"
+        }
         SidebarItem {
             objectName: "reviewSidebarItem"
             appWindow: sidebar.win

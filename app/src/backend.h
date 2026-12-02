@@ -93,6 +93,14 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantMap horizon READ horizon NOTIFY horizonChanged)
     // horizon.colours of the calendar's range, by date: {date, day, colour, over, excused}.
     Q_PROPERTY(QVariantMap dayColours READ dayColours NOTIFY dayColoursChanged)
+    // Horizon reports by kind (day, week, month, block, horizon): the last
+    // report.* answer for the period each was asked for; a kind is missing
+    // until loaded or when the daemon lacks it.
+    Q_PROPERTY(QVariantMap horizonReports READ horizonReports NOTIFY horizonReportsChanged)
+    // checkpoint.pending (everything the checkpoint review shows) and
+    // checkpoint.reviews (past reviews, newest first).
+    Q_PROPERTY(QVariantMap checkpointPending READ checkpointPending NOTIFY checkpointPendingChanged)
+    Q_PROPERTY(QVariantList checkpointReviews READ checkpointReviews NOTIFY checkpointReviewsChanged)
 public:
     explicit Backend(QObject *parent = nullptr, const QString &program = {}, int timeoutMs = 10000,
                      const QString &socketPath = {});
@@ -151,6 +159,9 @@ public:
     QVariantMap statusHorizon() const { return m_statusHorizon; }
     QVariantMap horizon() const { return m_horizon; }
     QVariantMap dayColours() const { return m_dayColours; }
+    QVariantMap horizonReports() const { return m_horizonReports; }
+    QVariantMap checkpointPending() const { return m_checkpointPending; }
+    QVariantList checkpointReviews() const { return m_checkpointReviews; }
     QVariantList metrics() const { return m_metrics; }
     QVariantList trackingItems() const { return m_trackingItems; }
     QVariantList reportItems() const { return m_reportItems; }
@@ -299,6 +310,16 @@ public:
     Q_INVOKABLE void leaveHorizon(const QString &projectId);
     Q_INVOKABLE void excuseDay(const QString &day, const QString &reason, const QString &note = {});
     Q_INVOKABLE void unexcuseDay(const QString &day);
+    // Horizon reports and the checkpoint review (backend_horizon_reports.cpp).
+    // loadHorizonReport takes a kind and its period: a day or any day of the
+    // week (YYYY-MM-DD), a month (YYYY-MM), a block number, or "" for the
+    // current one; loadHorizonReports reloads every kind at its period.
+    // saveCheckpointReview sends one checkpoint.review for all due goals.
+    Q_INVOKABLE void loadHorizonReports();
+    Q_INVOKABLE void loadHorizonReport(const QString &kind, const QString &period = {});
+    Q_INVOKABLE void loadCheckpointPending();
+    Q_INVOKABLE void saveCheckpointReview(const QVariantList &decisions, const QString &note,
+                                          const QString &focusProjectId = {});
     Q_INVOKABLE bool loadHistoricalTaskForEdit(const QString &id, int request);
     Q_INVOKABLE ItemDraft *itemFromCurrentView(const QVariantMap &row);
     Q_INVOKABLE ItemDraft *itemForId(const QString &id);
@@ -359,6 +380,10 @@ signals:
     void statusHorizonChanged();
     void horizonChanged();
     void dayColoursChanged();
+    void horizonReportsChanged();
+    void checkpointPendingChanged();
+    void checkpointReviewsChanged();
+    void checkpointReviewFinished(bool ok, const QString &message);
     // kind: horizon, membership, leave or excuse; `message` is the error on failure.
     void horizonWriteFinished(const QString &kind, bool ok, const QString &message);
     // A resource add/edit/remove finished; `message` is the server error on failure.
@@ -393,6 +418,7 @@ private:
     QString membershipParams(const QVariantMap &fields, bool edit, QJsonObject &params) const;
     void applyStatusHorizon(const QJsonObject &status);
     void refreshHorizonViews(const QStringList &scopes);
+    void refreshHorizonReports(const QStringList &scopes);
     qint64 goalVersion(const QString &id) const;
     CoreClient::Callback sessionResponse(const QString &pendingItemId, bool announce = true);
     CoreClient::Callback statsResponse();
@@ -474,6 +500,12 @@ private:
     QString m_coloursFrom, m_coloursTo;
     quint64 m_horizonRequest = 0, m_coloursRequest = 0;
     bool m_horizonLoaded = false;
+    QVariantMap m_horizonReports, m_checkpointPending;
+    QVariantList m_checkpointReviews;
+    QHash<QString, QString> m_reportPeriods;
+    QHash<QString, quint64> m_reportRequests;
+    quint64 m_checkpointRequest = 0, m_checkpointReviewsRequest = 0;
+    bool m_reportsLoaded = false, m_checkpointLoaded = false;
     QString m_goalHistoryId;
     quint64 m_goalsRequest = 0;
     quint64 m_goalHistoryRequest = 0;

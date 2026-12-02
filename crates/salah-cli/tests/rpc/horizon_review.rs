@@ -99,6 +99,9 @@ fn goals_due_on_the_same_day_share_one_review_and_renew_restarts_the_goal() {
             (json!("Health"), json!(10))
         ]
     );
+    // status.get counts every due checkpoint for the bar and the app.
+    let status = good(&mut rpc, "status.get", json!({}));
+    assert_eq!(status["horizon"]["checkpoints_due"], 3);
     let mut fixtures = Fixtures::with_ids(&[&quran, &health, &q, &he, &score]);
     let pending = fixtures.check(
         "checkpoint_pending",
@@ -229,6 +232,8 @@ fn goals_due_on_the_same_day_share_one_review_and_renew_restarts_the_goal() {
         (&json!(1), &json!(30), &json!(7))
     );
     assert!(due(&mut rpc).is_empty(), "checkpoint 7 passed with 10");
+    let status = good(&mut rpc, "status.get", json!({}));
+    assert_eq!(status["horizon"]["checkpoints_due"], 0);
     let pending = good(&mut rpc, "checkpoint.pending", json!({}));
     assert_eq!(pending["available"], false);
     assert_eq!(pending["focus"]["name"], "Quran");

@@ -514,6 +514,12 @@ BarWidget {
     close()
   }
 
+  // The checkpoint review page (salah-app --page checkpoint).
+  function openCheckpointReview() {
+    Quickshell.execDetached(["salah-app", "--page", "checkpoint"])
+    close()
+  }
+
   function editItem(row, title) {
     var text = String(title || "").trim()
     if (text === "" || text === String(row.title || "")) return

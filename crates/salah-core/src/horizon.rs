@@ -479,6 +479,9 @@ pub struct StatusHorizon {
     pub block: Option<i64>,
     pub starts_in: Option<i64>,
     pub next_checkpoint: Option<StatusCheckpoint>,
+    /// Checkpoints due for review over every open span (`horizon.get.due`'s
+    /// length): reached, undecided and after the span's latest decision.
+    pub checkpoints_due: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -511,7 +514,14 @@ pub fn status(store: &Store, today: NaiveDate, settle: Settle) -> Result<StatusP
             });
         };
         let mut nearest: Option<StatusCheckpoint> = None;
+        let mut checkpoints_due = 0;
         for m in store.memberships(&h.id, false)? {
+            let decided: Vec<u32> = store
+                .checkpoint_decisions(&m.id)?
+                .into_iter()
+                .map(|(c, _)| c)
+                .collect();
+            checkpoints_due += due_checkpoints(&m, &decided, today).len();
             if let Some(next) = next_checkpoint(&m, today)?
                 && nearest.as_ref().is_none_or(|n| next.date < n.date)
             {
@@ -535,6 +545,7 @@ pub fn status(store: &Store, today: NaiveDate, settle: Settle) -> Result<StatusP
                 block: summary.block,
                 starts_in: h.starts_in(today),
                 next_checkpoint: nearest,
+                checkpoints_due,
             }),
             summary,
         })

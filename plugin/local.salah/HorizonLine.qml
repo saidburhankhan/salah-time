@@ -77,6 +77,22 @@ Column {
       onClicked: line.host.unexcuseToday()
     }
 
+    // A goal checkpoint waits for review: open the app's checkpoint page.
+    Button {
+      objectName: "salahCheckpointDue"
+      visible: line.summary !== null && line.summary.due > 0 && !line.choosing
+      height: Style.space(24)
+      text: line.host.tr.t("horizon.checkpointDue")
+      tooltipText: line.host.tr.t("horizon.checkpointDueHint")
+      bordered: true
+      foreground: "#c49a45"
+      fontFamily: line.fontFamily
+      fontSize: Style.font.caption
+      horizontalPadding: Style.space(6)
+      verticalPadding: 0
+      onClicked: line.host.openCheckpointReview()
+    }
+
     Button {
       visible: line.summary !== null && !line.summary.excused && !line.choosing
       height: Style.space(24)

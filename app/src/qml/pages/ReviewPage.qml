@@ -24,6 +24,9 @@ ScrollView {
     readonly property var reflection: stateFor(week)
     readonly property bool dirty: reflection.text !== reflection.saved
     readonly property var goalsMet: (summary && summary.goals_met) || []
+    // Every goal live in the week with each scored period's state.
+    readonly property var weekGoals: (summary && summary.goals) || []
+    readonly property int weekGoalsCount: summary ? (summary.goals_count ?? weekGoals.length) : 0
     readonly property int goalsMetCount: summary ? (summary.goals_met_count ?? goalsMet.length) : 0
     readonly property var noted: (summary && summary.sessions_with_notes) || []
     readonly property int notedCount: summary ? (summary.sessions_with_notes_count ?? noted.length) : 0
@@ -392,6 +395,74 @@ ScrollView {
                             }
                         }
                         Item { Layout.fillWidth: true }
+                    }
+                }
+            }
+
+            Pane {
+                objectName: "reviewGoalStates"
+                visible: page.weekGoals.length > 0
+                Layout.fillWidth: true
+                padding: 18
+                background: Card { win: page.win }
+                contentItem: ColumnLayout {
+                    spacing: 8
+                    SectionTitle {
+                        text: qsTr("Goals this week") + "  ·  " + page.weekGoalsCount
+                    }
+                    Repeater {
+                        model: page.weekGoals
+                        RowLayout {
+                            id: weekGoal
+                            required property var modelData
+                            readonly property var periods: modelData.periods || []
+                            readonly property var last: periods.length ? periods[periods.length - 1] : null
+                            readonly property var counts: modelData.counts || ({})
+                            Layout.fillWidth: true
+                            spacing: 12
+                            Label {
+                                Layout.fillWidth: true
+                                text: (weekGoal.modelData.scope_label || qsTr("All work")) + "  ·  "
+                                    + GoalText.metricName(page.win, weekGoal.modelData) + "  ·  "
+                                    + GoalText.periodText(weekGoal.modelData, qsTr("Day"), qsTr("Week"), qsTr("Month"))
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: page.win.text
+                                font.pixelSize: 13
+                            }
+                            // One dot per scored period (the week's days for a day goal).
+                            Row {
+                                spacing: 4
+                                Repeater {
+                                    model: weekGoal.periods
+                                    Rectangle {
+                                        required property var modelData
+                                        readonly property string periodState: GoalText.state(weekGoal.modelData, modelData)
+                                        width: 10
+                                        height: 10
+                                        radius: 2
+                                        color: GoalText.stateTint(periodState, "transparent")
+                                        border.width: periodState === "none" || periodState === "paused" ? 1 : 0
+                                        border.color: page.win.muted
+                                    }
+                                }
+                            }
+                            Label {
+                                Layout.preferredWidth: 190
+                                horizontalAlignment: Text.AlignRight
+                                text: weekGoal.modelData.period === "day"
+                                    ? qsTr("%1 of %2 reached").arg((weekGoal.counts.green || 0) + (weekGoal.counts.over || 0))
+                                        .arg(weekGoal.periods.length)
+                                    : weekGoal.last ? GoalText.amount(page.win, weekGoal.modelData, weekGoal.last.value) + " / "
+                                        + GoalText.amount(page.win, weekGoal.modelData, weekGoal.last.target) + "  "
+                                        + GoalText.stateText(GoalText.state(null, weekGoal.last)) : "—"
+                                textFormat: Text.PlainText
+                                color: weekGoal.modelData.period === "day" ? page.win.text
+                                    : GoalText.stateTint(weekGoal.last ? GoalText.state(null, weekGoal.last) : "none", page.win.muted)
+                                font.pixelSize: 13
+                                font.features: { "tnum": 1 }
+                            }
+                        }
                     }
                 }
             }

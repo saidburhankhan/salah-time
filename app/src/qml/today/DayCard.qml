@@ -141,6 +141,34 @@ Card {
             font.pixelSize: 12
             wrapMode: Text.WordWrap
         }
+        // Goal checkpoints wait for the checkpoint review.
+        RowLayout {
+            objectName: "horizonCheckpointDue"
+            visible: dayCard.started && dayCard.isToday && Number(dayCard.clock.checkpoints_due || 0) > 0
+            Layout.fillWidth: true
+            spacing: 8
+            Rectangle {
+                width: 8
+                height: 8
+                radius: 2
+                color: "#c49a45"
+            }
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Checkpoint review due")
+                textFormat: Text.PlainText
+                color: "#c49a45"
+                font.pixelSize: 13
+            }
+            AppButton {
+                objectName: "horizonCheckpointOpen"
+                win: dayCard.win
+                implicitHeight: 32
+                primary: true
+                text: qsTr("Review")
+                onClicked: dayCard.win.showPage("checkpoint")
+            }
+        }
         Label {
             visible: dayCard.excused && !!dayCard.excuse.note
             Layout.fillWidth: true

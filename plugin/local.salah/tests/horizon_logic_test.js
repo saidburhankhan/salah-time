@@ -77,6 +77,19 @@ test("checkpoint due today", () => {
   assert.match(logic.summary(today, strings).line, /Quran checkpoint today$/)
 })
 
+test("checkpoints due for review come from status checkpoints_due", () => {
+  assert.equal(logic.summary(horizon, strings).due, 0)
+  const due = plain(horizon)
+  due.horizon.checkpoints_due = 2
+  assert.equal(logic.summary(due, strings).due, 2)
+  delete due.horizon.checkpoints_due
+  assert.equal(logic.summary(due, strings).due, 0, "an older daemon without the field")
+  const early = plain(horizon)
+  early.horizon.day = null
+  early.horizon.starts_in = 3
+  assert.equal(logic.summary(early, strings).due, 0)
+})
+
 test("excuse reasons are the protocol's three", () => {
   assert.deepEqual(plain(logic.excuseParams("sick")), { reason: "sick" })
   assert.deepEqual(plain(logic.excuseParams("travel")), { reason: "travel" })

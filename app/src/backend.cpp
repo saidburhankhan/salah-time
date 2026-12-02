@@ -266,6 +266,7 @@ void Backend::reloadChangedScopes(const QStringList &scopes) {
     // tags, or metrics; the lists are cheap.
     loadSettings();
     refreshHorizonViews(scopes);
+    refreshHorizonReports(scopes);
     if (scopes.isEmpty() || scopes.contains("reviews") || scopes.contains("sessions") || scopes.contains("goals")
         || scopes.contains("items") || scopes.contains("projects") || scopes.contains("epics"))
         emit reviewsInvalidated();

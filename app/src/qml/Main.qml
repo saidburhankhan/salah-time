@@ -24,10 +24,12 @@ ApplicationWindow {
     Material.accent: theme.accent
     Material.roundedScale: theme.radius
 
-    // 0 Today, 1 Routines, 2 Statistics, 3 Settings, 4 an Epic, 5 Backlog, 6 Goals, 7 Insights, 8 Review, 9 Notes.
+    // 0 Today, 1 Routines, 2 Statistics, 3 Settings, 4 an Epic, 5 Backlog, 6 Goals, 7 Insights, 8 Review, 9 Notes,
+    // 10 Reports (horizon), 11 Checkpoint review.
     property int page: 0
     readonly property var pageByName: ({today: 0, backlog: 5, routines: 1, statistics: 2, insights: 7,
-                                        goals: 6, review: 8, notes: 9, settings: 3})
+                                        goals: 6, review: 8, notes: 9, settings: 3,
+                                        reports: 10, checkpoint: 11})
     // `salah-app --page <name>`; an unknown name leaves Today open.
     function showPage(name) {
         var index = pageByName[String(name)]
@@ -655,6 +657,22 @@ ApplicationWindow {
                 ReviewPage {
                     id: reviewPage
                     visible: win.page === 8
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.margins: 26
+                    win: win
+                }
+                ReportsPage {
+                    id: reportsPage
+                    visible: win.page === 10
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.margins: 26
+                    win: win
+                }
+                CheckpointPage {
+                    id: checkpointPage
+                    visible: win.page === 11
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.margins: 26

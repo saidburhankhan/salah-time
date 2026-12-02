@@ -186,5 +186,7 @@
   "horizon.reason.sick": "Sick",
   "horizon.reason.travel": "Travel",
   "horizon.reason.other": "Other",
-  "horizon.excuseHint": "An excused day is neutral for day goals and keeps the streak."
+  "horizon.excuseHint": "An excused day is neutral for day goals and keeps the streak.",
+  "horizon.checkpointDue": "Checkpoint due",
+  "horizon.checkpointDueHint": "Open the checkpoint review in Salah"
 }

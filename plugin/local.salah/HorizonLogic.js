@@ -52,6 +52,7 @@ function barMark(status, strings) {
 // The panel line: Day N · Block b · Streak s · Project checkpoint in n days.
 // Before Day 1 only "starts in n days". `strings`: {day, block, streak,
 // checkpoint, checkpointToday, startsIn, excused, reasons: {sick, travel, other}}.
+// `due` counts the checkpoints waiting for review (status `checkpoints_due`).
 function summary(status, strings) {
   var s = strings || {}
   var horizon = horizonOf(status)
@@ -60,7 +61,7 @@ function summary(status, strings) {
   if (day === null) {
     var startsIn = number(horizon.starts_in)
     return { started: false, line: startsIn === null ? "" : text(s.startsIn).replace("%1", String(startsIn)),
-      tint: "", excused: false, excuse: null, reason: "" }
+      tint: "", excused: false, excuse: null, reason: "", due: 0 }
   }
   var parts = [text(s.day).replace("%1", String(day))]
   var block = number(horizon.block)
@@ -82,7 +83,9 @@ function summary(status, strings) {
     tint: excuse ? "" : dayTint(status.day_colour, status.day_over),
     excused: !!excuse,
     excuse: excuse,
-    reason: excuse ? text(reasons[reason] || reason) : ""
+    reason: excuse ? text(reasons[reason] || reason) : "",
+    // Goal checkpoints waiting for the checkpoint review (0 when none).
+    due: Math.max(0, Math.floor(number(horizon.checkpoints_due) || 0))
   }
 }
 

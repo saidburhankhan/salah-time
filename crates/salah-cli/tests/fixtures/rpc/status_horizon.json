@@ -149,6 +149,7 @@
     "horizon": {
       "block": 1,
       "block_days": 100,
+      "checkpoints_due": 0,
       "day": 14,
       "id": "<id:1>",
       "next_checkpoint": {
