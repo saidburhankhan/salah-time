@@ -26,7 +26,6 @@ Item {
     }
   })
   readonly property string fontFamily: host.bar ? host.bar.fontFamily : Style.font.family
-  readonly property color tint: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.7)
 
   visible: summary.chips.length > 0
   width: parent ? parent.width : 0
@@ -61,7 +60,8 @@ Item {
 
           Text {
             textFormat: Text.PlainText
-            text: chip.modelData.period === "week" ? chips.host.tr.t("goal.weekMark") : ""
+            text: chip.modelData.period === "week" ? chips.host.tr.t("goal.weekMark")
+              : chip.modelData.period === "month" ? chips.host.tr.t("goal.monthMark") : ""
             visible: text !== ""
             color: chips.host.mutedForeground
             font.family: chips.fontFamily
@@ -88,9 +88,9 @@ Item {
 
           Text {
             textFormat: Text.PlainText
-            text: "✓︎"
-            visible: chip.modelData.met
-            color: chips.tint
+            text: chip.modelData.state === "over" ? "▲︎" : "✓︎"
+            visible: chip.modelData.state === "green" || chip.modelData.state === "over"
+            color: chip.modelData.tint
             font.family: chips.fontFamily
             font.pixelSize: Style.font.bodySmall
           }
@@ -112,7 +112,7 @@ Item {
             width: parent.width * chip.modelData.fraction
             height: parent.height
             radius: parent.radius
-            color: chip.modelData.met ? chips.tint : chips.host.mutedForeground
+            color: chip.modelData.tint !== "" ? chip.modelData.tint : chips.host.mutedForeground
           }
         }
       }

@@ -32,6 +32,9 @@ Popup {
     }
     property var metricIds: null
     property bool metricIdsEdited: false
+    // Only a one-time task with a project may be an outcome test.
+    readonly property bool outcomeAllowed: repeat === "none" && projectId !== ""
+    property bool outcomeTest: false
     property var tagOverrides: null
     // Routine report rows may need the item list to supply their current tags.
     readonly property var savedTagIds: item.tagIds ?? (item.id
@@ -88,6 +91,7 @@ Popup {
         epicId = item.epicId || ""
         metricIds = item.metricIds || null
         metricIdsEdited = false
+        outcomeTest = item.outcomeTest === true
         tagOverrides = null
         confirming = false
         resetAttachments()
@@ -138,6 +142,10 @@ Popup {
             result.metric_ids = metricIds
         if (tagOverrides !== null)
             result.tag_ids = tagOverrides
+        // Sent when it differs from what the task had (a disallowed task drops it).
+        var outcome = outcomeAllowed && outcomeTest
+        if (outcome !== (item.outcomeTest === true))
+            result.outcome_test = outcome
         // Sent when an epic is chosen, or to clear the one the task had.
         if (epicId !== "" || !!item.epicId)
             result.epic_id = epicId
@@ -551,6 +559,15 @@ Popup {
                             onClicked: entryPopup.setEndDay("")
                         }
                     }
+                }
+                ChoiceChip {
+                    objectName: "editorOutcomeTest"
+                    visible: entryPopup.outcomeAllowed
+                    win: entryPopup.win
+                    implicitHeight: 34
+                    text: (entryPopup.outcomeTest ? "✓ " : "") + qsTr("Outcome test")
+                    selected: entryPopup.outcomeTest
+                    onClicked: entryPopup.outcomeTest = !entryPopup.outcomeTest
                 }
                 Label {
                     visible: entryPopup.confirming && entryPopup.existingRoutine

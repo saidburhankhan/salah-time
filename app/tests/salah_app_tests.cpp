@@ -635,9 +635,11 @@ esac
                     for (int i = 0; i < state->goals.size(); ++i) {
                         auto row = state->goals.at(i).toObject();
                         if (row.value("id") != params.value("id")) continue;
-                        row["replaces_id"] = row.value("id");
-                        row["id"] = row.value("id").toString() + "-successor";
+                        // The whole tier; an omitted bound is none. Same id, version bumped.
+                        row["floor"] = params.value("floor").isUndefined() ? QJsonValue() : params.value("floor");
                         row["target"] = params.value("target");
+                        row["ceiling"] = params.value("ceiling").isUndefined() ? QJsonValue() : params.value("ceiling");
+                        row["version"] = row.value("version").toInt() + 1;
                         state->goals[i] = row;
                         changed["goals"] = QJsonArray{row};
                         break;
@@ -5650,9 +5652,9 @@ esac
         const QJsonObject report = fixture("insights");
         backend.report = report.toVariantMap();
         backend.goalRows = goalRows().toVariantList();
-        const auto successor = fixture("goal_edit_successor").value("changed").toObject().value("goals").toArray().first().toObject();
-        backend.goalRows = {backend.goalRows.at(1), successor.toVariantMap()};
-        backend.historyId = successor.value("id").toString();
+        const auto edited = fixture("goal_edit_tiers").value("changed").toObject().value("goals").toArray().first().toObject();
+        backend.goalRows = {backend.goalRows.at(1), edited.toVariantMap()};
+        backend.historyId = edited.value("id").toString();
         backend.history = rpcFixture("goals_history").value("result").toArray().toVariantList();
         Theme theme(dir.path());
         QQmlEngine engine;
@@ -6582,12 +6584,12 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
     }
 
     void goalFixturesDecode() {
-        for (const char *name : {"goal_add", "goal_edit_successor"})
+        for (const char *name : {"goal_add", "goal_edit_tiers"})
             QVERIFY2(Dto::decode<Dto::MutationResult>(fixture(name)), name);
         const QJsonArray listed = rpcFixture("goals_list").value("result").toArray();
         QCOMPARE(listed.size(), 6);
         for (const char *key : {"id", "project_id", "epic_id", "item_id", "period", "metric_id", "direction", "target",
-                                "starts_on", "ends_on", "replaces_id", "position", "progress", "version"})
+                                "floor", "ceiling", "starts_on", "ends_on", "position", "progress", "version"})
             QVERIFY2(listed.first().toObject().contains(key), key);
         QCOMPARE(goalRows().size(), 6);
         QCOMPARE(goalRows().at(1).toObject().value("project_id").toString(), QString("quran"));
@@ -6633,13 +6635,33 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QCOMPARE(requestCount(daemon, "goal.add"), 4);
 
         // Edit and end send the row's version; remove too.
-        backend.editGoal("g1", 75);
+        backend.editGoal("g1", {{"target", 75}});
         QTRY_VERIFY_WITH_TIMEOUT(!lastRequest(daemon, "goal.edit").isEmpty(), 3000);
         params = lastRequest(daemon, "goal.edit").value("params").toObject();
         QCOMPARE(params.value("id").toString(), QString("g1"));
         QCOMPARE(params.value("target").toDouble(), 75.0);
+        QVERIFY(!params.contains("floor") && !params.contains("ceiling"));
         QCOMPARE(params.value("expected_version").toInt(), 1);
         QVERIFY(params.contains("op_id"));
+        // goal.edit sends the whole tier; an out-of-order tier never leaves.
+        const int editsBefore = requestCount(daemon, "goal.edit");
+        backend.editGoal("g1", {{"floor", 20}, {"target", 55}, {"ceiling", 90}});
+        QTRY_COMPARE_WITH_TIMEOUT(requestCount(daemon, "goal.edit"), editsBefore + 1, 3000);
+        params = lastRequest(daemon, "goal.edit").value("params").toObject();
+        QCOMPARE(params.value("floor").toDouble(), 20.0);
+        QCOMPARE(params.value("target").toDouble(), 55.0);
+        QCOMPARE(params.value("ceiling").toDouble(), 90.0);
+        backend.editGoal("g1", {{"floor", 60}, {"target", 55}});
+        backend.editGoal("g1", {{"target", 55}, {"ceiling", 40}});
+        QCOMPARE(requestCount(daemon, "goal.edit"), editsBefore + 1);
+        // A minutes goal may be at_most (no floor is sent) and monthly.
+        backend.addGoal({{"period", "month"}, {"target", 120}, {"floor", 30}, {"ceiling", 180}, {"direction", "at_most"}});
+        QTRY_COMPARE_WITH_TIMEOUT(requestCount(daemon, "goal.add"), 5, 3000);
+        params = lastRequest(daemon, "goal.add").value("params").toObject();
+        QCOMPARE(params.value("period").toString(), QString("month"));
+        QCOMPARE(params.value("direction").toString(), QString("at_most"));
+        QCOMPARE(params.value("ceiling").toDouble(), 180.0);
+        QVERIFY(!params.contains("floor") && !params.contains("metric_id"));
         backend.endGoal("g5");
         QTRY_VERIFY_WITH_TIMEOUT(!lastRequest(daemon, "goal.end").isEmpty(), 3000);
         params = lastRequest(daemon, "goal.end").value("params").toObject();
@@ -6648,20 +6670,20 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         backend.removeGoal("g6");
         QTRY_VERIFY_WITH_TIMEOUT(!lastRequest(daemon, "goal.remove").isEmpty(), 3000);
         QCOMPARE(lastRequest(daemon, "goal.remove").value("params").toObject().value("id").toString(), QString("g6"));
-        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 7, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 12, 3000);
         QVERIFY(finished.at(0).at(0).toBool());
         // Every write reloads the list.
         QTRY_VERIFY_WITH_TIMEOUT(requestCount(daemon, "goals.list") > listsBefore, 3000);
 
-        // History: the chain of any goal, ending today, at most 730 days.
-        backend.loadGoalHistory("g1-successor");
+        // History of a goal (tiers live in its rows), ending today, at most 730 days.
+        backend.loadGoalHistory("g1");
         QTRY_COMPARE_WITH_TIMEOUT(backend.goalHistory().size(), 2, 3000);
         params = lastRequest(daemon, "goals.history").value("params").toObject();
-        QCOMPARE(params.value("id").toString(), QString("g1-successor"));
+        QCOMPARE(params.value("id").toString(), QString("g1"));
         const QDate from = QDate::fromString(params.value("from").toString(), Qt::ISODate);
         const QDate to = QDate::fromString(params.value("to").toString(), Qt::ISODate);
         QVERIFY(from.isValid() && to.isValid() && from.daysTo(to) < 730 && from.daysTo(to) > 700);
-        QCOMPARE(backend.goalHistoryId(), QString("g1-successor"));
+        QCOMPARE(backend.goalHistoryId(), QString("g1"));
         QCOMPARE(backend.goalHistory().first().toMap().value("target").toDouble(), 50.0);
         backend.loadGoalHistory("");
         QVERIFY(backend.goalHistory().isEmpty());
@@ -6678,13 +6700,27 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QTemporaryDir dir; Backend b(nullptr, fake(dir)); QSignalSpy spy(&b, &Backend::requestFinished);
         b.reload(); QTRY_COMPARE(spy.size(), 4);
         b.addGoal({{"period", "week"}, {"target", 120}});
-        b.editGoal("g1", 90);
+        b.editGoal("g1", {{"target", 90}});
         b.endGoal("g1");
         QTRY_COMPARE_WITH_TIMEOUT(offlineRequests(dir).size(), 3, 3000);
         const auto requests = offlineRequests(dir);
         QCOMPARE(requests[0].value("method").toString(), QString("goal.add"));
         QCOMPARE(requests[1].value("method").toString(), QString("goal.edit"));
         QCOMPARE(requests[2].value("method").toString(), QString("goal.end"));
+        QCOMPARE(requests[1].value("params").toObject().value("target").toDouble(), 90.0);
+    }
+    void settleDaysAndOutcomeTestReachTheProtocol() {
+        QTemporaryDir dir; Backend b(nullptr, fake(dir)); QSignalSpy spy(&b, &Backend::requestFinished);
+        b.reload(); QTRY_COMPARE(spy.size(), 4);
+        b.setSettleDays(61);   // out of range: never sent
+        b.setSettleDays(14);
+        b.saveItem({{"id", "t1"}, {"title", "Exam"}, {"project_id", "quran"}, {"repeat", "none"}, {"outcome_test", true}});
+        QTRY_COMPARE_WITH_TIMEOUT(offlineRequests(dir).size(), 2, 3000);
+        const auto requests = offlineRequests(dir);
+        QCOMPARE(requests[0].value("method").toString(), QString("config.set"));
+        QCOMPARE(requests[0].value("params").toObject().value("settle_days").toInt(), 14);
+        QCOMPARE(requests[1].value("method").toString(), QString("item.edit"));
+        QCOMPARE(requests[1].value("params").toObject().value("outcome_test").toBool(), true);
     }
     void goalEditorsAndHistoryInCliFallback() {
         QTemporaryDir dir;
@@ -6703,11 +6739,10 @@ esac
         auto goal = goalRows().at(4).toObject();
         goal["target"] = 4.25;
         goal["starts_on"] = goal.value("progress").toObject().value("from");
-        goal["replaces_id"] = "previous";
         auto progress = goal.value("progress").toObject();
         progress["error"] = "sum_overflow";
         progress["value"] = QJsonValue::Null;
-        progress["met"] = false;
+        progress["state"] = "none";
         goal["progress"] = progress;
         write(dir.filePath("goals.json"), QJsonDocument(QJsonArray{goal}).toJson());
         auto history = rpcFixture("goals_history").value("result").toArray();
@@ -6749,12 +6784,12 @@ esac
         auto *overflowRow = qobject_cast<QQuickItem *>(firstShown(window, "goalHistoryRow_0"));
         QVERIFY(overflowRow);
         QCOMPARE(findItemByName(overflowRow, "goalHistoryValue")->property("text").toString(), QString("Sum too large"));
-        // The removed intermediate version is missing from goals.list.
-        goal["id"] = "latest";
-        goal["replaces_id"] = "intermediate";
+        // A tier edit keeps the id: a reloaded list keeps the history open.
+        goal["floor"] = 2.0;
         write(dir.filePath("goals.json"), QJsonDocument(QJsonArray{goal}).toJson());
         backend.loadGoals();
-        QTRY_COMPARE(backend.goalHistoryId(), QString("latest"));
+        QTRY_COMPARE(backend.goals().first().toMap().value("floor").toDouble(), 2.0);
+        QCOMPARE(backend.goalHistoryId(), QString("g5"));
         QTRY_VERIFY(firstShown(window, "goalHistoryRow_1"));
         shotWindow(window, "goals-cli-history.png");
 
@@ -6892,9 +6927,10 @@ esac
         QJsonObject params = lastRequest(daemon, "goal.edit").value("params").toObject();
         QCOMPARE(params.value("id").toString(), QString("g2"));
         QCOMPARE(params.value("target").toDouble(), 55.0);
-        QTRY_COMPARE(backend.goalHistoryId(), QString("g2-successor"));
-        QTRY_COMPARE(lastRequest(daemon, "goals.history").value("params").toObject().value("id").toString(),
-                     QString("g2-successor"));
+        QVERIFY(!params.contains("floor") && !params.contains("ceiling"));
+        QTRY_COMPARE(backend.goals().at(1).toMap().value("target").toDouble(), 55.0);
+        QCOMPARE(backend.goalHistoryId(), QString("g2"));
+        QTRY_COMPARE(lastRequest(daemon, "goals.history").value("params").toObject().value("id").toString(), QString("g2"));
         QTRY_VERIFY(firstShown(window, "goalHistoryRow_1"));
         // Ending asks first.
         QVERIFY(QMetaObject::invokeMethod(findItemByName(visualNamed(window, "goalRow_g3").value(0), "goalEndButton"), "clicked"));
@@ -6932,7 +6968,7 @@ esac
                 if (qobject_cast<QQuickItem *>(object)->isVisible()) ++count;
             return count;
         };
-        QTRY_COMPARE_WITH_TIMEOUT(shown("goalRow_g2-successor"), 1, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(shown("goalRow_g2"), 1, 3000);
         QCOMPARE(shown("goalRow_g6"), 1);   // Quran's distractions limit
         QCOMPARE(shown("goalRow_g1"), 0);   // all-work goals are not a project's
         QObject *toggle = firstShown(window, "goalAddToggle"); QVERIFY(toggle);

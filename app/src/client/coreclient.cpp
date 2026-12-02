@@ -427,6 +427,7 @@ void CoreClient::itemAdd(const ItemFields &f, Callback callback) {
         if (f.epicId.isString()) params.insert(QStringLiteral("epic_id"), f.epicId);
         if (f.hasPlannedMinutes) params.insert(QStringLiteral("planned_minutes"), f.plannedMinutes);
         if (!f.metricIds.isUndefined()) params.insert(QStringLiteral("metric_ids"), f.metricIds);
+        if (f.outcomeTest.isBool()) params.insert(QStringLiteral("outcome_test"), f.outcomeTest);
     }
     if (!f.tagIds.isUndefined()) params.insert(QStringLiteral("tag_ids"), f.tagIds);
     if (!f.backlog && f.date.isValid()) params.insert(QStringLiteral("date"), f.date.toString(Qt::ISODate));
@@ -447,6 +448,7 @@ void CoreClient::itemEdit(const QString &id, const ItemFields &f, Callback callb
     if (!f.tagIds.isUndefined()) params.insert(QStringLiteral("tag_ids"), f.tagIds);
     if (!f.epicId.isUndefined()) params.insert(QStringLiteral("epic_id"), f.epicId);
     if (!f.endDay.isUndefined()) params.insert("end_day", f.endDay);
+    if (f.outcomeTest.isBool()) params.insert(QStringLiteral("outcome_test"), f.outcomeTest);
     if (!f.backlog && f.repeat == "none" && f.date.isValid()) params.insert("date", f.date.toString(Qt::ISODate));
     if (expectedVersion >= 0) params.insert(QStringLiteral("expected_version"), expectedVersion);
     writeRpc(QStringLiteral("item.edit"), params, std::move(callback));
@@ -594,6 +596,10 @@ void CoreClient::configShow(Callback callback) {
 void CoreClient::configSetSleepTime(const QString &time, Callback callback) {
     const QString opId = makeOpId();
     writeRpc(QStringLiteral("config.set"), QJsonObject{{"op_id", opId}, {"sleep_time", time}}, std::move(callback), Dto::decodeConfig);
+}
+void CoreClient::configSetSettleDays(int days, Callback callback) {
+    const QString opId = makeOpId();
+    writeRpc(QStringLiteral("config.set"), QJsonObject{{"op_id", opId}, {"settle_days", days}}, std::move(callback), Dto::decodeConfig);
 }
 void CoreClient::projectsList(Callback callback) {
     enqueue({"project", "list", "--json"}, {}, QStringLiteral("projects.list"),

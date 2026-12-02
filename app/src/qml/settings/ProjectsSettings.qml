@@ -13,6 +13,7 @@ RowLayout {
     // The editor edits a copy; "" is a new project.
     property string editId: ""
     property string editColor: "#4c8bf5"
+    property bool editInAllWork: true
     property var editTags: []
     property var editMetrics: []
     readonly property var currentProject: win.projectById(editId)
@@ -39,6 +40,7 @@ RowLayout {
         editId = ""
         nameField.text = ""
         noteField.text = ""
+        editInAllWork = true
         editColor = "#4c8bf5"
         editTags = []
         metricsTouched = false
@@ -66,6 +68,7 @@ RowLayout {
         editId = String(project.id)
         nameField.text = String(project.name || "")
         noteField.text = String(project.note || "")
+        editInAllWork = project.in_all_work !== false
         editColor = String(project.color || "#4c8bf5")
         editTags = (project.tag_ids || []).map(function(t) { return String(t) })
         editMetrics = (project.metrics || []).map(function(link) {
@@ -113,6 +116,7 @@ RowLayout {
             name: name,
             color: editColor,
             note: noteField.text.trim(),
+            in_all_work: editInAllWork,
             tag_ids: editTags,
             metrics: ordered
         }
@@ -486,6 +490,16 @@ RowLayout {
                         Layout.fillWidth: true
                         placeholderText: qsTr("Note (optional)")
                     }
+                }
+
+                // Off: the project's minutes leave all-work goals and totals.
+                ChoiceChip {
+                    objectName: "projectInAllWork"
+                    win: projects.win
+                    implicitHeight: 34
+                    text: (projects.editInAllWork ? "✓ " : "") + qsTr("Counts as work")
+                    selected: projects.editInAllWork
+                    onClicked: projects.editInAllWork = !projects.editInAllWork
                 }
 
                 ProjectEpics {

@@ -424,7 +424,8 @@ ScrollView {
                                 font.pixelSize: 13
                             }
                             Label {
-                                text: met.modelData.period === "week" ? qsTr("Week") : page.win.shortDate(met.modelData.progress.from)
+                                text: met.modelData.period === "day" ? page.win.shortDate(met.modelData.progress.from)
+                                    : GoalText.periodText(met.modelData, "", qsTr("Week"), qsTr("Month"))
                                 textFormat: Text.PlainText
                                 color: page.win.muted
                                 font.pixelSize: 13
@@ -435,7 +436,8 @@ ScrollView {
                                 text: GoalText.amount(page.win, met.modelData, met.modelData.progress.value)
                                     + " / " + GoalText.amount(page.win, met.modelData, met.modelData.target)
                                 textFormat: Text.PlainText
-                                color: page.win.text
+                                // green, or the muted blue of a period over its ceiling
+                                color: GoalText.stateTint(GoalText.state(met.modelData), page.win.text)
                                 font.pixelSize: 13
                                 font.features: { "tnum": 1 }
                             }

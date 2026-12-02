@@ -3,8 +3,9 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../controls"
 import "../goals"
+import "../goals/GoalText.js" as GoalText
 
-// Every active goal with its progress for today and this week, and a
+// Every active goal with its progress for today, this week and this month, and a
 // history table per goal. Goals for a project, epic or task are added in
 // their editors; this page adds goals for all work. All of it is optional.
 ScrollView {
@@ -14,6 +15,7 @@ ScrollView {
     readonly property string historyId: backend.goalHistoryId
     readonly property var dayGoals: (backend.goals || []).filter(function(goal) { return !goal.paused && goal.period === "day" })
     readonly property var weekGoals: (backend.goals || []).filter(function(goal) { return !goal.paused && goal.period === "week" })
+    readonly property var monthGoals: (backend.goals || []).filter(function(goal) { return !goal.paused && goal.period === "month" })
     readonly property var pausedGoals: (backend.goals || []).filter(function(goal) { return goal.paused })
     readonly property var allMetrics: (backend.metrics || []).filter(function(m) { return m.builtin && !m.archived })
     clip: true
@@ -54,7 +56,7 @@ ScrollView {
 
         Label {
             Layout.fillWidth: true
-            text: qsTr("Optional targets for a day or a week. A goal's target never changes for past periods: editing it starts a new one.")
+            text: qsTr("Optional targets for a day, a week or a month, with an optional floor and ceiling. Editing a goal changes its tier from the current period on; past periods keep theirs.")
             color: goalsPage.win.muted
             font.pixelSize: 14
             wrapMode: Text.WordWrap
@@ -73,6 +75,7 @@ ScrollView {
             model: [
                 { id: "day", title: qsTr("Today"), rows: goalsPage.dayGoals },
                 { id: "week", title: qsTr("This week"), rows: goalsPage.weekGoals },
+                { id: "month", title: qsTr("This month"), rows: goalsPage.monthGoals },
                 { id: "paused", title: qsTr("Paused"), rows: goalsPage.pausedGoals }
             ]
             ColumnLayout {
@@ -82,7 +85,7 @@ ScrollView {
                 spacing: 8
                 Label {
                     text: modelData.id === "paused" ? modelData.title : modelData.title + "  ·  " + qsTr("%1 of %2 met")
-                        .arg(modelData.rows.filter(function(g) { return g.progress && g.progress.met }).length)
+                        .arg(modelData.rows.filter(function(g) { return GoalText.reached(GoalText.state(g)) }).length)
                         .arg(modelData.rows.length)
                     textFormat: Text.PlainText
                     color: goalsPage.win.text

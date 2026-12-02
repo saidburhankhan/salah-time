@@ -75,6 +75,8 @@ void Config::update(const Dto::Config &config) {
     if (m_methodName.isEmpty()) m_methodName = m_method;
     m_sleepTime = config.sleepTime;
     m_asr = config.asr;
+    // Absent in older configs: the server default.
+    m_settleDays = json.value(QStringLiteral("settle_days")).toInt(7);
     m_autoLocation = json.value(QStringLiteral("auto_location")).toBool();
     m_latitude = json.value(QStringLiteral("latitude")).toDouble();
     m_longitude = json.value(QStringLiteral("longitude")).toDouble();
@@ -155,6 +157,7 @@ void ItemDraft::update(const QJsonObject &row) {
     m_metrics = row.value(QStringLiteral("metrics")).toVariant();
     m_tagIds = row.value(QStringLiteral("tag_ids")).toVariant();
     m_plannedMinutes = row.value(QStringLiteral("planned_minutes")).toInt();
+    m_outcomeTest = row.value(QStringLiteral("outcome_test")).toBool();
     emit changed();
 }
 
@@ -180,5 +183,6 @@ void ItemDraft::clear() {
     m_metrics.clear();
     m_tagIds.clear();
     m_plannedMinutes = 0;
+    m_outcomeTest = false;
     emit changed();
 }

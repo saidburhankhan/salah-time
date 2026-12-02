@@ -97,6 +97,7 @@ class Config : public QObject {
     Q_PROPERTY(QString methodName READ methodName NOTIFY changed)
     Q_PROPERTY(QString sleepTime READ sleepTime NOTIFY changed)
     Q_PROPERTY(QString asr READ asr NOTIFY changed)
+    Q_PROPERTY(int settleDays READ settleDays NOTIFY changed)
     Q_PROPERTY(bool autoLocation READ autoLocation NOTIFY changed)
     Q_PROPERTY(double latitude READ latitude NOTIFY changed)
     Q_PROPERTY(double longitude READ longitude NOTIFY changed)
@@ -112,6 +113,7 @@ public:
     QString methodName() const { return m_methodName; }
     QString sleepTime() const { return m_sleepTime; }
     QString asr() const { return m_asr; }
+    int settleDays() const { return m_settleDays; }
     bool autoLocation() const { return m_autoLocation; }
     double latitude() const { return m_latitude; }
     double longitude() const { return m_longitude; }
@@ -128,6 +130,7 @@ private:
     QString m_location, m_locationName, m_method, m_methodName, m_sleepTime, m_asr;
     QString m_lastLocationProvider, m_lastLocationSync;
     bool m_autoLocation = false;
+    int m_settleDays = 7;
     double m_latitude = 0, m_longitude = 0, m_timezoneOffset = 0;
 };
 
@@ -207,6 +210,7 @@ class ItemDraft : public QObject {
     Q_PROPERTY(QVariant metrics READ metrics NOTIFY changed)
     Q_PROPERTY(QVariant tagIds READ tagIds NOTIFY changed)
     Q_PROPERTY(int plannedMinutes READ plannedMinutes NOTIFY changed)
+    Q_PROPERTY(bool outcomeTest READ outcomeTest NOTIFY changed)
 public:
     explicit ItemDraft(QObject *parent = nullptr);
 
@@ -227,6 +231,7 @@ public:
     QVariant metrics() const { return m_metrics; }
     QVariant tagIds() const { return m_tagIds; }
     int plannedMinutes() const { return m_plannedMinutes; }
+    bool outcomeTest() const { return m_outcomeTest; }
 
     void update(const QJsonObject &row);
     void update(const Dto::ParseDraft &draft);
@@ -248,4 +253,5 @@ private:
     QVariant m_metrics;
     QVariant m_tagIds;
     int m_plannedMinutes = 0;
+    bool m_outcomeTest = false;
 };

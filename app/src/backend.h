@@ -232,6 +232,8 @@ public:
     Q_INVOKABLE void toggleTimer(const QString &id, bool running);
     Q_INVOKABLE void togglePrayer(const QString &prayer, bool marked);
     Q_INVOKABLE void setSleepTime(const QString &time);
+    // How many past days a task move re-stamps (config `settle_days`, 0–60).
+    Q_INVOKABLE void setSettleDays(int days);
     Q_INVOKABLE void loadSettings();
     Q_INVOKABLE void saveEntity(const QString &kind, const QVariantMap &fields);
     Q_INVOKABLE void loadProjectPausePreview(int request, const QString &id);
@@ -253,15 +255,17 @@ public:
     Q_INVOKABLE void editResource(const QString &id, const QVariantMap &fields);
     Q_INVOKABLE void removeResource(const QString &id);
     // Goals (backend_goals.cpp). `goals` holds the active goals with today's
-    // progress (GoalView rows, position order). addGoal takes period, target,
+    // progress (GoalView rows, position order). addGoal takes period
+    // (day/week/month), target, optional floor (at_least only) and ceiling,
     // optionally one of project_id/epic_id/item_id, metric_id and direction;
-    // editGoal starts a successor with the new target; endGoal stops a goal
+    // editGoal writes the whole tier {floor?, target, ceiling?} from the
+    // current period on (same id, version bumped); endGoal stops a goal
     // after its current period; removeGoal deletes one still in its first
     // period. loadGoalHistory("") closes the history.
     Q_INVOKABLE void loadGoals();
     Q_INVOKABLE void loadGoalHistory(const QString &id);
     Q_INVOKABLE void addGoal(const QVariantMap &fields);
-    Q_INVOKABLE void editGoal(const QString &id, double target);
+    Q_INVOKABLE void editGoal(const QString &id, const QVariantMap &tier);
     Q_INVOKABLE void endGoal(const QString &id);
     Q_INVOKABLE void removeGoal(const QString &id);
     Q_INVOKABLE bool loadHistoricalTaskForEdit(const QString &id, int request);

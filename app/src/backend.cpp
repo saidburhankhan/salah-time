@@ -650,6 +650,8 @@ void Backend::saveItem(const QVariantMap &item) {
     if (metricIds != item.cend()) fields.metricIds = QJsonValue::fromVariant(*metricIds);
     const auto tagIds = item.constFind(QStringLiteral("tag_ids"));
     if (tagIds != item.cend()) fields.tagIds = QJsonValue::fromVariant(*tagIds);
+    if (const auto outcome = item.constFind(QStringLiteral("outcome_test")); outcome != item.cend())
+        fields.outcomeTest = outcome->toBool();
     fields.plannedMinutes = item.value(QStringLiteral("planned_minutes")).toInt();
     fields.hasPlannedMinutes = fields.plannedMinutes > 0;
     if (id.isEmpty()) {
@@ -910,6 +912,16 @@ void Backend::togglePrayer(const QString &prayer, bool marked) {
 
 void Backend::setSleepTime(const QString &time) {
     m_client.configSetSleepTime(time, readResponse([this](const CoreClient::Result &result) {
+        if (const auto *config = std::get_if<Dto::Config>(&result.value)) applyConfig(*config);
+    }, true));
+}
+
+void Backend::setSettleDays(int days) {
+    if (days < 0 || days > 60) {
+        fail(tr("Settle days must be between 0 and 60."));
+        return;
+    }
+    m_client.configSetSettleDays(days, readResponse([this](const CoreClient::Result &result) {
         if (const auto *config = std::get_if<Dto::Config>(&result.value)) applyConfig(*config);
     }, true));
 }

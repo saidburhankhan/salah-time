@@ -28,7 +28,7 @@ const ctx = {
 
 function goal(extra) {
   return Object.assign({ id: "g", period: "day", direction: "at_least", target: 60, metric_id: null,
-    project_id: null, epic_id: null, item_id: null, progress: { value: 30, met: false } }, extra)
+    project_id: null, epic_id: null, item_id: null, progress: { value: 30, state: "red" } }, extra)
 }
 
 test("fixture: today's goals first, then week, at most 3 with +N", () => {
@@ -40,7 +40,7 @@ test("fixture: today's goals first, then week, at most 3 with +N", () => {
   assert.equal(out.chips[0].amount, "62 / 60 min")
   assert.equal(out.chips[1].label, "Study")
   assert.equal(out.chips[2].label, "Read")
-  assert.ok(out.chips.every(c => c.met && c.fraction === 1))
+  assert.ok(out.chips.every(c => c.state === "green" && c.tint === "#6c9a64" && c.fraction === 1))
 })
 
 test("fixture: week goals, metric names, at_most unmet", () => {
@@ -54,7 +54,8 @@ test("fixture: week goals, metric names, at_most unmet", () => {
   const most = byId["<id:9>"]
   assert.equal(most.label, "Study · Distractions")
   assert.equal(most.amount, "4 / ≤ 3 times")
-  assert.equal(most.met, false)
+  assert.equal(most.state, "red")
+  assert.equal(most.tint, "#b5574a")
   assert.equal(most.atMost, true)
   assert.equal(most.fraction, 1)
 })
@@ -76,22 +77,23 @@ test("paused project, epic and task goals consume neither chips nor overflow slo
 })
 
 test("null metric value shows the placeholder and an empty bar", () => {
-  const out = logic.goalChips([goal({ metric_id: "focus", target: 4, progress: { value: null, met: false } })], ctx)
+  const out = logic.goalChips([goal({ metric_id: "focus", target: 4, progress: { value: null, state: "none" } })], ctx)
   assert.equal(out.chips[0].amount, "— / 4")
   assert.equal(out.chips[0].fraction, 0)
-  assert.equal(out.chips[0].met, false)
+  assert.equal(out.chips[0].state, "none")
+  assert.equal(out.chips[0].tint, "")
 })
 
 test("a sum overflow gives a distinct message and keeps the target visible", () => {
   const limit = { metric_id: "distractions", direction: "at_most", target: 3 }
-  const empty = { value: null, met: false }
+  const empty = { value: null, state: "none" }
   const out = logic.goalChips([
     goal({ ...limit, progress: { ...empty, error: "sum_overflow" } }),
     goal({ ...limit, progress: empty })
   ], ctx)
   assert.equal(out.chips[0].amount, "Total too large / ≤ 3 times")
   assert.equal(out.chips[0].fraction, 0)
-  assert.equal(out.chips[0].met, false)
+  assert.equal(out.chips[0].state, "none")
   assert.equal(out.chips[1].amount, "— / ≤ 3 times")
 })
 
@@ -106,8 +108,17 @@ test("array-like input from QML is accepted", () => {
   assert.equal(out.chips.length, 1)
 })
 
-test("unknown periods are ignored", () => {
-  assert.equal(logic.goalChips([goal({ period: "month" })], ctx).chips.length, 0)
+test("month goals follow week goals; unknown periods are ignored", () => {
+  const out = logic.goalChips([goal({ id: "m", period: "month" }), goal({ id: "w", period: "week" }),
+    goal({ id: "d" }), goal({ id: "y", period: "year" })], ctx)
+  assert.deepEqual(Array.from(out.chips, c => c.id + ":" + c.period), ["d:day", "w:week", "m:month"])
+})
+
+test("each state maps to its tint; paused, none and unknown states stay neutral", () => {
+  const states = ["red", "yellow", "green", "over", "none", "paused", "bogus", undefined]
+  const chips = logic.goalChips(states.map((state, i) => goal({ id: String(i), progress: { value: 30, state } })), ctx, 10).chips
+  assert.deepEqual(Array.from(chips, c => c.state), ["red", "yellow", "green", "over", "none", "paused", "none", "none"])
+  assert.deepEqual(Array.from(chips, c => c.tint), ["#b5574a", "#c49a45", "#6c9a64", "#6a8fb3", "", "", "", ""])
 })
 
 test("an unresolved scope falls back to a generic label", () => {
@@ -130,7 +141,7 @@ test("fixture scope labels win over stale project, epic and task names", () => {
 })
 
 test("metric goals find the catalogue row by metrics.list id (custom metric name and unit)", () => {
-  const chip = logic.goalChips([goal({ metric_id: "pages", target: 20, progress: { value: 12, met: false } })], ctx).chips[0]
+  const chip = logic.goalChips([goal({ metric_id: "pages", target: 20, progress: { value: 12, state: "red" } })], ctx).chips[0]
   assert.equal(chip.label, "All work · Pages")
   assert.equal(chip.amount, "12 / 20 pages")
 })

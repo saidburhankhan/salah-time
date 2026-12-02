@@ -50,6 +50,8 @@ public:
         QDate date;
         // Undefined preserves the last day, null resumes the routine.
         QJsonValue endDay = QJsonValue::Undefined;
+        // Undefined leaves `outcome_test` alone (false on add).
+        QJsonValue outcomeTest = QJsonValue::Undefined;
         bool quick = false;
         bool backlog = false;
         // Optional caller-supplied idempotency key (used by the UI to map a
@@ -113,6 +115,7 @@ public:
     void preview(const ItemFields &fields, Callback callback);
     void configShow(Callback callback);
     void configSetSleepTime(const QString &time, Callback callback = {});
+    void configSetSettleDays(int days, Callback callback = {});
     void projectsList(Callback callback);
     void reportEpicsList(Callback callback);
     void tagsList(Callback callback);
