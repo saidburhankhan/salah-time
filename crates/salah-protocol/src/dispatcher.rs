@@ -6,7 +6,7 @@
 use crate::error::RpcError;
 use crate::message::{MAX_LINE_BYTES, PROTOCOL_VERSION, Request, Response, SERVER_NAME};
 use crate::methods::{HelloParams, HelloResult};
-use crate::{goals, reads, resources, reviews, writes};
+use crate::{goals, horizon, reads, resources, reviews, writes};
 use chrono::{DateTime, Utc};
 use salah_core::{Store, config::Config};
 use salah_domain::error::Error;
@@ -64,6 +64,11 @@ const METHODS: &[(&str, Kind, Handler)] = &[
     ("goal.edit", Kind::Write, goals::edit),
     ("goal.end", Kind::Write, goals::end),
     ("goal.remove", Kind::Write, goals::remove),
+    ("horizon.get", Kind::Read, horizon::get),
+    ("horizon.set", Kind::Write, horizon::set),
+    ("project.join", Kind::Write, horizon::join),
+    ("project.membership_edit", Kind::Write, horizon::edit),
+    ("project.leave", Kind::Write, horizon::leave),
     ("status.get", Kind::Read, reads::status),
     ("day.get", Kind::Read, reads::day),
     ("items.list", Kind::Read, reads::items),

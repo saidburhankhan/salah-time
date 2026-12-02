@@ -245,6 +245,32 @@ fn periods(store: &Store, g: &Goal, first: NaiveDate, last: NaiveDate) -> Result
     Ok(rows)
 }
 
+/// The state of each scored day of a day goal in `from..=to` (within its
+/// span). A routine's goal on a day the routine is not scheduled reads `none`.
+pub(crate) fn day_states(
+    store: &Store,
+    g: &Goal,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<(NaiveDate, State)>, Error> {
+    let from = from.max(g.starts_on);
+    let to = to.min(g.ends_on.unwrap_or(to));
+    if g.period != Period::Day || from > to {
+        return Ok(vec![]);
+    }
+    Ok(periods(store, g, from, to)?
+        .into_iter()
+        .map(|Row { scored, row }| {
+            let state = match row.progress.state {
+                State::Paused => State::Paused,
+                _ if !scored => State::None,
+                state => state,
+            };
+            (row.progress.from, state)
+        })
+        .collect())
+}
+
 fn goal_view(g: Goal, label: Option<String>, row: HistoryRow) -> GoalView {
     GoalView {
         paused: row.paused_project.is_some(),

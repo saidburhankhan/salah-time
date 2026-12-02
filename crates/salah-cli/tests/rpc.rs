@@ -622,3 +622,6 @@ mod project_pauses;
 
 #[path = "rpc/session_notes.rs"]
 mod session_notes;
+
+#[path = "rpc/horizon_clock.rs"]
+mod horizon_clock;

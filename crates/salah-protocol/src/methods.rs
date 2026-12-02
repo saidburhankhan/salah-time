@@ -392,6 +392,10 @@ pub struct SessionEditParams {
 pub struct Changed {
     pub reviews: Vec<salah_domain::review::Reflection>,
     pub goals: Vec<salah_domain::goal::GoalView>,
+    /// The horizon a write created or edited.
+    pub horizons: Vec<salah_domain::horizon::Horizon>,
+    /// Project membership spans a write created, edited or closed.
+    pub memberships: Vec<salah_domain::horizon::Membership>,
     pub items: Vec<ItemView>,
     pub sessions: Vec<SessionView>,
     pub projects: Vec<ProjectView>,

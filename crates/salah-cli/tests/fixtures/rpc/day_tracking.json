@@ -211,6 +211,7 @@
       "planned_minutes": 45,
       "unplanned_minutes": 20
     },
+    "horizon": null,
     "is_today": true,
     "night_start": "23:00",
     "now": {

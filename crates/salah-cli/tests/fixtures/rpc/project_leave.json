@@ -1,0 +1,40 @@
+{
+  "id": 20,
+  "jsonrpc": "2.0",
+  "result": {
+    "changed": {
+      "deleted": [],
+      "epics": [],
+      "goals": [],
+      "horizons": [],
+      "items": [],
+      "marks": [],
+      "memberships": [
+        {
+          "checkpoint_every": 100,
+          "created_at": "2031-05-14T04:30:00Z",
+          "deleted_at": null,
+          "horizon_id": "<id:1>",
+          "id": "<id:2>",
+          "joined_on": "2031-05-01",
+          "kind": "maintenance",
+          "left_on": "2031-05-13",
+          "length_days": 250,
+          "outcome": null,
+          "position": 0,
+          "project_id": "<id:3>",
+          "updated_at": "2031-05-14T04:30:00Z",
+          "version": 4
+        }
+      ],
+      "metrics": [],
+      "projects": [],
+      "resources": [],
+      "reviews": [],
+      "sessions": [],
+      "tags": []
+    },
+    "op_id": "l1",
+    "revision": 10
+  }
+}

@@ -83,6 +83,8 @@
     },
     "date": "2031-05-13",
     "day": "2031-05-13",
+    "day_colour": null,
+    "day_over": false,
     "goals": [
       {
         "ceiling": null,
@@ -113,6 +115,7 @@
         "version": 1
       }
     ],
+    "horizon": null,
     "label": "☾ Dhuhr 2h 49m",
     "location": "Tashkent",
     "method": "mwl",
@@ -199,6 +202,7 @@
     "sleep_time": "23:00",
     "source": "calculated",
     "source_name": "Muslim World League",
-    "source_updated": null
+    "source_updated": null,
+    "streak": 0
   }
 }

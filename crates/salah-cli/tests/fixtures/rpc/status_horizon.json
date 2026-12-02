@@ -1,0 +1,255 @@
+{
+  "id": 19,
+  "jsonrpc": "2.0",
+  "result": {
+    "boundaries": [
+      {
+        "id": "fajr",
+        "is_next": false,
+        "kind": "prayer",
+        "name": "Fajr",
+        "passed": true,
+        "time": "03:12"
+      },
+      {
+        "id": "sunrise",
+        "is_next": false,
+        "kind": "sunrise",
+        "name": "Sunrise",
+        "passed": true,
+        "time": "05:06"
+      },
+      {
+        "id": "dhuhr",
+        "is_next": true,
+        "kind": "prayer",
+        "name": "Dhuhr",
+        "passed": false,
+        "time": "12:19"
+      },
+      {
+        "id": "asr",
+        "is_next": false,
+        "kind": "prayer",
+        "name": "Asr",
+        "passed": false,
+        "time": "17:24"
+      },
+      {
+        "id": "maghrib",
+        "is_next": false,
+        "kind": "prayer",
+        "name": "Maghrib",
+        "passed": false,
+        "time": "19:33"
+      },
+      {
+        "id": "isha",
+        "is_next": false,
+        "kind": "prayer",
+        "name": "Isha",
+        "passed": false,
+        "time": "21:20"
+      },
+      {
+        "id": "sleep",
+        "is_next": false,
+        "kind": "sleep",
+        "name": "Sleep",
+        "passed": false,
+        "time": "23:00"
+      }
+    ],
+    "current_block": {
+      "block": {
+        "day": "2031-05-14",
+        "start": "fajr"
+      },
+      "end": {
+        "date": "2031-05-14",
+        "id": "dhuhr",
+        "kind": "prayer",
+        "name": "Dhuhr",
+        "time": "12:19"
+      },
+      "sleeping": false,
+      "start": {
+        "date": "2031-05-14",
+        "id": "fajr",
+        "kind": "prayer",
+        "name": "Fajr",
+        "time": "03:12"
+      }
+    },
+    "date": "2031-05-14",
+    "day": "2031-05-14",
+    "day_colour": "yellow",
+    "day_over": false,
+    "goals": [
+      {
+        "ceiling": 150.0,
+        "created_at": "2031-05-14T04:30:00Z",
+        "deleted_at": null,
+        "direction": "at_least",
+        "ends_on": null,
+        "epic_id": null,
+        "floor": 15.0,
+        "id": "<id:4>",
+        "item_id": null,
+        "metric_id": null,
+        "paused": false,
+        "paused_project": null,
+        "period": "day",
+        "position": 0,
+        "progress": {
+          "from": "2031-05-14",
+          "state": "yellow",
+          "to": "2031-05-14",
+          "value": 30.0
+        },
+        "project_id": "<id:3>",
+        "scope_label": "Quran",
+        "starts_on": "2031-05-14",
+        "target": 60.0,
+        "updated_at": "2031-05-14T04:30:00Z",
+        "version": 1
+      },
+      {
+        "ceiling": null,
+        "created_at": "2031-05-14T04:30:00Z",
+        "deleted_at": null,
+        "direction": "at_least",
+        "ends_on": null,
+        "epic_id": null,
+        "floor": null,
+        "id": "<id:5>",
+        "item_id": null,
+        "metric_id": null,
+        "paused": false,
+        "paused_project": null,
+        "period": "day",
+        "position": 1,
+        "progress": {
+          "from": "2031-05-14",
+          "state": "red",
+          "to": "2031-05-14",
+          "value": 0.0
+        },
+        "project_id": "<id:6>",
+        "scope_label": "Work",
+        "starts_on": "2031-05-14",
+        "target": 480.0,
+        "updated_at": "2031-05-14T04:30:00Z",
+        "version": 1
+      }
+    ],
+    "horizon": {
+      "block": 1,
+      "block_days": 100,
+      "day": 14,
+      "id": "<id:1>",
+      "next_checkpoint": {
+        "date": "2031-08-08",
+        "days_left": 86,
+        "final": false,
+        "goal_day": 100,
+        "membership_id": "<id:2>",
+        "project": {
+          "color": "#4c8bf5",
+          "id": "<id:3>",
+          "name": "Quran"
+        }
+      },
+      "start_day": "2031-05-01",
+      "starts_in": null
+    },
+    "label": "☾ Dhuhr 2h 49m",
+    "location": "Tashkent",
+    "method": "mwl",
+    "method_name": "Muslim World League",
+    "next": {
+      "at": "2031-05-14T07:19:00Z",
+      "date": "2031-05-14",
+      "id": "dhuhr",
+      "kind": "prayer",
+      "name": "Dhuhr",
+      "remaining": "02:49:00",
+      "remaining_seconds": 10140,
+      "remaining_short": "2h 49m",
+      "time": "12:19"
+    },
+    "planner": {
+      "block": "fajr",
+      "current": [],
+      "day": "2031-05-14",
+      "fulfilment": {
+        "actual_minutes": 0,
+        "done_items": 0,
+        "planned_items": 0,
+        "planned_minutes": 0,
+        "unplanned_minutes": 30
+      },
+      "items": [],
+      "open": 0,
+      "planning_block": {
+        "day": "2031-05-14",
+        "start": "fajr"
+      },
+      "prayer_marks": []
+    },
+    "planner_error": null,
+    "prayers": [
+      {
+        "id": "fajr",
+        "is_next": false,
+        "name": "Fajr",
+        "passed": true,
+        "time": "03:12"
+      },
+      {
+        "id": "sunrise",
+        "is_next": false,
+        "name": "Sunrise",
+        "passed": true,
+        "time": "05:06"
+      },
+      {
+        "id": "dhuhr",
+        "is_next": true,
+        "name": "Dhuhr",
+        "passed": false,
+        "time": "12:19"
+      },
+      {
+        "id": "asr",
+        "is_next": false,
+        "name": "Asr",
+        "passed": false,
+        "time": "17:24"
+      },
+      {
+        "id": "maghrib",
+        "is_next": false,
+        "name": "Maghrib",
+        "passed": false,
+        "time": "19:33"
+      },
+      {
+        "id": "isha",
+        "is_next": false,
+        "name": "Isha",
+        "passed": false,
+        "time": "21:20"
+      }
+    ],
+    "prompt": [],
+    "reminders": [],
+    "running": null,
+    "schema_version": 1,
+    "sleep_time": "23:00",
+    "source": "calculated",
+    "source_name": "Muslim World League",
+    "source_updated": null,
+    "streak": 14
+  }
+}

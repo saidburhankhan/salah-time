@@ -9,6 +9,7 @@
 pub mod dispatcher;
 pub mod error;
 mod goals;
+mod horizon;
 pub mod message;
 pub mod methods;
 mod reads;

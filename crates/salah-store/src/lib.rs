@@ -3,6 +3,7 @@
 mod codec;
 mod epics;
 mod goals;
+pub mod horizon;
 mod item_tags;
 pub use item_tags::ReportTags;
 mod migrations;

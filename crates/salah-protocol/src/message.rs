@@ -109,6 +109,7 @@ pub enum ChangeScope {
     Epics,
     Resources,
     Goals,
+    Horizon,
     Reviews,
     Tags,
     Metrics,
@@ -122,6 +123,7 @@ impl ChangeScope {
         Some(match entity {
             "reviews" => Self::Reviews,
             "goals" => Self::Goals,
+            "horizon" => Self::Horizon,
             "item" => Self::Items,
             "session" => Self::Sessions,
             "epics" => Self::Epics,

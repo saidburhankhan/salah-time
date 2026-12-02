@@ -905,3 +905,6 @@ mod report_items;
 
 #[path = "tracking_cli/session_notes.rs"]
 mod session_notes;
+
+#[path = "tracking_cli/horizon.rs"]
+mod horizon;

@@ -112,6 +112,8 @@ pub struct DayPlan {
     /// Planned items not done yet.
     pub open: usize,
     pub fulfilment: Fulfilment,
+    /// Day N, block, colour and streak in the active horizon, or null.
+    pub horizon: Option<crate::horizon::DaySummary>,
 }
 
 /// The widget's view of the day in progress.
@@ -210,6 +212,7 @@ pub fn day_plan(
         blocks,
         open,
         fulfilment: ledger.fulfilment(),
+        horizon: crate::horizon::day_summary(store, day)?,
     })
 }
 

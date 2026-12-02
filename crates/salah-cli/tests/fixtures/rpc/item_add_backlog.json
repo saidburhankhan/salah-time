@@ -6,6 +6,7 @@
       "deleted": [],
       "epics": [],
       "goals": [],
+      "horizons": [],
       "items": [
         {
           "backlog": true,
@@ -62,6 +63,7 @@
         }
       ],
       "marks": [],
+      "memberships": [],
       "metrics": [],
       "projects": [],
       "resources": [],

@@ -6,8 +6,10 @@
       "deleted": [],
       "epics": [],
       "goals": [],
+      "horizons": [],
       "items": [],
       "marks": [],
+      "memberships": [],
       "metrics": [
         {
           "archived": false,

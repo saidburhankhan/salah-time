@@ -178,10 +178,15 @@ fn mutations_are_exactly_the_writing_methods() {
         || *m == "item.backlog"
         || *m == "goal.end"
         || *m == "review.save"
+        || *m == "horizon.set"
+        || *m == "project.join"
+        || *m == "project.leave"
+        || *m == "project.membership_edit"
         || m.starts_with("session.")
         || m.starts_with("prayer.")
         || *m == "config.set"));
     assert!(!Dispatcher::is_mutation("status.get"));
+    assert!(!Dispatcher::is_mutation("horizon.get"));
     for removed in [
         "entry.done",
         "entry.undo",

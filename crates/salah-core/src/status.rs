@@ -85,6 +85,15 @@ pub struct Status {
     pub goals: Vec<salah_domain::goal::GoalView>,
     /// Open reminders due at or before the request instant, oldest first.
     pub reminders: Vec<DueReminder>,
+    /// The active horizon's clock and nearest goal checkpoint, or null.
+    pub horizon: Option<crate::horizon::StatusHorizon>,
+    /// Today's colour so far: the worst state of its horizon day goals, or
+    /// null (no horizon, before Day 1, no scoring goal, excused day).
+    pub day_colour: Option<salah_domain::horizon::Colour>,
+    /// Some day goal is `over` (above its ceiling) today.
+    pub day_over: bool,
+    /// Consecutive non-red days through today.
+    pub streak: u32,
 }
 
 impl Status {
@@ -130,6 +139,15 @@ impl Status {
         let today = self.current_block.block.day;
         match crate::goals::list(store, config, today, false) {
             Ok(goals) => self.goals = goals.into_iter().filter(|g| !g.paused).collect(),
+            Err(error) => errors.push(error.to_string()),
+        }
+        match crate::horizon::status(store, today) {
+            Ok(parts) => {
+                self.horizon = parts.horizon;
+                self.day_colour = parts.summary.colour;
+                self.day_over = parts.summary.over;
+                self.streak = parts.summary.streak;
+            }
             Err(error) => errors.push(error.to_string()),
         }
         match store.due_reminders(now) {
@@ -202,6 +220,10 @@ pub fn build(config: &Config, utc_now: DateTime<Utc>) -> Result<Status, Error> {
         prompt: Vec::new(),
         goals: Vec::new(),
         reminders: Vec::new(),
+        horizon: None,
+        day_colour: None,
+        day_over: false,
+        streak: 0,
     })
 }
 

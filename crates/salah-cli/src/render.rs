@@ -68,6 +68,28 @@ pub fn mutation(result: &Value) -> String {
             ));
         }
     }
+    for h in rows(&changed["horizons"]) {
+        lines.push(format!(
+            "horizon {}  Day 1 {}  {}-day blocks",
+            short(&h["id"]),
+            text(&h["start_day"]),
+            h["block_days"]
+        ));
+    }
+    for m in rows(&changed["memberships"]) {
+        let state = if m["left_on"].is_null() {
+            format!("from {}", text(&m["joined_on"]))
+        } else {
+            format!("left after {}", text(&m["left_on"]))
+        };
+        lines.push(format!(
+            "member {}  {}  {}  {}  {state}",
+            short(&m["id"]),
+            text(&m["kind"]),
+            length(&m["length_days"]),
+            every(&m["checkpoint_every"]),
+        ));
+    }
     for mark in rows(&changed["marks"]) {
         let state = if mark["deleted_at"].is_null() {
             "marked"
@@ -88,6 +110,114 @@ pub fn mutation(result: &Value) -> String {
     } else {
         lines.join("\n")
     }
+}
+
+fn length(value: &Value) -> String {
+    match value.as_u64() {
+        Some(days) => format!("{days} days"),
+        None => "open-ended".into(),
+    }
+}
+
+fn every(value: &Value) -> String {
+    format!("checkpoint every {value}")
+}
+
+/// The horizon clock: "Day N · block k", or "starts in N days".
+fn clock(h: &Value) -> String {
+    match h["day"].as_i64() {
+        Some(day) => format!("Day {day} · block {}", h["block"]),
+        None => format!(
+            "starts in {} days ({})",
+            h["starts_in"],
+            text(&h["start_day"])
+        ),
+    }
+}
+
+fn colour(value: &Value, over: bool) -> String {
+    match value.as_str() {
+        Some(c) if over => format!("{c} (over)"),
+        Some(c) => c.to_owned(),
+        None => "no colour".into(),
+    }
+}
+
+/// The second line of `salah status`: Day N, colour, streak, next checkpoint.
+pub fn status_horizon(status: &Value) -> Option<String> {
+    let h = status.get("horizon").filter(|h| h.is_object())?;
+    let mut line = clock(h);
+    if h["day"].is_i64() {
+        line.push_str(&format!(
+            " · {} · streak {}",
+            colour(&status["day_colour"], status["day_over"] == true),
+            status["streak"]
+        ));
+    }
+    let next = &h["next_checkpoint"];
+    if next.is_object() {
+        line.push_str(&format!(
+            " · next checkpoint: {} day {} on {} (in {} days)",
+            text(&next["project"]["name"]),
+            next["goal_day"],
+            text(&next["date"]),
+            next["days_left"]
+        ));
+    }
+    Some(line)
+}
+
+/// `horizon.get`: the clock, one line per member goal, then due checkpoints.
+pub fn horizon(result: &Value) -> String {
+    let h = &result["horizon"];
+    if !h.is_object() {
+        return "no horizon; set one with `salah horizon set --start YYYY-MM-DD`".into();
+    }
+    let mut lines = vec![format!(
+        "Horizon from {}  {}  ({}-day blocks)",
+        text(&h["start_day"]),
+        clock(h),
+        h["block_days"]
+    )];
+    for m in rows(&result["members"]) {
+        let day = m["goal_day"].as_i64().unwrap_or(0);
+        let progress = match (day, m["length_days"].as_u64()) {
+            (d, _) if d < 1 => format!("starts {}", text(&m["joined_on"])),
+            (d, Some(l)) => format!("goal day {d}/{l}"),
+            (d, None) => format!("goal day {d}/open"),
+        };
+        let next = &m["next_checkpoint"];
+        let next = if next.is_object() {
+            format!(
+                "next checkpoint day {} on {} (in {} days)",
+                next["goal_day"],
+                text(&next["date"]),
+                next["days_left"]
+            )
+        } else if m["left_on"].is_null() {
+            "no checkpoint ahead".into()
+        } else {
+            format!("left after {}", text(&m["left_on"]))
+        };
+        lines.push(format!(
+            "{}  {}  {progress}  {next}",
+            text(&m["project"]["name"]),
+            text(&m["kind"]),
+        ));
+        if let Some(outcome) = m["outcome"].as_str() {
+            lines.push(format!("  outcome: {outcome}"));
+        }
+    }
+    for d in rows(&result["due"]) {
+        lines.push(format!(
+            "due: {} checkpoint day {} ({}){}",
+            text(&d["project"]["name"]),
+            d["checkpoint"],
+            text(&d["date"]),
+            if d["final"] == true { ", final" } else { "" }
+        ));
+    }
+    lines.join("\n")
 }
 
 pub fn goals(result: &Value) -> String {
@@ -476,6 +606,19 @@ pub fn day(plan: &Value) -> String {
         fulfilment["actual_minutes"],
         fulfilment["planned_minutes"],
     )];
+    let h = &plan["horizon"];
+    if let Some(day) = h["day"].as_i64() {
+        lines.push(format!(
+            "Day {day} · block {} · {} · streak {}",
+            h["block"],
+            if h["excused"] == true {
+                "excused".into()
+            } else {
+                colour(&h["colour"], h["over"] == true)
+            },
+            h["streak"]
+        ));
+    }
     for block in rows(&plan["blocks"]) {
         lines.push(format!(
             "{}–{}  {} / {} min",

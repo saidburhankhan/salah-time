@@ -71,6 +71,12 @@ pub enum ProjectCommand {
     Add(ProjectAddArgs),
     /// Edit or archive a project
     Edit(ProjectEditArgs),
+    /// Join the horizon as a long-term goal with its own length and checkpoints
+    Join(crate::horizon::JoinArgs),
+    /// Edit a member goal in place: type, outcome, length, interval or position
+    MembershipEdit(crate::horizon::MembershipEditArgs),
+    /// Leave the horizon (the last day is yesterday)
+    Leave(crate::horizon::LeaveArgs),
 }
 
 #[derive(Subcommand)]
@@ -662,6 +668,9 @@ pub fn session(local: &mut Local<'_>, command: SessionCommand) -> Result<(), Str
 
 pub fn project(local: &mut Local<'_>, command: ProjectCommand) -> Result<(), String> {
     match command {
+        ProjectCommand::Join(a) => crate::horizon::join(local, a),
+        ProjectCommand::MembershipEdit(a) => crate::horizon::membership_edit(local, a),
+        ProjectCommand::Leave(a) => crate::horizon::leave(local, a),
         ProjectCommand::PausePreview(a) => {
             let result = local.call("project.pause_preview", json!({"id":a.id}))?;
             print(&a.output, &result, render::pretty)

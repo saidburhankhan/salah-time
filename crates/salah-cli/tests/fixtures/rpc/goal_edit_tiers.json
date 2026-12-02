@@ -35,8 +35,10 @@
           "version": 2
         }
       ],
+      "horizons": [],
       "items": [],
       "marks": [],
+      "memberships": [],
       "metrics": [],
       "projects": [],
       "resources": [],

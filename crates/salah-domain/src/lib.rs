@@ -4,6 +4,7 @@ pub mod day;
 pub mod epic;
 pub mod error;
 pub mod goal;
+pub mod horizon;
 pub mod item;
 pub mod reports;
 pub mod resource;

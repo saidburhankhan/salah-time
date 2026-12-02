@@ -95,8 +95,8 @@ store-wide counter, never a precondition.
 | Method | Params | Result | Errors | Idempotent | Version-checked |
 |---|---|---|---|---|---|
 | `hello` | `protocol[]`, `client`, `actor?` | `protocol`, `server`, `capabilities`, `revision` | protocol | — | — |
-| `status.get` | — | `Status`: prayer projection, `planner` (today's rows), `running: SessionView\|null`, `prompt: [PromptMetric]`, `goals: [GoalView]` (as `goals.list` for the current tracking day), `reminders: [DueReminder]` | config, source, storage | — | — |
-| `day.get` | `date?` | `DayPlan`: prayers, blocks with `capacity_minutes`/`planned_minutes`/`actual_minutes`/`unplanned_minutes` and rows, `open`, `fulfilment` | validation, source, storage | — | — |
+| `status.get` | — | `Status`: prayer projection, `planner` (today's rows), `running: SessionView\|null`, `prompt: [PromptMetric]`, `goals: [GoalView]` (as `goals.list` for the current tracking day), `reminders: [DueReminder]`, `horizon: {id, start_day, block_days, day, block, starts_in, next_checkpoint: {membership_id, project: {id,name,color}, goal_day, date, days_left, final}\|null}\|null`, `day_colour: "red"\|"yellow"\|"green"\|null`, `day_over`, `streak` | config, source, storage | — | — |
+| `day.get` | `date?` | `DayPlan`: prayers, blocks with `capacity_minutes`/`planned_minutes`/`actual_minutes`/`unplanned_minutes` and rows, `open`, `fulfilment`, `horizon: {day, block, colour, over, excused, streak}\|null` | validation, source, storage | — | — |
 | `items.list` | `include_ended?`, `include_paused?` (both default false) | `[ItemView]`, the backlog last | storage | — | — |
 | `backlog.list` | `project_id?`, `tag_id?` (each also `"none"`) | `[ItemView + project: {id,name,color,tag_ids}\|null + resources: {notes,links,reminders}]` in backlog order | not_found, storage | — | — |
 | `resources.list` | Exactly one of `item_id` or `epic_id` | `[Resource]` in position order | validation, not_found, storage | — | — |
@@ -124,6 +124,11 @@ store-wide counter, never a precondition.
 | `epic.remove` | `op_id`, `id`, `expected_version?` | mutation result (`changed.deleted`, detached `changed.items`, the epic's ended goals in `changed.goals`) | not_found, conflict, storage | yes | yes |
 | `projects.list` | `archived?` | `[Project + tags:[Tag] + metrics:[ProjectMetric + metric:Metric]]` | storage | — | — |
 | `project.add` | `op_id`, `name`, `color?`, `note?`, `tag_ids?`, `metrics?:[{metric_id, required}]` (defaults to focus, quality and distractions in that order, with `required: false` for distractions), `in_all_work?` (default true) | mutation result (`changed.projects`) | validation, not_found, storage | yes | no |
+| `horizon.get` | `include_left?` (default false) | `{horizon: Horizon + day, block, starts_in \| null, members: [MemberView], due: [{membership_id, project, checkpoint, date, final}]}` | storage | — | — |
+| `horizon.set` | `op_id`, `start_day?` (required to create), `block_days?` (7–365, default 100), `expected_version?` | mutation result (`changed.horizons`; member spans moved with the start in `changed.memberships`) | validation (start or blocks after Day 1), conflict, storage | yes | yes |
+| `project.join` | `op_id`, `project_id`, `kind` (`growth`/`maintenance`/`process`/`limit`), `length_days?` (1–36500; omitted or null: open-ended), `checkpoint_every?` (7–36500, default 100), `outcome?` (≤ 200), `joined_on?` (default today, or Day 1 if later; not before Day 1), `position?` | mutation result (`changed.memberships`) | validation (no horizon, already a member, archived project), not_found, storage | yes | no |
+| `project.membership_edit` | `op_id`, exactly one of `id` (span) or `project_id` (its open span), `expected_version?`, `kind?`, `outcome?` (null clears), `length_days?` (null: open-ended), `checkpoint_every?`, `position?` | mutation result (`changed.memberships`) | validation, not_found, conflict, storage | yes | yes |
+| `project.leave` | `op_id`, `id` or `project_id`, `expected_version?` | mutation result (`changed.memberships` with `left_on` = yesterday; a span not begun before today is removed: `changed.deleted`) | validation, not_found, conflict, storage | yes | yes |
 | `project.pause_preview` | `id` | `{goals, routines, open_tasks}` | not_found, storage | — | — |
 | `project.edit` | `op_id`, `id`, `expected_version?`, any add field (`note: null` clears), `archived?`, `in_all_work?` | mutation result | validation, not_found, conflict, storage | yes | yes |
 | `tags.list` | — | `[Tag]` | storage | — | — |
@@ -164,7 +169,8 @@ shapes for clients.
 
 A mutation result is `{revision, op_id, changed}`. `changed` always carries
 every list — `items` (`ItemView`: the stored item plus `schedule_text` and
-`next_occurrence`), `sessions` (`SessionView`), `projects`, `epics`, `resources`, `goals` (`GoalView`), `tags`, `metrics`,
+`next_occurrence`), `sessions` (`SessionView`), `projects`, `epics`, `resources`, `goals` (`GoalView`),
+`horizons` (`Horizon`), `memberships` (`Membership`), `tags`, `metrics`,
 `marks`, and `deleted` (removed ids) — so clients never guard for a missing key.
 
 ## Shapes
@@ -442,6 +448,48 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   report's minutes without those projects; sessions without a project stay
   included). The flag re-reads past periods. CLI: `salah project edit ID --all-work
   false`.
+- **Horizon** (slice 1.1b). `Horizon {id, start_day, block_days, ended_on, created_at,
+  updated_at, deleted_at, version}` is the shared clock: Day N of day `d` is
+  `d − start_day + 1`; block k covers Days `block_days·(k−1)+1 … block_days·k`. One horizon
+  is active. `start_day` and `block_days` change only before Day 1; moving the start
+  moves every member span that joined on the old start (or would begin before the new
+  one) to the new start. Views add `day` and `block` (null before Day 1) and `starts_in`
+  (days to Day 1, null from Day 1). CLI: `salah horizon set --start YYYY-MM-DD
+  [--block-days N]`, `salah horizon [--include-left] [--json]`.
+- `Membership {id, horizon_id, project_id, kind, outcome, joined_on, length_days,
+  checkpoint_every, left_on, position, created_at, updated_at, deleted_at, version}` is
+  one span of a project in the horizon: a goal whose day 1 is `joined_on` and whose last
+  day in the horizon is `left_on` (inclusive; null while open). `length_days` null is
+  open-ended. A project has at most one open span. `kind`, `outcome`, `length_days`,
+  `checkpoint_every` and `position` are edited in place. CLI: `salah project join
+  PROJECT --type growth [--length N | --open] [--every N] [--outcome TEXT] [--from
+  YYYY-MM-DD]`, `salah project membership-edit PROJECT [--type K] [--length N | --open]
+  [--every N] [--outcome TEXT | --clear-outcome] [--position N]`, `salah project leave
+  PROJECT` (PROJECT: id, unique id prefix or exact name).
+- Checkpoints are computed, never stored. With `I = checkpoint_every` and `L =
+  length_days`: every multiple of `I` below `L` (all multiples when open-ended) plus `L`;
+  when `L ≤ I`, `ceil(L/2)` and `L`. Checkpoint goal day `c` falls on `joined_on + c − 1`.
+  `MemberView` = `Membership` + `project {id, name, color}`, `goal_day` (today's goal day
+  n; 0 or less before the goal starts), `ends_on` (date of goal day `L`, null when
+  open-ended), `checkpoints: [{goal_day, date, final, decision}]` (all of a fixed goal;
+  for an open-ended goal those through today plus the next) and `next_checkpoint:
+  {goal_day, date, days_left, final} | null` (the first checkpoint on or after today; null
+  for a left span or a fixed goal past its length). A checkpoint is **due** when today's
+  goal day has reached it and no decision is recorded; `horizon.get.due` lists every due
+  checkpoint of every open span, oldest first. `status.get.horizon.next_checkpoint` is
+  the nearest `next_checkpoint` over open spans.
+- **Day colour**: the worst state over the day goals active that day whose scope (the
+  project, an epic's project or a routine's current project) is a project in the horizon
+  that day (`joined_on ≤ d ≤ left_on`), plus every all-work day goal. `red` < `yellow` <
+  `green`; `over` counts as green and sets `day_over`/`over`. `none` (a metric goal without
+  a value, or a routine's unscheduled day) and `paused` are neutral; no scoring goal, an
+  excused day or a day before Day 1 has colour null. Projects outside the horizon (Work)
+  never colour a day.
+- **Streak**: consecutive closed (before today) days back from yesterday whose colour is
+  not red, stopping at Day 1; a day with colour null counts, an excused day is skipped
+  (neither counts nor breaks). Today adds 1 once its colour is not red and never breaks
+  the streak before it ends. `day.get.horizon.streak` reads the same rule with the
+  requested day as "today". 0 without a horizon or before Day 1.
 - Items carry `outcome_test` (default false): only a one-time task with a project
   may be marked; its sessions' values are outcome-test results and its minutes
   count toward the project as usual. CLI: `salah item add … --outcome-test`,
@@ -743,7 +791,8 @@ Notifications have no `id`:
 
 `changed` is an invalidation, not a patch: refetch `status.get` or `day.get`.
 `days` and `op_id` may be omitted; each scope is one of `items`, `sessions`,
-`projects`, `epics`, `resources`, `goals`, `tags`, `metrics`, `marks`, `config`. The daemon emits these from its `data_version` watcher; a
+`projects`, `epics`, `resources`, `goals`, `reviews`, `horizon` (the horizon and its
+member spans), `tags`, `metrics`, `marks`, `config`. The daemon emits these from its `data_version` watcher; a
 notification may cover more than one commit observed in the same poll, so
 clients treat its `revision` as the newest state to fetch and de-duplicate by
 revision.

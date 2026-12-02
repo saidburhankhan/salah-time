@@ -18,6 +18,7 @@ mod backlog;
 mod daemon;
 mod epics;
 mod goals;
+mod horizon;
 mod local;
 mod render;
 mod reports;
@@ -107,6 +108,8 @@ enum Command {
         #[command(subcommand)]
         command: goals::GoalCommand,
     },
+    /// Show the horizon (Day N, member goals, checkpoints) or set it
+    Horizon(horizon::HorizonArgs),
     /// Explore time, focus, distractions and adherence to planned blocks
     Insights(reports::InsightsArgs),
     /// Review a week and save its reflection
@@ -322,6 +325,7 @@ fn run(cli: Cli) -> Result<(), String> {
         Some(Command::Day(args)) => tracking::day(&mut local()?, args),
         Some(Command::Prayer { command }) => tracking::prayer(&mut local()?, command),
         Some(Command::Goal { command }) => goals::goal(&mut local()?, command),
+        Some(Command::Horizon(args)) => horizon::horizon(&mut local()?, args),
         Some(Command::Insights(args)) => reports::insights(&mut local()?, args),
         Some(Command::Review { command }) => reviews::review(&mut local()?, command),
         Some(Command::Stats(mut args)) => match args.command.take() {
@@ -394,6 +398,9 @@ fn status_command(
         println!("{status}");
     } else {
         println!("{}", status["label"].as_str().unwrap_or_default());
+        if let Some(line) = render::status_horizon(&status) {
+            println!("{line}");
+        }
     }
     Ok(())
 }
