@@ -137,6 +137,15 @@ ApplicationWindow {
         var d = value instanceof Date ? value : Date.fromLocaleString(Qt.locale(), String(value || ""), "yyyy-MM-dd")
         return Qt.locale("en_US").toString(d, "ddd d MMM")
     }
+    // shortDate, with the year added when the date is not in `today`'s year
+    // (default now): "Sat 5 May" this year, "Sat 5 May 2029" otherwise.
+    function dateLabel(value, today) {
+        var d = value instanceof Date ? value : Date.fromLocaleString(Qt.locale(), String(value || ""), "yyyy-MM-dd")
+        var now = today instanceof Date ? today : new Date()
+        if (isNaN(d.getTime()) || d.getFullYear() === now.getFullYear())
+            return shortDate(d)
+        return Qt.locale("en_US").toString(d, "ddd d MMM yyyy")
+    }
     function countdownFromNext() {
         var at = Date.parse(String(backend.nowState.nextAt || ""))
         if (isNaN(at))

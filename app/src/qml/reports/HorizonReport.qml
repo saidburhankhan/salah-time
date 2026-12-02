@@ -37,7 +37,7 @@ ColumnLayout {
             }
             Item { Layout.fillWidth: true }
             Label {
-                text: view.horizon.start_day ? qsTr("Since %1").arg(view.win.shortDate(view.horizon.start_day)) : ""
+                text: view.horizon.start_day ? qsTr("Since %1").arg(view.win.dateLabel(view.horizon.start_day)) : ""
                 textFormat: Text.PlainText
                 color: view.win.muted
                 font.pixelSize: 13
@@ -54,7 +54,7 @@ ColumnLayout {
             readonly property bool closed: !!modelData.left_on
             objectName: "horizonReportGoal_" + modelData.membership_id
             win: view.win
-            title: modelData.project.name + (closed ? "  ·  " + qsTr("ended %1").arg(view.win.shortDate(modelData.left_on)) : "")
+            title: modelData.project.name + (closed ? "  ·  " + qsTr("ended %1").arg(view.win.dateLabel(modelData.left_on)) : "")
             dotColor: modelData.project.color || view.win.muted
             detail: ReportText.kindText(modelData.kind)
             opacity: closed ? 0.75 : 1
@@ -81,8 +81,8 @@ ColumnLayout {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("joined %1").arg(view.win.shortDate(row.modelData.joined_on))
-                        + (row.modelData.ends_on ? "  ·  " + qsTr("ends %1").arg(view.win.shortDate(row.modelData.ends_on)) : "")
+                    text: qsTr("joined %1").arg(view.win.dateLabel(row.modelData.joined_on))
+                        + (row.modelData.ends_on ? "  ·  " + qsTr("ends %1").arg(view.win.dateLabel(row.modelData.ends_on)) : "")
                         + "  ·  " + qsTr("checkpoint every %1 days").arg(row.modelData.checkpoint_every)
                         + (row.modelData.next_checkpoint ? "  ·  " + qsTr("next in %1 days").arg(row.modelData.next_checkpoint.days_left) : "")
                     textFormat: Text.PlainText

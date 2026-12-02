@@ -87,11 +87,11 @@ ScrollView {
     function periodText() {
         if (!report) return ""
         var l = Qt.locale("en_US")
-        if (tab === "day") return win.shortDate(report.day)
-        if (tab === "week") return win.shortDate(report.week) + " – " + win.shortDate(report.to)
+        if (tab === "day") return win.dateLabel(report.day)
+        if (tab === "week") return win.dateLabel(report.week) + " – " + win.dateLabel(report.to)
         if (tab === "month") return l.toString(parse(report.from), "MMMM yyyy")
         if (tab === "block") return qsTr("Block %1").arg(report.block) + (report.from
-            ? "  ·  " + win.shortDate(report.from) + " – " + win.shortDate(report.to) : "")
+            ? "  ·  " + win.dateLabel(report.from) + " – " + win.dateLabel(report.to) : "")
         return ""
     }
     function ensureTab() {

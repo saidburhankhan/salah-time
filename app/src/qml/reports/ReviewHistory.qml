@@ -21,7 +21,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 10
                 Label {
-                    text: history.win.shortDate(review.modelData.day)
+                    text: history.win.dateLabel(review.modelData.day)
                     textFormat: Text.PlainText
                     color: history.win.text
                     font.pixelSize: 13

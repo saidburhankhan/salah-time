@@ -153,19 +153,24 @@ enum Command {
 
 #[derive(Args)]
 struct OpenArgs {
-    /// Page to show: today, backlog, routines, statistics, insights, goals, review or settings
+    /// Page to show: today, backlog, routines, statistics, insights, notes, goals,
+    /// review, reports, checkpoint or settings
     #[arg(long, value_name = "PAGE")]
     page: Option<String>,
 }
 
-const PAGES: [&str; 8] = [
+// The pages `salah-app --page` knows (app/src/launch.h).
+const PAGES: [&str; 11] = [
     "today",
     "backlog",
     "routines",
     "statistics",
     "insights",
+    "notes",
     "goals",
     "review",
+    "reports",
+    "checkpoint",
     "settings",
 ];
 
@@ -533,6 +538,16 @@ mod open_tests {
     #[test]
     fn unknown_pages_list_the_valid_ones() {
         let error = app_args(Some("weather")).unwrap_err();
-        assert!(error.contains("weather") && error.contains("insights, goals, review"));
+        assert!(error.contains("weather") && error.contains("review, reports, checkpoint"));
+    }
+
+    #[test]
+    fn horizon_pages_open_in_the_app() {
+        assert_eq!(app_args(Some("reports")).unwrap(), ["--page", "reports"]);
+        assert_eq!(
+            app_args(Some("checkpoint")).unwrap(),
+            ["--page", "checkpoint"]
+        );
+        assert!(app_args(Some("report")).is_err());
     }
 }

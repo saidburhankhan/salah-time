@@ -92,7 +92,7 @@ ScrollView {
             }
             Label {
                 Layout.fillWidth: true
-                text: [page.pending.last_review ? qsTr("Last review %1").arg(page.win.shortDate(page.pending.last_review.day)) : "",
+                text: [page.pending.last_review ? qsTr("Last review %1").arg(page.win.dateLabel(page.pending.last_review.day)) : "",
                        page.pending.focus ? qsTr("Focus: %1").arg(page.pending.focus.name) : ""].filter(Boolean).join("  ·  ")
                 textFormat: Text.PlainText
                 color: page.win.muted
@@ -130,7 +130,7 @@ ScrollView {
                 Label {
                     Layout.fillWidth: true
                     text: (goal.modelData.final ? qsTr("Final checkpoint: goal day %1 · %2") : qsTr("Checkpoint: goal day %1 · %2"))
-                        .arg(goal.modelData.checkpoint).arg(page.win.shortDate(goal.modelData.date))
+                        .arg(goal.modelData.checkpoint).arg(page.win.dateLabel(goal.modelData.date))
                         + ((goal.modelData.passed || []).length
                             ? "  ·  " + qsTr("also passes day %1").arg(goal.modelData.passed.join(", ")) : "")
                     textFormat: Text.PlainText
@@ -152,7 +152,7 @@ ScrollView {
                     Layout.fillWidth: true
                     spacing: 12
                     Label {
-                        text: qsTr("Since %1").arg(page.win.shortDate(goal.modelData.since))
+                        text: qsTr("Since %1").arg(page.win.dateLabel(goal.modelData.since))
                         textFormat: Text.PlainText
                         color: page.win.muted
                         font.pixelSize: 12

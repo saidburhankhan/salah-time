@@ -6990,6 +6990,17 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QMetaObject::invokeMethod(findByName(root.data(), "reportsPage"), "setTab", Q_ARG(QVariant, QVariant("horizon")));
         QTRY_VERIFY(firstShown(window, "horizonReport"));
         QVERIFY(hasVisualText(window, "Goal day 75 / 100"));
+        // Dates outside the current year carry the year; this year's do not.
+        QVERIFY(hasVisualText(window, "Since Sat 1 Mar 2031"));
+        const auto label = [&](const QString &day, const QDate &today) {
+            QVariant out;
+            QMetaObject::invokeMethod(root.data(), "dateLabel", Q_RETURN_ARG(QVariant, out),
+                                      Q_ARG(QVariant, day), Q_ARG(QVariant, QDateTime(today, QTime(12, 0))));
+            return out.toString();
+        };
+        QCOMPARE(label("2029-05-05", QDate(2029, 1, 1)), QString("Sat 5 May"));
+        QCOMPARE(label("2029-05-05", QDate(2026, 12, 3)), QString("Sat 5 May 2029"));
+        QCOMPARE(label("2025-12-31", QDate(2026, 1, 1)), QString("Wed 31 Dec 2025"));
         QVERIFY(firstShown(window, "horizonReportReviews"));
         // The checkpoint page: one card per due goal; Save waits for every decision.
         QVERIFY(QMetaObject::invokeMethod(root.data(), "showPage", Q_ARG(QVariant, QVariant("checkpoint"))));

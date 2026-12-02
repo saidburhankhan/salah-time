@@ -25,7 +25,7 @@ ColumnLayout {
             spacing: 10
             Label {
                 Layout.preferredWidth: 90
-                text: list.win.shortDate(test.modelData.day)
+                text: list.win.dateLabel(test.modelData.day)
                 textFormat: Text.PlainText
                 color: list.win.muted
                 font.pixelSize: 12

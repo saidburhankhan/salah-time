@@ -82,7 +82,7 @@ ColumnLayout {
             Label {
                 required property var modelData
                 text: qsTr("Day %1").arg(modelData.goal_day) + (modelData.final ? " " + qsTr("(final)") : "")
-                    + " · " + track.win.shortDate(modelData.date)
+                    + " · " + track.win.dateLabel(modelData.date)
                     + (modelData.decision ? " · " + ReportText.decisionText(modelData.decision)
                         : track.cpState(modelData) === "reached" ? " · " + qsTr("due")
                         : track.cpState(modelData) === "passed" ? " · " + qsTr("passed") : "")
