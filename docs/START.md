@@ -21,6 +21,7 @@ the final user report. Workers own only the slice assigned to them.
 | Work item | Status | Next | Updated |
 |---|---|---|---|
 | `tracking-ui` | Shipped, merged to `main`, installed | User live check of the 25 Nov features; fix only observed failures | 2026-11-25 |
+| `horizon` | Planned: backend first, then app; no code yet | Stage 1.1: migration 008 + daily link/goals backend | 2026-12-02 |
 
 The JSON-RPC protocol reference is `docs/protocol-v1.md` (living document; update it with every
 protocol change).
