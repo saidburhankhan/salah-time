@@ -22,7 +22,8 @@ colour uses the routine's project as of day + settle_days; `report.*` use two sn
 
 ## Next
 
-1. Stage 1.5 removals: the user asked what/why for each candidate (awaiting answer).
+1. Stage 1.5 done (6403b65): README only; Quality, Statistics Notes tab and Insights
+   stay (user: keep existing app/widget features; goal UI may change per plan).
 2. Phase 2.1 (app/widget daily: bar Day N + colour, Today colour/streak, calendar
    colours, project join form), then 2.2–2.4 report pages and checkpoint review page.
 3. Before install: migration runs on the live DB (backup kept); live check per AGENTS.
