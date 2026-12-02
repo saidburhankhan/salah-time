@@ -1,0 +1,41 @@
+{
+  "id": 3,
+  "jsonrpc": "2.0",
+  "result": [
+    {
+      "colour": "green",
+      "date": "2031-05-10",
+      "day": 1,
+      "excused": false,
+      "over": false
+    },
+    {
+      "colour": null,
+      "date": "2031-05-11",
+      "day": 2,
+      "excused": true,
+      "over": false
+    },
+    {
+      "colour": "yellow",
+      "date": "2031-05-12",
+      "day": 3,
+      "excused": false,
+      "over": false
+    },
+    {
+      "colour": "green",
+      "date": "2031-05-13",
+      "day": 4,
+      "excused": false,
+      "over": true
+    },
+    {
+      "colour": "red",
+      "date": "2031-05-14",
+      "day": 5,
+      "excused": false,
+      "over": false
+    }
+  ]
+}

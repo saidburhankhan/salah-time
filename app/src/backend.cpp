@@ -219,6 +219,7 @@ void Backend::applyStatus(const QJsonObject &status) {
     m_running = running.isObject() ? running.toObject().toVariantMap() : QVariantMap();
     m_runningPrompt = running.isObject() ? status.value(QStringLiteral("prompt")).toArray().toVariantList()
                                          : QVariantList();
+    applyStatusHorizon(status);
     refreshRunning();
 }
 
@@ -264,6 +265,7 @@ void Backend::reloadChangedScopes(const QStringList &scopes) {
     // Another surface (the bar widget, the CLI) may have changed projects,
     // tags, or metrics; the lists are cheap.
     loadSettings();
+    refreshHorizonViews(scopes);
     if (scopes.isEmpty() || scopes.contains("reviews") || scopes.contains("sessions") || scopes.contains("goals")
         || scopes.contains("items") || scopes.contains("projects") || scopes.contains("epics"))
         emit reviewsInvalidated();

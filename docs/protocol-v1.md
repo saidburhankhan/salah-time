@@ -135,6 +135,7 @@ store-wide counter, never a precondition.
 | `projects.list` | `archived?` | `[Project + tags:[Tag] + metrics:[ProjectMetric + metric:Metric]]` | storage | — | — |
 | `project.add` | `op_id`, `name`, `color?`, `note?`, `tag_ids?`, `metrics?:[{metric_id, required}]` (defaults to focus, quality and distractions in that order, with `required: false` for distractions), `in_all_work?` (default true) | mutation result (`changed.projects`) | validation, not_found, storage | yes | no |
 | `horizon.get` | `include_left?` (default false) | `{horizon: Horizon + day, block, starts_in \| null, members: [MemberView], due: [{membership_id, project, checkpoint, date, final}]}` | storage | — | — |
+| `horizon.colours` | `from`, `to` (at most 400 days) | `[{date, day, colour, over, excused}]` (as `report.week.days`): each day of the range from Day 1 through today, oldest first; `[]` without a horizon | validation, storage | — | — |
 | `horizon.set` | `op_id`, `start_day?` (required to create), `block_days?` (7–365, default 100), `expected_version?` | mutation result (`changed.horizons`; member spans moved with the start in `changed.memberships`) | validation (start or blocks after Day 1), conflict, storage | yes | yes |
 | `project.join` | `op_id`, `project_id`, `kind` (`growth`/`maintenance`/`process`/`limit`), `length_days?` (1–36500; omitted or null: open-ended), `checkpoint_every?` (7–36500, default 100), `outcome?` (≤ 200), `joined_on?` (default today, or Day 1 if later; not before Day 1), `position?` | mutation result (`changed.memberships`) | validation (no horizon, already a member, archived project), not_found, storage | yes | no |
 | `project.membership_edit` | `op_id`, exactly one of `id` (span) or `project_id` (its open span), `expected_version?`, `kind?`, `outcome?` (null clears), `length_days?` (null: open-ended), `checkpoint_every?`, `position?` | mutation result (`changed.memberships`) | validation, not_found, conflict, storage | yes | yes |
@@ -470,7 +471,9 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   is active. `start_day` and `block_days` change only before Day 1; moving the start
   moves every member span that joined on the old start (or would begin before the new
   one) to the new start. Views add `day` and `block` (null before Day 1) and `starts_in`
-  (days to Day 1, null from Day 1). CLI: `salah horizon set --start YYYY-MM-DD
+  (days to Day 1, null from Day 1). `horizon.colours` lists the day colours of a range
+  (the app's month calendar), the same values `day.get.horizon` and `report.week.days`
+  read; fixture `horizon_colours.json`. CLI: `salah horizon set --start YYYY-MM-DD
   [--block-days N]`, `salah horizon [--include-left] [--json]`.
 - `Membership {id, horizon_id, project_id, kind, outcome, joined_on, length_days,
   checkpoint_every, left_on, position, created_at, updated_at, deleted_at, version}` is

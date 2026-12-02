@@ -37,6 +37,7 @@
         <file alias="qml/today/MarkerRow.qml">qml/today/MarkerRow.qml</file>
         <file alias="qml/today/NowCard.qml">qml/today/NowCard.qml</file>
         <file alias="qml/today/MonthCalendar.qml">qml/today/MonthCalendar.qml</file>
+        <file alias="qml/today/DayCard.qml">qml/today/DayCard.qml</file>
         <file alias="qml/today/DragGhost.qml">qml/today/DragGhost.qml</file>
         <file alias="qml/statistics/SummaryTile.qml">qml/statistics/SummaryTile.qml</file>
         <file alias="qml/statistics/DayColumnChart.qml">qml/statistics/DayColumnChart.qml</file>
@@ -73,6 +74,7 @@
         <file alias="qml/controls/ColorSwatches.qml">qml/controls/ColorSwatches.qml</file>
         <file alias="qml/settings/GeneralSettings.qml">qml/settings/GeneralSettings.qml</file>
         <file alias="qml/settings/ProjectsSettings.qml">qml/settings/ProjectsSettings.qml</file>
+        <file alias="qml/settings/ProjectHorizon.qml">qml/settings/ProjectHorizon.qml</file>
         <file alias="qml/settings/TagsSettings.qml">qml/settings/TagsSettings.qml</file>
         <file alias="qml/settings/MetricsSettings.qml">qml/settings/MetricsSettings.qml</file>
         <file alias="qml/controls/Sidebar.qml">qml/controls/Sidebar.qml</file>

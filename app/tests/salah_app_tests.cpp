@@ -6709,6 +6709,151 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QCOMPARE(requests[2].value("method").toString(), QString("goal.end"));
         QCOMPARE(requests[1].value("params").toObject().value("target").toDouble(), 90.0);
     }
+    // Horizon reads (horizon.get, horizon.colours, day.get/status.get
+    // summaries), every horizon write with its params, the server's refusal
+    // after Day 1, and the Today card, calendar marks and project section.
+    void horizonDailySurfacesFollowCanonicalFixtures() {
+        QTemporaryDir dir; FakeDaemon daemon(daemon_path(dir)); if (!daemon.ok()) QSKIP("AF_UNIX unavailable in sandbox");
+        auto state = goalsState();
+        const QJsonObject statusHorizon = rpcFixture("status_horizon").value("result").toObject();
+        for (const char *key : {"horizon", "day_colour", "day_over", "streak", "excused"})
+            state->status[key] = statusHorizon.value(key);
+        state->day["horizon"] = QJsonObject{{"day", 14}, {"block", 1}, {"colour", "yellow"}, {"over", false},
+                                            {"excused", false}, {"excuse", QJsonValue::Null}, {"streak", 14}};
+        state->day["excused"] = QJsonValue::Null;
+        const QJsonObject horizon = rpcFixture("horizon_get").value("result").toObject();
+        const QJsonArray colours = rpcFixture("horizon_colours").value("result").toArray();
+        const QString quran = horizon.value("members").toArray().first().toObject().value("project_id").toString();
+        const auto tracking = trackingHandler(state);
+        daemon.setHandler([&](const QJsonObject &request, QLocalSocket *socket, FakeDaemon *server) {
+            const QString method = request.value("method").toString();
+            if (method == "horizon.get") server->respond(socket, request, horizon);
+            else if (method == "horizon.colours") server->respond(socket, request, colours);
+            else if (method == "horizon.set")
+                server->respondError(socket, request, -32602, "validation",
+                                     "the horizon has started; its start day and blocks no longer change");
+            else if (method == "project.join" || method == "project.membership_edit" || method == "project.leave"
+                     || method == "day.excuse" || method == "day.unexcuse")
+                server->respond(socket, request, QJsonObject{{"revision", 7}, {"op_id", request.value("params").toObject().value("op_id")},
+                                                             {"changed", emptyChanged()}});
+            else tracking(request, socket, server);
+        });
+        Backend backend(nullptr, fake(dir), 3000, daemon_path(dir));
+        backend.reload();
+        waitForBackendIdle(backend);
+        QCOMPARE(backend.dayHorizon().value("day").toInt(), 14);
+        QCOMPARE(backend.dayHorizon().value("colour").toString(), QString("yellow"));
+        QCOMPARE(backend.statusHorizon().value("next_checkpoint").toMap().value("days_left").toInt(), 86);
+        QVERIFY(backend.dayExcuse().isEmpty());
+
+        backend.loadHorizon();
+        QTRY_VERIFY(!backend.horizon().isEmpty());
+        QCOMPARE(backend.membershipFor(quran).value("kind").toString(), QString("maintenance"));
+        QVERIFY(backend.membershipFor("nobody").isEmpty());
+        backend.loadDayColours("2031-04-28", "2031-06-08");
+        QTRY_COMPARE(backend.dayColours().size(), 5);
+        QCOMPARE(lastRequest(daemon, "horizon.colours").value("params").toObject(),
+                 (QJsonObject{{"from", "2031-04-28"}, {"to", "2031-06-08"}}));
+        QCOMPARE(backend.dayColours().value("2031-05-13").toMap().value("over").toBool(), true);
+        QVERIFY(backend.dayColours().value("2031-05-11").toMap().value("excused").toBool());
+        // A range over 400 days never leaves.
+        const int colourReads = requestCount(daemon, "horizon.colours");
+        backend.loadDayColours("2030-01-01", "2031-05-14");
+        QCOMPARE(requestCount(daemon, "horizon.colours"), colourReads);
+
+        QSignalSpy writes(&backend, &Backend::horizonWriteFinished);
+        backend.joinHorizon("work", {{"kind", "growth"}, {"length_days", "1000"}, {"checkpoint_every", ""},
+                                     {"outcome", "  Read  fluently "}});
+        QTRY_VERIFY(!lastRequest(daemon, "project.join").isEmpty());
+        QJsonObject params = lastRequest(daemon, "project.join").value("params").toObject();
+        QCOMPARE(params.value("project_id").toString(), QString("work"));
+        QCOMPARE(params.value("kind").toString(), QString("growth"));
+        QCOMPARE(params.value("length_days").toInt(), 1000);
+        QCOMPARE(params.value("outcome").toString(), QString("Read fluently"));
+        QVERIFY(params.contains("op_id") && !params.contains("checkpoint_every"));
+        // Open-ended joins send no length; invalid fields never leave.
+        backend.joinHorizon("work", {{"kind", "limit"}, {"open", true}, {"checkpoint_every", "50"}});
+        QTRY_COMPARE(requestCount(daemon, "project.join"), 2);
+        params = lastRequest(daemon, "project.join").value("params").toObject();
+        QVERIFY(!params.contains("length_days") && !params.contains("outcome"));
+        QCOMPARE(params.value("checkpoint_every").toInt(), 50);
+        backend.joinHorizon("work", {{"kind", "hobby"}, {"length_days", "10"}});
+        backend.joinHorizon("work", {{"kind", "growth"}, {"length_days", "0"}});
+        backend.joinHorizon("work", {{"kind", "growth"}, {"length_days", "10"}, {"checkpoint_every", "3"}});
+        QCOMPARE(requestCount(daemon, "project.join"), 2);
+        // Edit targets the open span with its version; open-ended and an empty
+        // outcome are sent as nulls.
+        backend.editMembership(quran, {{"kind", "growth"}, {"open", true}, {"checkpoint_every", "30"}, {"outcome", ""}});
+        QTRY_VERIFY(!lastRequest(daemon, "project.membership_edit").isEmpty());
+        params = lastRequest(daemon, "project.membership_edit").value("params").toObject();
+        QCOMPARE(params.value("id").toString(), horizon.value("members").toArray().first().toObject().value("id").toString());
+        QCOMPARE(params.value("expected_version").toInt(), 3);
+        QVERIFY(params.value("length_days").isNull() && params.contains("length_days"));
+        QVERIFY(params.value("outcome").isNull() && params.contains("outcome"));
+        QCOMPARE(params.value("checkpoint_every").toInt(), 30);
+        backend.leaveHorizon(quran);
+        QTRY_VERIFY(!lastRequest(daemon, "project.leave").isEmpty());
+        QCOMPARE(lastRequest(daemon, "project.leave").value("params").toObject().value("expected_version").toInt(), 3);
+        // Excuse and its undo act on the given day.
+        backend.excuseDay("2031-05-14", "travel", " Flight ");
+        QTRY_VERIFY(!lastRequest(daemon, "day.excuse").isEmpty());
+        params = lastRequest(daemon, "day.excuse").value("params").toObject();
+        QCOMPARE(params.value("day").toString(), QString("2031-05-14"));
+        QCOMPARE(params.value("reason").toString(), QString("travel"));
+        QCOMPARE(params.value("note").toString(), QString("Flight"));
+        backend.excuseDay("2031-05-14", "lazy");
+        backend.unexcuseDay("2031-05-14");
+        QTRY_VERIFY(!lastRequest(daemon, "day.unexcuse").isEmpty());
+        QCOMPARE(requestCount(daemon, "day.excuse"), 1);
+        QCOMPARE(lastRequest(daemon, "day.unexcuse").value("params").toObject().value("day").toString(), QString("2031-05-14"));
+        // From Day 1 the server refuses a new start; the message comes back.
+        backend.setHorizon("2031-05-20");
+        QTRY_VERIFY(!lastRequest(daemon, "horizon.set").isEmpty());
+        params = lastRequest(daemon, "horizon.set").value("params").toObject();
+        QCOMPARE(params.value("start_day").toString(), QString("2031-05-20"));
+        QCOMPARE(params.value("expected_version").toInt(), 2);
+        QTRY_VERIFY(!writes.isEmpty() && writes.last().at(0).toString() == "horizon");
+        QCOMPARE(writes.last().at(1).toBool(), false);
+        QVERIFY(writes.last().at(2).toString().contains("has started"));
+        const int setsBefore = requestCount(daemon, "horizon.set");
+        backend.setHorizon("2031-5-2");
+        backend.setHorizon("2031-05-20", 3);
+        QCOMPARE(requestCount(daemon, "horizon.set"), setsBefore);
+
+        // The new scopes refresh the horizon and the calendar colours.
+        waitForBackendIdle(backend);
+        const int gets = requestCount(daemon, "horizon.get"), reads = requestCount(daemon, "horizon.colours");
+        daemon.notifyChanged(900, {"excused_days"});
+        QTRY_VERIFY(requestCount(daemon, "horizon.colours") > reads);
+        daemon.notifyChanged(901, {"horizon"});
+        QTRY_VERIFY(requestCount(daemon, "horizon.get") > gets);
+        const int checkpointGets = requestCount(daemon, "horizon.get");
+        daemon.notifyChanged(902, {"checkpoint_reviews"});
+        QTRY_VERIFY(requestCount(daemon, "horizon.get") > checkpointGets);
+
+        // Today: the day card and the calendar's colour marks.
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        QQmlComponent component(&engine, QUrl("qrc:/qml/Main.qml"));
+        QScopedPointer<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.data());
+        window->resize(1440, 1200);
+        window->show();
+        QTRY_VERIFY(firstShown(window, "horizonDayCard"));
+        QTRY_VERIFY(hasVisualText(window, "Day 14"));
+        QVERIFY(hasVisualText(window, "Streak 14 days"));
+        QTRY_VERIFY(firstShown(window, "calendarDayMark_2031-05-12"));
+        QVERIFY(firstShown(window, "calendarDayMark_2031-05-11"));
+        QVERIFY(!firstShown(window, "calendarDayMark_2031-05-20"));
+        QVERIFY(firstShown(window, "horizonExcuse"));
+        // Settings: the horizon card and the member project's section.
+        QMetaObject::invokeMethod(root.data(), "openSettings", Q_ARG(QVariant, QVariant("general")));
+        QTRY_VERIFY(firstShown(window, "horizonSettingsCard"));
+        QVERIFY(!firstShown(window, "horizonStartField")->property("enabled").toBool());
+    }
     void settleDaysAndOutcomeTestReachTheProtocol() {
         QTemporaryDir dir; Backend b(nullptr, fake(dir)); QSignalSpy spy(&b, &Backend::requestFinished);
         b.reload(); QTRY_COMPARE(spy.size(), 4);

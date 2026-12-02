@@ -502,6 +502,13 @@ RowLayout {
                     onClicked: projects.editInAllWork = !projects.editInAllWork
                 }
 
+                ProjectHorizon {
+                    visible: projects.editId !== "" && !projects.editArchived
+                    Layout.fillWidth: true
+                    win: projects.win
+                    projectId: projects.editId
+                }
+
                 ProjectEpics {
                     visible: projects.editId !== ""
                     Layout.fillWidth: true

@@ -82,6 +82,17 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList goals READ goals NOTIFY goalsChanged)
     Q_PROPERTY(QVariantList goalHistory READ goalHistory NOTIFY goalHistoryChanged)
     Q_PROPERTY(QString goalHistoryId READ goalHistoryId NOTIFY goalHistoryChanged)
+    // The selected day's horizon summary from day.get ({day, block, colour,
+    // over, excused, excuse, streak}; empty without a horizon) and its excuse
+    // (ExcusedDay, with or without a horizon).
+    Q_PROPERTY(QVariantMap dayHorizon READ dayHorizon NOTIFY fulfilmentChanged)
+    Q_PROPERTY(QVariantMap dayExcuse READ dayExcuse NOTIFY fulfilmentChanged)
+    // status.get.horizon: the clock and the nearest goal checkpoint.
+    Q_PROPERTY(QVariantMap statusHorizon READ statusHorizon NOTIFY statusHorizonChanged)
+    // horizon.get: {horizon, members, due}; loaded by loadHorizon().
+    Q_PROPERTY(QVariantMap horizon READ horizon NOTIFY horizonChanged)
+    // horizon.colours of the calendar's range, by date: {date, day, colour, over, excused}.
+    Q_PROPERTY(QVariantMap dayColours READ dayColours NOTIFY dayColoursChanged)
 public:
     explicit Backend(QObject *parent = nullptr, const QString &program = {}, int timeoutMs = 10000,
                      const QString &socketPath = {});
@@ -135,6 +146,11 @@ public:
     QVariantList goals() const { return m_goals; }
     QVariantList goalHistory() const { return m_goalHistory; }
     QString goalHistoryId() const { return m_goalHistoryId; }
+    QVariantMap dayHorizon() const;
+    QVariantMap dayExcuse() const;
+    QVariantMap statusHorizon() const { return m_statusHorizon; }
+    QVariantMap horizon() const { return m_horizon; }
+    QVariantMap dayColours() const { return m_dayColours; }
     QVariantList metrics() const { return m_metrics; }
     QVariantList trackingItems() const { return m_trackingItems; }
     QVariantList reportItems() const { return m_reportItems; }
@@ -268,6 +284,21 @@ public:
     Q_INVOKABLE void editGoal(const QString &id, const QVariantMap &tier);
     Q_INVOKABLE void endGoal(const QString &id);
     Q_INVOKABLE void removeGoal(const QString &id);
+    // Horizon (backend_horizon.cpp). setHorizon creates the clock or moves
+    // its start / block length (the server refuses both from Day 1 on; a
+    // blockDays of 0 keeps it). joinHorizon/editMembership take kind,
+    // length_days (empty or open=true: open-ended), checkpoint_every and
+    // outcome; leaveHorizon ends the project's open span. excuseDay takes
+    // sick/travel/other; every write reports horizonWriteFinished.
+    Q_INVOKABLE void loadHorizon();
+    Q_INVOKABLE QVariantMap membershipFor(const QString &projectId) const;
+    Q_INVOKABLE void loadDayColours(const QString &from, const QString &to);
+    Q_INVOKABLE void setHorizon(const QString &startDay, int blockDays = 0);
+    Q_INVOKABLE void joinHorizon(const QString &projectId, const QVariantMap &fields);
+    Q_INVOKABLE void editMembership(const QString &projectId, const QVariantMap &fields);
+    Q_INVOKABLE void leaveHorizon(const QString &projectId);
+    Q_INVOKABLE void excuseDay(const QString &day, const QString &reason, const QString &note = {});
+    Q_INVOKABLE void unexcuseDay(const QString &day);
     Q_INVOKABLE bool loadHistoricalTaskForEdit(const QString &id, int request);
     Q_INVOKABLE ItemDraft *itemFromCurrentView(const QVariantMap &row);
     Q_INVOKABLE ItemDraft *itemForId(const QString &id);
@@ -325,6 +356,11 @@ signals:
     void goalHistoryChanged();
     // A goal add/edit/end/remove finished; `message` is the server error on failure.
     void goalWriteFinished(bool ok, const QString &message);
+    void statusHorizonChanged();
+    void horizonChanged();
+    void dayColoursChanged();
+    // kind: horizon, membership, leave or excuse; `message` is the error on failure.
+    void horizonWriteFinished(const QString &kind, bool ok, const QString &message);
     // A resource add/edit/remove finished; `message` is the server error on failure.
     void routineEditFinished(const QString &id, bool ok, const QString &error);
     void taskCreateFinished(const QString &operation, const QString &id, const QString &error, bool rejected);
@@ -353,6 +389,10 @@ private:
     CoreClient::Callback settingsListResponse(QVariantList &target);
     void loadProjectCatalogues();
     CoreClient::Callback goalResponse();
+    CoreClient::Callback horizonResponse(const QString &kind);
+    QString membershipParams(const QVariantMap &fields, bool edit, QJsonObject &params) const;
+    void applyStatusHorizon(const QJsonObject &status);
+    void refreshHorizonViews(const QStringList &scopes);
     qint64 goalVersion(const QString &id) const;
     CoreClient::Callback sessionResponse(const QString &pendingItemId, bool announce = true);
     CoreClient::Callback statsResponse();
@@ -430,6 +470,10 @@ private:
     bool m_resourcesLoading = false;
     QVariantList m_epicSessions;
     QVariantList m_goals, m_goalHistory;
+    QVariantMap m_statusHorizon, m_horizon, m_dayColours;
+    QString m_coloursFrom, m_coloursTo;
+    quint64 m_horizonRequest = 0, m_coloursRequest = 0;
+    bool m_horizonLoaded = false;
     QString m_goalHistoryId;
     quint64 m_goalsRequest = 0;
     quint64 m_goalHistoryRequest = 0;

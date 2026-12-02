@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "CreationLogic.js" as CreationLogic
 import "DragLogic.js" as DragLogic
+import "HorizonLogic.js" as HorizonLogic
 import "ResourceLogic.js" as ResourceLogic
 import "ReviewLogic.js" as ReviewLogic
 import "SessionLogic.js" as SessionLogic
@@ -123,9 +124,25 @@ BarWidget {
   // Three en spaces hold the running session's colour dot, painted over the
   // middle one, then the elapsed time.
   readonly property string runningGap: "\u2002\u2002\u2002"
+  // The horizon: "D12" with the day's colour dot in the gap before it; nothing
+  // without a horizon or before Day 1.
+  readonly property var horizonStrings: ({
+    dayShort: strings.t("horizon.dayShort"), day: strings.t("horizon.day"),
+    block: strings.t("horizon.block"), streak: strings.t("horizon.streak"),
+    checkpoint: strings.t("horizon.checkpoint"), checkpointToday: strings.t("horizon.checkpointToday"),
+    startsIn: strings.t("horizon.startsIn"),
+    reasons: { sick: strings.t("horizon.reason.sick"), travel: strings.t("horizon.reason.travel"),
+      other: strings.t("horizon.reason.other") }
+  })
+  readonly property var horizonMark: HorizonLogic.barMark(report, horizonStrings)
+  readonly property var horizonSummary: HorizonLogic.summary(report, horizonStrings)
+  readonly property string horizonLabel: horizonMark ? runningGap + horizonMark.text : ""
+  readonly property string barLead: barPrefix + horizonLabel
+  property string horizonError: ""
+  property string excuseOp: ""
   readonly property string displayText: runningTimer
-    ? barPrefix + runningGap + strings.t("bar.runningTimer").arg(runningElapsedText)
-    : barPrefix
+    ? barLead + runningGap + strings.t("bar.runningTimer").arg(runningElapsedText)
+    : barLead
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color mutedForeground: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.58)
   readonly property bool opened: panel.open
@@ -219,6 +236,22 @@ BarWidget {
     var params = { "id": id, "done": true }
     if (version) params.expected_version = version
     client.rpcMutation(opId, "resource.edit", params)
+  }
+
+  // Today's excuse (sick / travel / other) and its undo; one at a time.
+  function excuseToday(reason) {
+    var params = HorizonLogic.excuseParams(reason)
+    if (!params || excuseOp !== "") return
+    horizonError = ""
+    excuseOp = beginOp("excuse", "")
+    client.rpcMutation(excuseOp, "day.excuse", params)
+  }
+
+  function unexcuseToday() {
+    if (excuseOp !== "" || !horizonSummary || !horizonSummary.excused) return
+    horizonError = ""
+    excuseOp = beginOp("excuse", "")
+    client.rpcMutation(excuseOp, "day.unexcuse", HorizonLogic.unexcuseParams(horizonSummary.excuse))
   }
 
   function addResource(opId, params) {
@@ -575,6 +608,7 @@ BarWidget {
       closeNote()
     }
     if (opId === sessionPanelOp) closeSessionPanel()
+    if (opId === excuseOp) excuseOp = ""
     if (kind === "add") {
       var item = CreationLogic.addedItem(result)
       var target = panel.loadedContent
@@ -600,6 +634,9 @@ BarWidget {
     } else if (opId === sessionPanelOp) {
       sessionPanelOp = ""
       sessionPanelError = detail
+    } else if (opId === excuseOp) {
+      excuseOp = ""
+      horizonError = detail
     } else if (pending.rowKey && content
         && "item:" + content.expandedItemId === pending.rowKey) {
       rowErrorKey = pending.rowKey
@@ -760,6 +797,7 @@ BarWidget {
           .arg(Commons.I18n.formatNumber(root.dueReminders.length)) : "")
       + (root.runningTimer
         ? "\n" + strings.t("bar.runningTooltip").arg(root.runningTitle).arg(root.runningTotalMinutes) : "")
+      + (root.horizonSummary && root.horizonSummary.line !== "" ? "\n" + root.horizonSummary.line : "")
     pressFeedbackButtons: Qt.NoButton
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.MiddleButton) root.syncLocation(true)
@@ -807,7 +845,29 @@ BarWidget {
     id: barPrefixMetrics
     font.family: button.fontFamily
     font.pixelSize: button.fontSize
+    text: root.barLead + "\u2002"
+  }
+
+  TextMetrics {
+    id: horizonPrefixMetrics
+    font.family: button.fontFamily
+    font.pixelSize: button.fontSize
     text: root.barPrefix + "\u2002"
+  }
+
+  // The day's colour dot before "D12" (muted for an excused day or a day
+  // without a scoring goal). Horizontal bars only.
+  Rectangle {
+    objectName: "salahDayColourDot"
+    readonly property real size: Math.max(5, Math.round(button.fontSize * 0.55))
+    visible: root.horizonMark !== null && !root.vertical && button.visible
+    width: size
+    height: size
+    radius: size / 2
+    color: root.horizonMark && root.horizonMark.tint !== "" ? root.horizonMark.tint : root.mutedForeground
+    x: Math.round(button.x + (button.width - button.labelWidth) / 2 + horizonPrefixMetrics.advanceWidth
+      + (barGapMetrics.advanceWidth - size) / 2)
+    y: Math.round((button.height - size) / 2)
   }
 
   TextMetrics {
@@ -955,7 +1015,7 @@ BarWidget {
           "title": "", "time": "", "itemState": "", "projectId": "", "projectColor": "transparent", "epicName": "", "plannedMinutes": 0,
           "minutes": 0, "count": 0, "resourceCount": 0, "hasResourceSupport": false,
           "repeat": "none", "timerRunning": false,
-          "detailText": "",
+          "detailText": "", "goalText": "", "goalTint": "",
           "scheduleText": "", "nextOccurrence": "", "carried": false,
           "current": false, "marked": false, "passed": false, "pending": false
         }
@@ -1010,6 +1070,10 @@ BarWidget {
             item.timerRunning = status.running !== null && status.running !== undefined
               && String(status.running.item_id || "") === item.itemId
             item.detailText = String(source.detail_text || "")
+            var routineGoal = HorizonLogic.routineGoal(status.goals, item.itemId, {
+              tiers: strings.t("goal.routineTiers"), atMost: strings.t("goal.routineAtMost") })
+            item.goalText = routineGoal ? routineGoal.text : ""
+            item.goalTint = routineGoal ? routineGoal.tint : ""
             item.scheduleText = String(source.schedule_text || "")
             item.nextOccurrence = source.next_occurrence ? String(source.next_occurrence) : ""
             item.carried = source.carried === true
@@ -1339,6 +1403,11 @@ BarWidget {
               font.pixelSize: Style.font.displayLarge
               font.bold: true
             }
+          }
+
+          HorizonLine {
+            width: parent.width
+            host: root
           }
 
           GoalChips {

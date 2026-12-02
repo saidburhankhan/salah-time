@@ -66,6 +66,7 @@ const METHODS: &[(&str, Kind, Handler)] = &[
     ("goal.remove", Kind::Write, goals::remove),
     ("horizon.get", Kind::Read, horizon::get),
     ("horizon.set", Kind::Write, horizon::set),
+    ("horizon.colours", Kind::Read, horizon::colours),
     ("project.join", Kind::Write, horizon::join),
     ("project.membership_edit", Kind::Write, horizon::edit),
     ("project.leave", Kind::Write, horizon::leave),

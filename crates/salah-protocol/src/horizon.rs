@@ -237,6 +237,22 @@ pub(crate) fn unexcuse(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, R
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Colours {
+    from: String,
+    to: String,
+}
+
+pub(crate) fn colours(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: Colours = parse(call.params)?;
+    let config = ctx.config.load()?;
+    let today = day::current(&config, ctx.now())?;
+    let from = parse_day("from", &p.from)?;
+    let to = parse_day("to", &p.to)?;
+    to_value(reports::colours(ctx.store, &config, from, to, today)?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ReportMonth {
     #[serde(default)]
     month: Option<String>,

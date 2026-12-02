@@ -108,6 +108,110 @@ Item {
             }
         }
 
+        // The horizon: the shared clock long-term goals join. Its start day and
+        // block length change only before Day 1 (the server refuses later).
+        Card {
+            objectName: "horizonSettingsCard"
+            win: general.win
+            Layout.fillWidth: true
+            Layout.preferredHeight: horizonColumn.implicitHeight + 44
+            ColumnLayout {
+                id: horizonColumn
+                readonly property var clock: backend.horizon.horizon || null
+                readonly property bool started: !!clock && clock.day !== null && clock.day !== undefined
+                property bool saving: false
+                property string errorText: ""
+                function reset() {
+                    startField.text = clock ? String(clock.start_day) : ""
+                    blockField.text = clock ? String(clock.block_days) : "100"
+                    errorText = ""
+                }
+                function submitForm() {
+                    if (started || saving) return
+                    errorText = ""
+                    saving = true
+                    backend.setHorizon(startField.text, parseInt(blockField.text, 10) || 0)
+                }
+                function cancelForm() { reset() }
+                onClockChanged: if (!saving) reset()
+                Component.onCompleted: {
+                    backend.loadHorizon()
+                    reset()
+                }
+                Connections {
+                    target: backend
+                    function onHorizonWriteFinished(kind, ok, message) {
+                        if (kind !== "horizon" || !horizonColumn.saving) return
+                        horizonColumn.saving = false
+                        if (ok) horizonColumn.reset()
+                        else horizonColumn.errorText = message
+                    }
+                }
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 22
+                spacing: 6
+                Label {
+                    text: qsTr("Horizon")
+                    color: general.win.text
+                    font.pixelSize: 17
+                    font.weight: Font.Medium
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: !horizonColumn.clock
+                        ? qsTr("A shared clock for long-term goals: Day 1 is its start, counted in blocks. Projects join it from their editor.")
+                        : horizonColumn.started
+                            ? qsTr("Day %1 · block %2 of %3 days. The start and block length are fixed from Day 1.")
+                                .arg(horizonColumn.clock.day).arg(horizonColumn.clock.block).arg(horizonColumn.clock.block_days)
+                            : qsTr("Day 1 is %1, in %2 days. The start and block length can change until then.")
+                                .arg(horizonColumn.clock.start_day).arg(horizonColumn.clock.starts_in)
+                    textFormat: Text.PlainText
+                    color: general.win.muted
+                    wrapMode: Text.WordWrap
+                }
+                RowLayout {
+                    Layout.topMargin: 10
+                    spacing: 10
+                    TextField {
+                        id: startField
+                        objectName: "horizonStartField"
+                        enabled: !horizonColumn.started
+                        placeholderText: qsTr("Start day")
+                        font.family: general.win.mono
+                        Layout.preferredWidth: 180
+                    }
+                    TextField {
+                        id: blockField
+                        objectName: "horizonBlockField"
+                        enabled: !horizonColumn.started
+                        placeholderText: qsTr("Block days")
+                        inputMethodHints: Qt.ImhDigitsOnly
+                        validator: IntValidator { bottom: 7; top: 365 }
+                        font.family: general.win.mono
+                        Layout.preferredWidth: 140
+                    }
+                    AppButton {
+                        objectName: "horizonSave"
+                        win: general.win
+                        text: horizonColumn.clock ? qsTr("Save") : qsTr("Start horizon")
+                        primary: true
+                        enabled: !horizonColumn.started && !horizonColumn.saving && startField.text.trim() !== ""
+                        onClicked: horizonColumn.submitForm()
+                    }
+                }
+                Label {
+                    visible: horizonColumn.errorText !== ""
+                    Layout.fillWidth: true
+                    text: horizonColumn.errorText
+                    textFormat: Text.PlainText
+                    color: "#b5574a"
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+
         Card {
             win: general.win
             Layout.fillWidth: true

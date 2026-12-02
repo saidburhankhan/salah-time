@@ -236,6 +236,118 @@ fn an_excused_day_is_neutral_keeps_the_streak_and_scales_week_goals() {
     );
 }
 
+#[test]
+fn horizon_colours_lists_each_day_from_day_one_through_today() {
+    let h = Harness::new();
+    let mut rpc = Session::open(&h, "2031-05-10T12:00:00+05:00");
+    // Without a horizon there is nothing to colour.
+    assert_eq!(
+        good(
+            &mut rpc,
+            "horizon.colours",
+            json!({"from":"2031-05-01","to":"2031-05-31"})
+        ),
+        json!([])
+    );
+    good(
+        &mut rpc,
+        "horizon.set",
+        json!({"op_id":"h","start_day":"2031-05-10"}),
+    );
+    let quran = added(
+        &mut rpc,
+        "project.add",
+        "projects",
+        json!({"op_id":"q","name":"Quran"}),
+    );
+    good(
+        &mut rpc,
+        "project.join",
+        json!({"op_id":"j","project_id":quran,"kind":"growth"}),
+    );
+    good(
+        &mut rpc,
+        "goal.add",
+        json!({"op_id":"g","project_id":quran,"period":"day","floor":15,"target":60,"ceiling":150}),
+    );
+    for (day, minutes) in [
+        ("2031-05-10", 60),
+        ("2031-05-11", 10),
+        ("2031-05-12", 30),
+        ("2031-05-13", 160),
+    ] {
+        good(
+            &mut rpc,
+            "session.log",
+            json!({"op_id":format!("s{day}"),"project_id":quran,"date":day,"minutes":minutes}),
+        );
+    }
+    drop(rpc);
+    let mut rpc = Session::open(&h, NOW);
+    good(
+        &mut rpc,
+        "day.excuse",
+        json!({"op_id":"x","day":"2031-05-11","reason":"sick"}),
+    );
+    let mut fixtures = Fixtures::default();
+    let days = fixtures.check(
+        "horizon_colours",
+        rpc.request(
+            "horizon.colours",
+            json!({"from":"2031-05-01","to":"2031-05-31"}),
+        ),
+    );
+    // Day 1 through today; the excused day is neutral, over is green with a flag.
+    let marks: Vec<_> = days
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["date"].as_str().unwrap(),
+                d["colour"].clone(),
+                d["over"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            ("2031-05-10", json!("green"), json!(false)),
+            ("2031-05-11", Value::Null, json!(false)),
+            ("2031-05-12", json!("yellow"), json!(false)),
+            ("2031-05-13", json!("green"), json!(true)),
+            ("2031-05-14", json!("red"), json!(false)),
+        ]
+    );
+    assert_eq!(days[1]["excused"], true);
+    assert_eq!(days[4]["day"], 5);
+    // The same colours day.get and report.week read.
+    let week = good(&mut rpc, "report.week", json!({"week":"2031-05-14"}));
+    assert_eq!(
+        week["days"].as_array().unwrap(),
+        &days.as_array().unwrap()[2..]
+    );
+    assert_eq!(colour(&mut rpc, "2031-05-12"), "yellow");
+    // A range after today is empty; a reversed or too long one is refused.
+    assert_eq!(
+        good(
+            &mut rpc,
+            "horizon.colours",
+            json!({"from":"2031-06-01","to":"2031-06-30"})
+        ),
+        json!([])
+    );
+    for params in [
+        json!({"from":"2031-05-14","to":"2031-05-13"}),
+        json!({"from":"2030-04-01","to":"2031-05-14"}),
+        json!({"from":"2031-5-1","to":"2031-05-14"}),
+        json!({"from":"2031-05-01"}),
+    ] {
+        bad(&mut rpc, "horizon.colours", params, "validation", None);
+    }
+}
+
 /// Each project row of `stats.table` over `from..=to`, by id.
 pub(super) fn table_minutes(rpc: &mut Session, from: &str, to: &str, project: &str) -> Value {
     let table = good(

@@ -198,6 +198,7 @@ fn mutations_are_exactly_the_writing_methods() {
         "report.horizon",
         "checkpoint.pending",
         "checkpoint.reviews",
+        "horizon.colours",
     ] {
         assert!(!Dispatcher::is_mutation(read), "{read}");
     }

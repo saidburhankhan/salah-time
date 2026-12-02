@@ -28,6 +28,9 @@ Item {
   required property string repeat
   required property bool timerRunning
   required property string detailText
+  // A routine's day goal: "floor / standard" and its state tint ("" neutral).
+  required property string goalText
+  required property string goalTint
   required property string scheduleText
   required property string nextOccurrence
   required property bool carried
@@ -319,7 +322,8 @@ Item {
 
         Text {
           id: detail
-          width: parent.width - (row.projectId !== "" ? Style.space(10) : 0)
+          width: Math.min(implicitWidth, parent.width - (row.projectId !== "" ? Style.space(10) : 0)
+            - (goalMark.visible ? goalMark.width + Style.space(4) : 0))
           textFormat: Text.PlainText
           text: row.pending ? row.strings.t("panel.pending")
             : (row.epicName !== "" ? row.detailText + " \u00b7 " + row.epicName : row.detailText)
@@ -327,6 +331,32 @@ Item {
           font.family: row.fontFamily
           font.pixelSize: Style.font.caption
           elide: Text.ElideRight
+        }
+
+        Row {
+          id: goalMark
+          objectName: "routineGoalMark"
+          visible: row.goalText !== "" && !row.pending
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(3)
+
+          Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Style.space(5)
+            height: width
+            radius: width / 2
+            color: row.goalTint !== "" ? row.goalTint : "transparent"
+            border.width: row.goalTint !== "" ? 0 : Style.spacing.hairline
+            border.color: row.mutedForeground
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            text: row.goalText
+            color: row.goalTint !== "" ? row.goalTint : row.mutedForeground
+            font.family: row.fontFamily
+            font.pixelSize: Style.font.caption
+          }
         }
       }
     }

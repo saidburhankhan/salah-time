@@ -602,6 +602,58 @@ pub fn week(
     })
 }
 
+/// The longest range `horizon.colours` reads.
+pub const MAX_COLOUR_DAYS: i64 = 400;
+
+/// `horizon.colours`: the colour of each day in `from..=to` from Day 1
+/// through today (the calendar's marks), the same colours `report.week`
+/// lists. Empty without a horizon or when the range lies before Day 1 or
+/// after today.
+pub fn colours(
+    store: &Store,
+    config: &Config,
+    from: NaiveDate,
+    to: NaiveDate,
+    today: NaiveDate,
+) -> Result<Vec<WeekDay>, Error> {
+    if to < from {
+        return Err(Error::validation("to", "range ends before its start"));
+    }
+    if (to - from).num_days() >= MAX_COLOUR_DAYS {
+        return Err(Error::validation(
+            "to",
+            format!("a range covers at most {MAX_COLOUR_DAYS} days"),
+        ));
+    }
+    let settle = Settle::new(config, today);
+    store.read_snapshot(|store| {
+        let Some(h) = store.active_horizon()? else {
+            return Ok(vec![]);
+        };
+        let last = to.min(today);
+        let excused = store.excused_days(from, last)?;
+        let states = horizon::colouring_states(store, &h, from, last, settle)?;
+        Ok(states
+            .iter()
+            .map(|(date, list)| {
+                let excused = excused.contains(date);
+                let (colour, over) = if excused {
+                    (None, false)
+                } else {
+                    day_colour(list.iter().map(|(_, s)| *s))
+                };
+                WeekDay {
+                    date: *date,
+                    day: h.day_number(*date),
+                    colour,
+                    over,
+                    excused,
+                }
+            })
+            .collect())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

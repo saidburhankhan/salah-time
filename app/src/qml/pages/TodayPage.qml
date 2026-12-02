@@ -47,6 +47,10 @@ RowLayout {
                 Layout.fillWidth: true
                 win: todayPage.win
             }
+            DayCard {
+                Layout.fillWidth: true
+                win: todayPage.win
+            }
             NowCard {
                 Layout.fillWidth: true
                 height: 210
