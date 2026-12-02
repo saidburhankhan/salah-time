@@ -240,7 +240,10 @@ Acceptance:
   sessions inside the buffer; settled sessions stay editable except for assignment.
 - Outcome tests: a flag on one-time tasks.
 - Floor optional on `at_least` goals (assumed; not contradicted).
-- Removal review candidates: decided at stage 1.5.
+- Removal review (2026-12-02, user: "try not to remove as much as you can from the
+  existing app and widget"; lead decision): keep Quality, the Statistics Notes tab and
+  Insights (incl. `block_matrix`, `by_hour`). Stage 1.5 only corrects README's
+  tag-scoped-goal claim. Goals UI may change freely per this plan.
 
 ## Acceptance checks (every stage)
 

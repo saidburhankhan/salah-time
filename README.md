@@ -30,9 +30,14 @@ layer at a time.
 - **Sessions** are timed or logged work on a task, epic or project. A session
   can record metrics (focus, quality, distractions and custom metrics such as
   pages read), a main note and timed notes.
-- **Goals** set a daily or weekly target in minutes or in a metric, for all work
-  or for a project, epic, tag or task. Editing a target starts a new period and
-  never rewrites the past.
+- **Goals** set a day, week or month promise in minutes or in a metric, for all
+  work or for a project, epic or routine: a floor (bad-day minimum), a target and a
+  ceiling, scored red / yellow / green / over. Editing the tiers applies from the
+  current period and never rewrites the past.
+- **Horizon**: a shared day count (Day N, 100-day blocks). Projects join it as
+  long-term goals with their own length and checkpoints; the day colour and streak
+  come from their goals, and Day / Week / Month / Block / Horizon reports and
+  checkpoint reviews follow.
 - **Resources** are notes, links and reminders attached to tasks and epics.
 
 ## Command line
