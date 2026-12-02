@@ -2,13 +2,14 @@
 
 ## Outcome
 
-Salah measures a **1000-day plan** from the work the user already records. Task and
-session recording stays as it is; this work adds what sits on top of it:
+Salah measures **long-term goals** (50 days, 1000 days, 10 years or open-ended) from
+the work the user already records. Task and session recording stays as it is; this work
+adds what sits on top of it:
 
 1. **Goals, redesigned**: every goal has a floor (bad-day promise), a standard and a
    ceiling, and each period gets a state (red / yellow / green / over).
-2. **The horizon**: Day N / 1000 with checkpoints; long-term goals are projects that
-   join it.
+2. **The horizon**: a shared clock (Day N, 100-day blocks); long-term goals are
+   projects that join it, each with **its own length and its own checkpoints**.
 3. **The link**: sessions on routines, one-time tasks or directly on a project count
    toward the horizon automatically, through the existing task → epic → project chain.
 4. **Reports and status**: Day, Week, Month, 100-day Block and Horizon, plus the day
@@ -42,13 +43,16 @@ The user's setup is the acceptance scenario:
 | KillingTime | limit | at most 30, ceiling 60 | — |
 | Work (the job) | not in horizon | — | — |
 
+Example lengths: Quran 1000 days, Career season 100 days, Health open-ended, a 50-day
+challenge, a 10-year direction (3650 days).
+
 ## Decisions
 
 ### The link
 
 - **One long-term goal = one project.** A project joins the horizon with a type
   (`growth` / `maintenance` / `process` / `limit`), a joined-on day and an optional
-  one-line outcome (the day-1000 result). Projects that do not join (Work) are tracked
+  one-line outcome (the result at its final checkpoint). Projects that do not join (Work) are tracked
   as today and stay out of horizon reports.
 - **Every session belongs to exactly one project**: through its task (routine or
   one-time) and the task's epic, or directly when logged without a task. A session
@@ -97,9 +101,23 @@ The user's setup is the acceptance scenario:
 
 ### Horizon
 
-- One active horizon: start day, length (default 1000), checkpoints (default 100, 250,
-  500, 750, 1000). Blocks are fixed 100-day windows from the start; checkpoints are
-  markers and may fall inside a block.
+- **The horizon is a shared clock only**: start day (2027-01-01), Day N, and fixed
+  100-day blocks for the Block report. It has no length and no checkpoints.
+- **Each goal has its own length and checkpoints** (decided 2026-12-02). A joined
+  project has a length in days (50, 100, 1000, 3650 …) or is open-ended, and its goal
+  days count from the day it joined.
+- **Reports vs checkpoints.** Daily, weekly and monthly reports are for looking: every
+  goal has them, whatever its length. A checkpoint is a rare stop to test the result
+  (outcome tests) and decide about the goal (keep / adjust / end / replace / renew).
+- **One checkpoint rule for every length:** every 100 goal days from the goal's start
+  (the interval is editable per goal) plus its final day; a goal of 100 days or less
+  gets halfway and end. Examples: 40 days → 20, 40; 250 → 100, 200, 250;
+  1000 → 100 … 1000; 10 years → 100 … 3600, 3650; open-ended → every 100, no final.
+  No percentage checkpoints, no stored checkpoint list.
+- At the final checkpoint the goal is renewed (new length, goal day 1 again), ended or
+  replaced.
+- **One review for everything due.** All goals' due checkpoints are reviewed together
+  in one checkpoint review; there is never one review per goal.
 - **Exclusion list for "All work".** Any project can be marked "not work" (e.g.
   KillingTime). Its sessions leave all-work goals and all-work totals but keep their own
   rows, filters and goals. The list is independent of horizon membership and type.
@@ -108,16 +126,17 @@ The user's setup is the acceptance scenario:
 
 | Report | Shows | Appears |
 |---|---|---|
-| Status (bar) | Day N/1000, day colour, streak, days to next checkpoint | from day 1 |
+| Status (bar) | Day N, day colour, streak, the nearest goal checkpoint and days to it | from day 1 |
 | Day | each horizon project: minutes vs floor / standard / ceiling, state; planned vs done of its routines and tasks | from day 1 |
 | Week | per project: planned vs done, week goals, distractions/hour; feeds the weekly review | after the first week |
 | Month | per project: totals, trend, month goals | after the first month |
 | Block (100 days) | % green / yellow / red days per project, hours, outcome-test values | after the first block |
-| Horizon | Day N/1000, each project's outcome and type, adherence per block, checkpoints | from day 1 (grows) |
+| Horizon | Day N; per goal: goal day n / length (or ∞), outcome, type, adherence per block, its checkpoints and test values | from day 1 (grows) |
 
-- **Checkpoint review** at each checkpoint: outcome-test values vs the previous
-  checkpoint, block adherence, a note, a decision per project (`keep` / `adjust` /
-  `end` / `replace`) and the focus project for the next block. Offered only when due.
+- **Checkpoint review** when any goal's checkpoint is due: outcome-test values vs that
+  goal's previous checkpoint, adherence since it, a note, a decision per due goal
+  (`keep` / `adjust` / `end` / `replace`; at a final checkpoint `renew` / `end` /
+  `replace`) and the focus project until the next review. Offered only when due.
 - No calendar quarter; a year is only a statistics range.
 
 ### Removal review
@@ -153,9 +172,11 @@ updated.
 - [ ] **1.1 Link and goals (daily).** Migration: session project/epic stored and
       backfilled; horizon; project membership; redesigned goals. Tier states,
       one-goal-per-rule, `at_most` minutes, routine planned minutes from its goal,
-      day colour, streak. `status` carries `horizon {day, length, next_checkpoint}`,
-      `day_colour`, `streak`. CLI: `salah horizon set --start`, `salah project join
-      <id> --type growth [--outcome]`, `salah goal add --floor --target --ceiling`;
+      day colour, streak. `status` carries `horizon {day, block, next_checkpoint
+      {project, goal_day, date, days_left}}`, `day_colour`, `streak`. CLI: `salah
+      horizon set --start`, `salah project join <id> --type growth [--length 1000 |
+      --open] [--every 100] [--outcome]`, `salah goal add --floor --target
+      --ceiling`;
       `salah day` / `status` show Day N and colours.
 - [ ] **1.2 Day and week reports; month period.** Day and Week report reads; week and
       month goal periods; `Interval::Month` in statistics; weekly review uses states.
@@ -175,8 +196,14 @@ Acceptance:
 - [ ] Editing tiers keeps past periods scored with their old tiers.
 - [ ] A second active goal on the same scope + period + measure is rejected.
 - [ ] Work (not in horizon) never affects the day colour or horizon reports.
-- [ ] Horizon start 2027-01-01: Day 1000 is 2029-09-26; checkpoints 100/250/500/750 are
-      2027-04-10, 2027-09-07, 2028-05-14, 2029-01-19.
+- [ ] Goals joined 2027-01-01, default interval 100:
+      - 40 days: 2027-01-20, 2027-02-09;
+      - 250 days: 2027-04-10, 2027-07-19, 2027-09-07;
+      - 1000 days: 2027-04-10, 2027-07-19, … every 100 days … 2029-09-26;
+      - 3650 days: every 100 days … 2036-11-08 (day 3600), then 2036-12-28 (day 3650);
+      - open-ended: 2027-04-10, 2027-07-19, … with no final checkpoint.
+- [ ] Two goals due on the same day appear in one checkpoint review; `renew` at a final
+      checkpoint starts the goal again at goal day 1 with the new length.
 - [ ] An excused day turns red into neutral and keeps the streak.
 - [ ] Every report figure equals the same figure from Statistics for the same range.
 - [ ] The whole reference configuration can be set up and read through the CLI alone.
@@ -185,7 +212,7 @@ Acceptance:
 
 Same order as Phase 1, following "grow with the horizon".
 
-- [ ] **2.1 Daily.** Bar: Day N/1000 and day colour beside the countdown; goal chips
+- [ ] **2.1 Daily.** Bar: Day N and day colour beside the countdown; goal chips
       by state. Widget timeline: each planned routine shows its floor / standard and
       state. App: project join (type, outcome); goal form with floor / target /
       ceiling in one row (floor hidden for `at_most`); Today shows day colour and
@@ -204,6 +231,10 @@ Acceptance:
 ## Decisions (2026-12-02, data-model review)
 
 - Horizon starts 2027-01-01.
+- The horizon is a shared clock only; each goal has its own length (50 days … 10 years,
+  or open-ended) and its own checkpoints; due checkpoints are reviewed together.
+- Checkpoints: every 100 goal days (editable) plus the final day; 100 days or less →
+  halfway + end. Percentage checkpoints dropped.
 - All-work totals and goals use a per-project exclusion list (`in_all_work`), not `kind`.
 - Settle buffer `settle_days` (default 7, in Settings): task moves re-assign only
   sessions inside the buffer; settled sessions stay editable except for assignment.

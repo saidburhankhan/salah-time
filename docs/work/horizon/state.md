@@ -2,30 +2,30 @@
 
 ## Repository
 
-- Branch: `main`
-- Dirty files: `docs/work/horizon/` (plan, state, data-model), `docs/START.md`
+- Branch: `horizon`. Commits: e271dd4 docs, ddf531b 1.1a, a61588e 1.1b, 4437814 app/widget
+  on the v8 goal contract, 8c72441 1.2–1.3, db616df 1.4.
+- Dirty: `docs/work/horizon/` only. Not installed; live DB still v7.
 
 ## Now
 
-Stage 1.0 done: `data-model.md` defines migration 008 (v7 → v8): stored session
-assignment with a settle buffer (columns exist; backfill + reads switch),
-`projects.in_all_work`, `items.outcome_test`, `horizons`, `horizon_projects`,
-`goals` + `goal_tiers`, `excused_days`, `checkpoint_reviews` + `checkpoint_decisions`.
-Decisions recorded 2026-12-02 in `plan.md` § Decisions: start 2027-01-01, all-work
-exclusion list, `settle_days` default 7 (assignment only), outcome-test flag on tasks.
-No code changed.
+Phase 1 backend stages 1.0–1.4 done and usable from the CLI: v8 schema (goals with
+tiers/states, month period, stored assignment + `settle_days`, `in_all_work`,
+`outcome_test`), horizon clock + membership with per-goal length and computed
+checkpoints, day colour, streak, `status.horizon`, `report.day|week|month|block|horizon`
+(minutes built on `stats.table`; equality tests), excused days, checkpoint review
+(`checkpoint.pending|review|reviews`). App/widget adapted to the goal contract only
+(states, tiers, month, settle days, counts-as-work, outcome-test toggles); no horizon UI.
 
-Current behaviour (v7): goals have one `target`, periods `day`/`week`, `at_most` only on
-metric goals, `met` only; the streak is counted in
-`app/src/qml/goals/GoalHistory.qml`. Reads resolve task sessions through the task's
-current project/epic (`ASSIGNED_SESSIONS` in `crates/salah-store/src/reports.rs`,
-`sample_query` in `crates/salah-store/src/goals.rs`). Live DB: 2 goals, removed/ended.
-README claims tag-scoped goals, which the code does not support.
+Worker decisions worth knowing: one decision per goal per review (deciding checkpoint c
+passes earlier undecided ones); closing a span sets `left_on` = yesterday; routine day
+colour uses the routine's project as of day + settle_days; `report.*` use two snapshots.
 
 ## Next
 
-Stage 1.1: migration 008 per `data-model.md`, then domain/core/protocol/CLI for the
-link (settle buffer), horizon, membership and redesigned day goals.
+1. Stage 1.5 removals: the user asked what/why for each candidate (awaiting answer).
+2. Phase 2.1 (app/widget daily: bar Day N + colour, Today colour/streak, calendar
+   colours, project join form), then 2.2–2.4 report pages and checkpoint review page.
+3. Before install: migration runs on the live DB (backup kept); live check per AGENTS.
 
 ## Interfaces
 
@@ -40,6 +40,9 @@ link (settle buffer), horizon, membership and redesigned day goals.
 
 ## Verification
 
-- Partial unique indexes (`horizons_active`, `goals_one_per_rule`) checked in sqlite3:
-  a second active row is rejected.
-- Checkpoint dates for 2027-01-01 computed with `date -d`.
+- db616df: `./scripts/test` exit 0 ("All Salah tests passed", includes app tests and
+  plugin JS), `cargo clippy --offline --all-targets -- -D warnings` clean,
+  `git diff --check` clean.
+- Migration 008 checked on a live-DB copy by the 1.1a worker: stats.table and review
+  figures equal the v7 binary's (3540 min).
+- Checkpoint acceptance dates covered by domain tests.
