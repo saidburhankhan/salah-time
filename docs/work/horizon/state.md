@@ -20,13 +20,22 @@ Worker decisions worth knowing: one decision per goal per review (deciding check
 passes earlier undecided ones); closing a span sets `left_on` = yesterday; routine day
 colour uses the routine's project as of day + settle_days; `report.*` use two snapshots.
 
+## Installed (2026-12-03 01:0x)
+
+- Phase 2.1 (f970576) installed live: `./scripts/install`, plugin validate ok, salah
+  service restarted, live DB migrated v7 → v8 (158 sessions; runner backup
+  `~/.local/share/salah/salah.db.bak-v7-1796241717601185596`).
+- Lead backup before install: `~/salah-backups/2026-12-03-pre-horizon/`
+  (`salah.db` via sqlite `.backup`, integrity ok, v7; `config/`, `cache/`).
+- Shell hot-reloaded `local.salah`; journal shows no Salah/QML warnings.
+  `omarchy restart shell` cannot run from a non-desktop shell.
+- Live data has no horizon yet (status.horizon null); the user sets it up.
+
 ## Next
 
-1. Stage 1.5 done (6403b65): README only; Quality, Statistics Notes tab and Insights
-   stay (user: keep existing app/widget features; goal UI may change per plan).
-2. Phase 2.1 (app/widget daily: bar Day N + colour, Today colour/streak, calendar
-   colours, project join form), then 2.2–2.4 report pages and checkpoint review page.
-3. Before install: migration runs on the live DB (backup kept); live check per AGENTS.
+1. Phase 2.2: Day / Week report pages, weekly review with states.
+2. Phase 2.4: Month / Block / Horizon pages, checkpoint review page (2.3 excused UI
+   was done in 2.1).
 
 ## Interfaces
 
