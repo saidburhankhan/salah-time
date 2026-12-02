@@ -207,6 +207,90 @@ impl Checkpoints {
     }
 }
 
+/// What a checkpoint review decided for one goal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Decision {
+    Keep,
+    Adjust,
+    End,
+    Replace,
+    Renew,
+}
+
+impl Decision {
+    /// Intermediate checkpoints allow keep / adjust / end / replace; a final
+    /// checkpoint allows renew / end / replace.
+    pub fn allowed(is_final: bool) -> &'static [Decision] {
+        if is_final {
+            &[Decision::Renew, Decision::End, Decision::Replace]
+        } else {
+            &[
+                Decision::Keep,
+                Decision::Adjust,
+                Decision::End,
+                Decision::Replace,
+            ]
+        }
+    }
+
+    /// `end`, `replace` and `renew` close the goal's span.
+    pub fn closes(self) -> bool {
+        matches!(self, Decision::End | Decision::Replace | Decision::Renew)
+    }
+}
+
+/// The longest note on a checkpoint review.
+pub const REVIEW_NOTE_MAX: usize = 5000;
+
+/// One goal's decision at one of its checkpoints (goal-day number).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CheckpointDecision {
+    pub membership_id: String,
+    pub checkpoint: u32,
+    pub decision: Decision,
+    pub note: Option<String>,
+}
+
+/// One checkpoint review: every due checkpoint decided together, a note and
+/// the focus project until the next review.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CheckpointReview {
+    pub id: String,
+    pub horizon_id: String,
+    /// The day the review was held.
+    pub day: NaiveDate,
+    pub note: Option<String>,
+    pub focus_project_id: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub deleted_at: Option<DateTime<Utc>>,
+    pub version: i64,
+    pub decisions: Vec<CheckpointDecision>,
+}
+
+/// One metric value of an outcome-test session.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct TestValue {
+    pub metric_id: String,
+    pub name: String,
+    pub unit: String,
+    pub value: f64,
+}
+
+/// A finished session on a task marked `outcome_test`, with its metric values
+/// (the test results) and the project stored on the session.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct OutcomeTest {
+    pub day: NaiveDate,
+    pub session_id: String,
+    pub item_id: String,
+    pub title: String,
+    pub project_id: Option<String>,
+    pub minutes: Option<i64>,
+    pub values: Vec<TestValue>,
+}
+
 /// A day's colour: the worst state over its scoring day goals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

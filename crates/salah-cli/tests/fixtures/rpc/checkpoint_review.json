@@ -1,0 +1,103 @@
+{
+  "id": 12,
+  "jsonrpc": "2.0",
+  "result": {
+    "changed": {
+      "checkpoint_reviews": [
+        {
+          "created_at": "2031-05-14T04:30:00Z",
+          "day": "2031-05-14",
+          "decisions": [
+            {
+              "checkpoint": 10,
+              "date": "2031-05-10",
+              "decision": "keep",
+              "final": false,
+              "membership_id": "<id:3>",
+              "note": "Steady",
+              "project": {
+                "color": "#4c8bf5",
+                "id": "<id:1>",
+                "name": "Quran"
+              }
+            },
+            {
+              "checkpoint": 10,
+              "date": "2031-05-10",
+              "decision": "renew",
+              "final": true,
+              "membership_id": "<id:4>",
+              "note": null,
+              "project": {
+                "color": "#2e7d32",
+                "id": "<id:2>",
+                "name": "Health"
+              }
+            }
+          ],
+          "deleted_at": null,
+          "focus_project": {
+            "color": "#4c8bf5",
+            "id": "<id:1>",
+            "name": "Quran"
+          },
+          "focus_project_id": "<id:1>",
+          "horizon_id": "<id:10>",
+          "id": "<id:11>",
+          "note": "Both on track",
+          "updated_at": "2031-05-14T04:30:00Z",
+          "version": 1
+        }
+      ],
+      "deleted": [],
+      "epics": [],
+      "excused_days": [],
+      "goals": [],
+      "horizons": [],
+      "items": [],
+      "marks": [],
+      "memberships": [
+        {
+          "checkpoint_every": 7,
+          "created_at": "2031-05-01T07:00:00Z",
+          "deleted_at": null,
+          "horizon_id": "<id:10>",
+          "id": "<id:4>",
+          "joined_on": "2031-05-01",
+          "kind": "maintenance",
+          "left_on": "2031-05-13",
+          "length_days": 10,
+          "outcome": null,
+          "position": 1,
+          "project_id": "<id:2>",
+          "updated_at": "2031-05-14T04:30:00Z",
+          "version": 2
+        },
+        {
+          "checkpoint_every": 7,
+          "created_at": "2031-05-14T04:30:00Z",
+          "deleted_at": null,
+          "horizon_id": "<id:10>",
+          "id": "<id:12>",
+          "joined_on": "2031-05-14",
+          "kind": "maintenance",
+          "left_on": null,
+          "length_days": 30,
+          "outcome": null,
+          "position": 1,
+          "project_id": "<id:2>",
+          "updated_at": "2031-05-14T04:30:00Z",
+          "version": 1
+        }
+      ],
+      "metrics": [],
+      "projects": [],
+      "resources": [],
+      "reviews": [],
+      "sessions": [],
+      "tags": []
+    },
+    "op_id": "review-1",
+    "revision": 14
+  }
+}

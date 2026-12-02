@@ -6,6 +6,7 @@ use crate::{
     writes::mutate,
 };
 use salah_core::{
+    checkpoints::{self, NewReview},
     day,
     goals::parse_day,
     horizon::{self, MemberTarget, MembershipChanges, NewMembership, Written},
@@ -229,6 +230,84 @@ pub(crate) fn unexcuse(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, R
     mutate(ctx.store, call.method, &p.op_id, |tx| {
         Ok(Changed {
             deleted: vec![horizon::unexcuse(tx, date, p.expected_version, now)?],
+            ..Changed::default()
+        })
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportMonth {
+    #[serde(default)]
+    month: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportBlock {
+    #[serde(default)]
+    block: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+
+#[derive(Deserialize)]
+struct Review {
+    op_id: String,
+    #[serde(flatten)]
+    review: NewReview,
+}
+
+pub(crate) fn report_month(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: ReportMonth = parse(call.params)?;
+    let config = ctx.config.load()?;
+    let today = day::current(&config, ctx.now())?;
+    let month = p
+        .month
+        .as_deref()
+        .map(reports::parse_month)
+        .transpose()?
+        .unwrap_or(today);
+    to_value(reports::month(ctx.store, &config, month, today)?)
+}
+
+pub(crate) fn report_block(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: ReportBlock = parse(call.params)?;
+    let config = ctx.config.load()?;
+    let today = day::current(&config, ctx.now())?;
+    to_value(reports::block(ctx.store, &config, p.block, today)?)
+}
+
+pub(crate) fn report_horizon(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let _: Empty = parse(call.params)?;
+    let config = ctx.config.load()?;
+    let today = day::current(&config, ctx.now())?;
+    to_value(reports::horizon(ctx.store, &config, today)?)
+}
+
+pub(crate) fn checkpoint_pending(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let _: Empty = parse(call.params)?;
+    let config = ctx.config.load()?;
+    let today = day::current(&config, ctx.now())?;
+    to_value(checkpoints::pending(ctx.store, &config, today)?)
+}
+
+pub(crate) fn checkpoint_reviews(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let _: Empty = parse(call.params)?;
+    to_value(checkpoints::reviews(ctx.store)?)
+}
+
+pub(crate) fn checkpoint_review(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: Review = parse(call.params)?;
+    let (now, ids) = (ctx.now(), ctx.ids);
+    let today = day::current(&ctx.config.load()?, now)?;
+    mutate(ctx.store, call.method, &p.op_id, |tx| {
+        let written = checkpoints::review(tx, p.review.clone(), now, today, ids)?;
+        Ok(Changed {
+            checkpoint_reviews: vec![written.review],
+            memberships: written.memberships,
             ..Changed::default()
         })
     })

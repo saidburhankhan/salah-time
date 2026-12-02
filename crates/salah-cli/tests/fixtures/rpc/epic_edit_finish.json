@@ -3,6 +3,7 @@
   "jsonrpc": "2.0",
   "result": {
     "changed": {
+      "checkpoint_reviews": [],
       "deleted": [],
       "epics": [
         {

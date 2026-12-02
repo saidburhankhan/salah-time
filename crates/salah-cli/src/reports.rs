@@ -335,6 +335,33 @@ pub enum ReportCommand {
     Day(ReportArgs),
     /// Each horizon project's week: planned vs done, week goals, day colours
     Week(ReportArgs),
+    /// Each horizon project's month: totals, trend, month goals, day colours
+    Month(MonthArgs),
+    /// One block of the horizon: % green/yellow/red days, hours, outcome tests
+    Block(BlockArgs),
+    /// The whole horizon: every goal's day, checkpoints, adherence per block, tests
+    Horizon {
+        #[command(flatten)]
+        output: crate::tracking::Output,
+    },
+}
+
+#[derive(Args)]
+pub struct MonthArgs {
+    /// The month (default this month)
+    #[arg(value_name = "YYYY-MM")]
+    month: Option<String>,
+    #[command(flatten)]
+    output: crate::tracking::Output,
+}
+
+#[derive(Args)]
+pub struct BlockArgs {
+    /// The block number (default the current block)
+    #[arg(value_name = "N")]
+    block: Option<i64>,
+    #[command(flatten)]
+    output: crate::tracking::Output,
 }
 
 #[derive(Args)]
@@ -363,6 +390,18 @@ pub fn report(local: &mut Local<'_>, command: ReportCommand) -> Result<(), Strin
             }
             let result = local.call("report.week", Value::Object(params))?;
             crate::tracking::print(&a.output, &result, crate::render::report_week)
+        }
+        ReportCommand::Month(a) => {
+            let result = local.call("report.month", json!({"month": a.month}))?;
+            crate::tracking::print(&a.output, &result, crate::render::report_month)
+        }
+        ReportCommand::Block(a) => {
+            let result = local.call("report.block", json!({"block": a.block}))?;
+            crate::tracking::print(&a.output, &result, crate::render::report_block)
+        }
+        ReportCommand::Horizon { output } => {
+            let result = local.call("report.horizon", json!({}))?;
+            crate::tracking::print(&output, &result, crate::render::report_horizon)
         }
     }
 }

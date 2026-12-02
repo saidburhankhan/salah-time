@@ -6,6 +6,7 @@
 //! and its idempotency record; reads take a [`Store`].
 
 pub mod backlog;
+pub mod checkpoints;
 pub mod config;
 pub mod day;
 pub mod epics;

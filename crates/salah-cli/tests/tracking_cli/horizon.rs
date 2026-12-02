@@ -1,7 +1,7 @@
 //! The horizon through the human CLI alone: the reference configuration,
 //! day colours, the streak and the status line.
 use super::{Fixture, stderr};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// Midday Tashkent time on a day of May 2031.
 fn noon(day: u32) -> String {
@@ -372,4 +372,113 @@ fn day_colours_follow_horizon_goals_only_and_red_breaks_the_streak() {
     assert!(text.starts_with("Week 2031-05-19 – 2031-05-25"), "{text}");
     f.json_at(&at, &["day", "unexcuse", "2031-05-20", "--json"]);
     assert_eq!(f.json_at(&at, &["status", "--json"])["streak"], 1);
+}
+
+#[test]
+fn checkpoints_are_reviewed_and_long_reports_read_through_the_cli() {
+    let f = Fixture::new();
+    let start = noon(1);
+    f.json_at(
+        &start,
+        &[
+            "horizon",
+            "set",
+            "--start",
+            "2031-05-01",
+            "--block-days",
+            "7",
+            "--json",
+        ],
+    );
+    for name in ["Quran", "Health"] {
+        f.json_at(&start, &["project", "add", name, "--json"]);
+    }
+    f.json_at(
+        &start,
+        &[
+            "project", "join", "Quran", "--type", "growth", "--length", "4", "--json",
+        ],
+    );
+    f.json_at(
+        &start,
+        &[
+            "project",
+            "join",
+            "Health",
+            "--type",
+            "maintenance",
+            "--length",
+            "20",
+            "--every",
+            "7",
+            "--json",
+        ],
+    );
+    let now = noon(10);
+    let pending = f.json_at(&now, &["checkpoint", "--json"]);
+    assert_eq!(pending["goals"].as_array().unwrap().len(), 2);
+    let text = f.run_at(&now, &["checkpoint"]);
+    let text = String::from_utf8_lossy(&text.stdout).into_owned();
+    assert!(
+        text.contains("Quran  checkpoint day 4 (2031-05-04), final  decide: renew/end/replace"),
+        "{text}"
+    );
+    let wrong = f.run_at(&now, &["checkpoint", "review", "--decide", "Quran=keep"]);
+    assert!(!wrong.status.success());
+    assert!(
+        stderr(&wrong).contains("final checkpoint"),
+        "{}",
+        stderr(&wrong)
+    );
+    let saved = f.json_at(
+        &now,
+        &[
+            "checkpoint",
+            "review",
+            "--decide",
+            "Quran=renew:again",
+            "--decide",
+            "Health=keep",
+            "--renew-length",
+            "8",
+            "--focus",
+            "Health",
+            "--note",
+            "First stop",
+            "--json",
+        ],
+    );
+    let review = &saved["changed"]["checkpoint_reviews"][0];
+    assert_eq!(review["decisions"].as_array().unwrap().len(), 2);
+    assert_eq!(review["decisions"][0]["note"], "again");
+    assert_eq!(review["focus_project"]["name"], "Health");
+    let renewed = &saved["changed"]["memberships"][1];
+    assert_eq!(
+        (&renewed["joined_on"], &renewed["length_days"]),
+        (&json!("2031-05-10"), &json!(8))
+    );
+    let reviews = f.json_at(&now, &["checkpoint", "reviews", "--json"]);
+    assert_eq!(reviews[0]["note"], "First stop");
+    assert_eq!(
+        f.json_at(&now, &["checkpoint", "--json"])["available"],
+        false
+    );
+
+    let month = f.json_at(&now, &["report", "month", "2031-05", "--json"]);
+    assert_eq!(month["month"], "2031-05");
+    let block = f.json_at(&now, &["report", "block", "1", "--json"]);
+    assert_eq!(
+        (&block["to"], &block["available"]),
+        (&json!("2031-05-07"), &json!(true))
+    );
+    let horizon = f.json_at(&now, &["report", "horizon", "--json"]);
+    assert_eq!(horizon["horizon"]["day"], 10);
+    for args in [
+        &["report", "month"][..],
+        &["report", "block"],
+        &["report", "horizon"],
+    ] {
+        let out = f.run_at(&now, args);
+        assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+    }
 }

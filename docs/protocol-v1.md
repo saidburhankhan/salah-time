@@ -101,6 +101,12 @@ store-wide counter, never a precondition.
 | `day.unexcuse` | `op_id`, `day?` (default today), `expected_version?` | mutation result (`changed.deleted`: the excuse's id) | validation, not_found (day not excused), conflict, storage | yes | optional |
 | `report.day` | `day?` (default today) | `DayReport` (below) | validation, storage | — | — |
 | `report.week` | `week?` (any day of the week, default today) | `WeekReport` (below) | validation, storage | — | — |
+| `report.month` | `month?` (`YYYY-MM`, default this month) | `MonthReport` (below) | validation, storage | — | — |
+| `report.block` | `block?` (k ≥ 1, default today's block, or 1 before Day 1) | `BlockReport` (below) | validation, storage | — | — |
+| `report.horizon` | — | `HorizonReport` (below) | storage | — | — |
+| `checkpoint.pending` | — | `CheckpointPending` (below): everything the review page shows | storage | — | — |
+| `checkpoint.reviews` | — | `[CheckpointReview]` of the active horizon, newest first | storage | — | — |
+| `checkpoint.review` | `op_id`, `decisions: [{membership_id, checkpoint, decision, note?, renew_length_days?, renew_open?, renew_kind?, renew_outcome?, renew_checkpoint_every?}]` (at least one, one per goal), `note?` (≤ 5000), `focus_project_id?` | mutation result (`changed.checkpoint_reviews`: the review; `changed.memberships`: spans closed by `end`/`replace`/`renew` and the span `renew` opened) | validation (no horizon, checkpoint not due, decision not allowed, duplicate goal, `renew_*` without `renew`), not_found, storage | yes | no |
 | `items.list` | `include_ended?`, `include_paused?` (both default false) | `[ItemView]`, the backlog last | storage | — | — |
 | `backlog.list` | `project_id?`, `tag_id?` (each also `"none"`) | `[ItemView + project: {id,name,color,tag_ids}\|null + resources: {notes,links,reminders}]` in backlog order | not_found, storage | — | — |
 | `resources.list` | Exactly one of `item_id` or `epic_id` | `[Resource]` in position order | validation, not_found, storage | — | — |
@@ -174,7 +180,8 @@ shapes for clients.
 A mutation result is `{revision, op_id, changed}`. `changed` always carries
 every list — `items` (`ItemView`: the stored item plus `schedule_text` and
 `next_occurrence`), `sessions` (`SessionView`), `projects`, `epics`, `resources`, `goals` (`GoalView`),
-`horizons` (`Horizon`), `memberships` (`Membership`), `excused_days` (`ExcusedDay`), `tags`, `metrics`,
+`horizons` (`Horizon`), `memberships` (`Membership`), `excused_days` (`ExcusedDay`),
+`checkpoint_reviews` (`CheckpointReview`), `tags`, `metrics`,
 `marks`, and `deleted` (removed ids) — so clients never guard for a missing key.
 
 ## Shapes
@@ -484,8 +491,9 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   for an open-ended goal those through today plus the next) and `next_checkpoint:
   {goal_day, date, days_left, final} | null` (the first checkpoint on or after today; null
   for a left span or a fixed goal past its length). A checkpoint is **due** when today's
-  goal day has reached it and no decision is recorded; `horizon.get.due` lists every due
-  checkpoint of every open span, oldest first. `status.get.horizon.next_checkpoint` is
+  goal day has reached it, no decision is recorded for it and it comes after the span's
+  latest decided checkpoint (a decision passes the earlier undecided ones); `horizon.get.due`
+  lists every due checkpoint of every open span, oldest first. `status.get.horizon.next_checkpoint` is
   the nearest `next_checkpoint` over open spans.
 - **Day colour**: the worst state over the day goals active that day whose scope (the
   project, an epic's project, or the routine's project as it stood on day `d +
@@ -537,6 +545,66 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
     sessions, distractions_per_hour, goals: [GoalView] (week goals), colours:
     ColourCounts}`; a project's colour on a day is the worst state of its own day goals,
     counted over the member days so far.
+- **Month, Block and Horizon reports** (slice 1.4) follow the same rules: minutes are the
+  `stats.table` project rows over the same range, projects are the members whose span
+  overlaps the range (one row per project; `membership_id` is its latest span there, and a
+  renewed goal's two spans count together), colours count member days from Day 1 through
+  today. CLI: `salah report month [YYYY-MM]`, `salah report block [N]`, `salah report
+  horizon` (each `--json`).
+  - `MonthReport {month ("YYYY-MM"), from, to, available, colours: ColourCounts, projects:
+    [ProjectMonth], all_work: {minutes, previous_minutes, change_minutes, goals}}`.
+    `available` once today ≥ Day 1 plus one calendar month. `ProjectMonth {membership_id,
+    project, kind, minutes, sessions, distractions_per_hour, previous_minutes (the whole
+    previous month), change_minutes (minutes − previous_minutes), goals: [GoalView] (month
+    goals of the project's scope), colours: ColourCounts}`.
+  - `Adherence` = `ColourCounts` + `scored` (red + yellow + green days) and
+    `green_percent`, `yellow_percent`, `red_percent` (share of `scored`, one decimal; null
+    when nothing scored). Excused days and days without a scoring goal are left out of the
+    denominator and counted in `excused` and `none`.
+  - `BlockReport {block, from, to (null without a horizon), available, adherence: Adherence
+    (every day's colour), projects: [ProjectBlock], all_work_minutes}`. Block k covers Days
+    `block_days·(k−1)+1 … block_days·k`; `available` once block 1 has ended (today > its
+    last day). `ProjectBlock {membership_id, project, kind, minutes, sessions, hours
+    (minutes/60, one decimal), adherence, tests: [OutcomeTest]}`.
+  - `OutcomeTest {day, session_id, item_id, title, project_id, minutes, values: [{metric_id,
+    name, unit, value}]}`: a finished live session on a task marked `outcome_test`, stored
+    on the project, oldest first. Lists cover the report's range.
+  - `HorizonReport {available (today ≥ Day 1), horizon: Horizon + day, block, starts_in |
+    null, goals: [HorizonGoal]}`; one goal per span, open spans first, each in position
+    order. `HorizonGoal {membership_id, project, kind, outcome, joined_on, left_on,
+    goal_day (of today, or of left_on for a closed span), length_days (null: open),
+    ends_on, checkpoint_every, checkpoints: [{goal_day, date, final, decision}],
+    next_checkpoint, adherence: [{block, from, to} + Adherence] (each block the span has
+    lived in, counted over the span's days in it through today), tests: [OutcomeTest]
+    (the span through today)}`.
+- **Checkpoint review** (slice 1.4). All due checkpoints of all goals are reviewed in one
+  review. `CheckpointReview {id, horizon_id, day (the day it was held), note,
+  focus_project_id, focus_project: {id, name, color} | null, created_at, updated_at,
+  deleted_at, version, decisions: [{membership_id, project, checkpoint, date, final,
+  decision, note}]}`. A decision names a due checkpoint of an open span; an intermediate
+  checkpoint allows `keep`/`adjust`/`end`/`replace`, a final one (goal day = `length_days`)
+  `renew`/`end`/`replace`. Deciding a checkpoint passes the span's earlier due ones (they
+  keep `decision: null` and are no longer due). `adjust` only records the decision (edit
+  tiers with `goal.edit`). `end`, `replace` and `renew` close the span as `project.leave`
+  does (`left_on` = yesterday, or `joined_on` when the goal began today); `replace` leaves
+  joining the next project to `project.join`. `renew` opens the next span from the day
+  after `left_on` with goal day 1 again: `renew_length_days` (or `renew_open: true`;
+  default the old length), `renew_kind`, `renew_outcome` and `renew_checkpoint_every`
+  default to the old span's. The focus project is the latest review's until the next.
+  CLI: `salah checkpoint [--json]` (pending), `salah checkpoint review --decide
+  PROJECT=DECISION[:NOTE] … [--note TEXT] [--focus PROJECT] [--renew-length N |
+  --renew-open]` (each `--decide` names the project's latest due checkpoint), `salah
+  checkpoint reviews`.
+  - `CheckpointPending {day, available (some checkpoint is due), horizon: Horizon + day,
+    block, starts_in | null, focus: {id, name, color} | null, last_review: {id, day} | null,
+    goals: [PendingGoal]}` ordered by checkpoint date. `PendingGoal {membership_id,
+    project, kind, outcome, joined_on, goal_day, length_days, checkpoint (the latest due),
+    date, final, passed: [goal day] (earlier due checkpoints this decision passes),
+    decisions: [allowed], previous: {goal_day, date, decision, tests: [OutcomeTest] (the
+    window that ended at it)} | null, since, adherence: Adherence, minutes, sessions, tests:
+    [OutcomeTest]}`. The window runs from `since` (the day after the previous checkpoint,
+    or goal day 1) through `date`; `minutes`/`sessions` are the `stats.table` project row
+    over it (summed over consecutive ranges when longer than 730 days).
 - Items carry `outcome_test` (default false): only a one-time task with a project
   may be marked; its sessions' values are outcome-test results and its minutes
   count toward the project as usual. CLI: `salah item add … --outcome-test`,
@@ -842,7 +910,7 @@ Notifications have no `id`:
 `changed` is an invalidation, not a patch: refetch `status.get` or `day.get`.
 `days` and `op_id` may be omitted; each scope is one of `items`, `sessions`,
 `projects`, `epics`, `resources`, `goals`, `reviews`, `horizon` (the horizon and its
-member spans), `excused_days`, `tags`, `metrics`, `marks`, `config`. The daemon emits these from its `data_version` watcher; a
+member spans), `excused_days`, `checkpoint_reviews`, `tags`, `metrics`, `marks`, `config`. The daemon emits these from its `data_version` watcher; a
 notification may cover more than one commit observed in the same poll, so
 clients treat its `revision` as the newest state to fetch and de-duplicate by
 revision.

@@ -1,0 +1,50 @@
+{
+  "id": 18,
+  "jsonrpc": "2.0",
+  "result": [
+    {
+      "created_at": "2031-05-14T04:30:00Z",
+      "day": "2031-05-14",
+      "decisions": [
+        {
+          "checkpoint": 10,
+          "date": "2031-05-10",
+          "decision": "keep",
+          "final": false,
+          "membership_id": "<id:3>",
+          "note": "Steady",
+          "project": {
+            "color": "#4c8bf5",
+            "id": "<id:1>",
+            "name": "Quran"
+          }
+        },
+        {
+          "checkpoint": 10,
+          "date": "2031-05-10",
+          "decision": "renew",
+          "final": true,
+          "membership_id": "<id:4>",
+          "note": null,
+          "project": {
+            "color": "#2e7d32",
+            "id": "<id:2>",
+            "name": "Health"
+          }
+        }
+      ],
+      "deleted_at": null,
+      "focus_project": {
+        "color": "#4c8bf5",
+        "id": "<id:1>",
+        "name": "Quran"
+      },
+      "focus_project_id": "<id:1>",
+      "horizon_id": "<id:10>",
+      "id": "<id:11>",
+      "note": "Both on track",
+      "updated_at": "2031-05-14T04:30:00Z",
+      "version": 1
+    }
+  ]
+}

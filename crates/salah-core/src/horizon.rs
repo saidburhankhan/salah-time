@@ -129,6 +129,20 @@ fn next_checkpoint(m: &Membership, today: NaiveDate) -> Result<Option<NextCheckp
         .transpose()
 }
 
+/// The checkpoints of an open span due on `today`: reached (goal day ≥ the
+/// checkpoint), undecided, and after the latest decided one. A decision on
+/// one of them passes the earlier ones, which are then no longer due.
+pub fn due_checkpoints(m: &Membership, decided: &[u32], today: NaiveDate) -> Vec<u32> {
+    if m.left_on.is_some() || m.deleted_at.is_some() {
+        return Vec::new();
+    }
+    let latest = decided.iter().copied().max().unwrap_or(0);
+    m.checkpoints()
+        .through(m.goal_day(today))
+        .filter(|c| *c > latest && !decided.contains(c))
+        .collect()
+}
+
 pub fn member_view(store: &Store, m: Membership, today: NaiveDate) -> Result<MemberView, Error> {
     let cps = m.checkpoints();
     let n = m.goal_day(today);
@@ -181,14 +195,13 @@ pub fn get(store: &Store, today: NaiveDate, include_left: bool) -> Result<Overvi
         for member in members.iter().filter(|m| m.membership.left_on.is_none()) {
             let m = &member.membership;
             let cps = m.checkpoints();
-            for c in cps.through(member.goal_day) {
-                if member
-                    .checkpoints
-                    .iter()
-                    .any(|v| v.goal_day == c && v.decision.is_some())
-                {
-                    continue;
-                }
+            let decided: Vec<u32> = member
+                .checkpoints
+                .iter()
+                .filter(|v| v.decision.is_some())
+                .map(|v| v.goal_day)
+                .collect();
+            for c in due_checkpoints(m, &decided, today) {
                 due.push(DueCheckpoint {
                     membership_id: m.id.clone(),
                     project: member.project.clone(),

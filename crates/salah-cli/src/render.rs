@@ -101,6 +101,17 @@ pub fn mutation(result: &Value) -> String {
             text(&x["reason"])
         ));
     }
+    for r in rows(&changed["checkpoint_reviews"]) {
+        lines.push(format!(
+            "checkpoint review {}  {}",
+            short(&r["id"]),
+            text(&r["day"])
+        ));
+        lines.extend(rows(&r["decisions"]).iter().map(decision_line));
+        if let Some(name) = r["focus_project"]["name"].as_str() {
+            lines.push(format!("  focus: {name}"));
+        }
+    }
     for mark in rows(&changed["marks"]) {
         let state = if mark["deleted_at"].is_null() {
             "marked"
@@ -797,6 +808,253 @@ pub fn report_week(result: &Value) -> String {
             .iter()
             .map(|g| format!("    {}", goal_line(g))),
     );
+    out.join("\n")
+}
+
+fn decision_line(d: &Value) -> String {
+    let note = d["note"]
+        .as_str()
+        .map(|n| format!("  {n}"))
+        .unwrap_or_default();
+    format!(
+        "  {} checkpoint day {} ({}){}: {}{note}",
+        text(&d["project"]["name"]),
+        d["checkpoint"],
+        text(&d["date"]),
+        if d["final"] == true { ", final" } else { "" },
+        text(&d["decision"]),
+    )
+}
+
+fn percent(value: &Value) -> String {
+    value
+        .as_f64()
+        .map(|v| format!("{v}%"))
+        .unwrap_or_else(|| "—".into())
+}
+
+fn adherence(a: &Value) -> String {
+    format!(
+        "green {} · yellow {} · red {} of {} scored days (none {}, excused {})",
+        percent(&a["green_percent"]),
+        percent(&a["yellow_percent"]),
+        percent(&a["red_percent"]),
+        a["scored"],
+        a["none"],
+        a["excused"]
+    )
+}
+
+fn test_lines(tests: &Value, indent: &str) -> Vec<String> {
+    rows(tests)
+        .iter()
+        .map(|t| {
+            let values = rows(&t["values"])
+                .iter()
+                .map(|v| format!("{} {}", text(&v["name"]), v["value"]))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "{indent}test {}  {}  {}",
+                text(&t["day"]),
+                text(&t["title"]),
+                if values.is_empty() {
+                    "no values"
+                } else {
+                    &values
+                }
+            )
+        })
+        .collect()
+}
+
+/// `report.month`: day colours, then each horizon project's month and trend.
+pub fn report_month(result: &Value) -> String {
+    let mut out = vec![format!(
+        "Month {}{}",
+        text(&result["month"]),
+        if result["available"] == true {
+            ""
+        } else {
+            "  (the month report appears after the horizon's first month)"
+        }
+    )];
+    out.push(format!("Days: {}", colour_counts(&result["colours"])));
+    for p in rows(&result["projects"]) {
+        out.push(format!(
+            "{}  ({})  {} min ({:+} vs {} last month) · distractions {}",
+            text(&p["project"]["name"]),
+            text(&p["kind"]),
+            p["minutes"],
+            p["change_minutes"].as_i64().unwrap_or(0),
+            p["previous_minutes"],
+            rate(&p["distractions_per_hour"])
+        ));
+        out.push(format!("    days: {}", colour_counts(&p["colours"])));
+        out.extend(
+            rows(&p["goals"])
+                .iter()
+                .map(|g| format!("    {}", goal_line(g))),
+        );
+    }
+    let all = &result["all_work"];
+    out.push(format!(
+        "All work  {} min ({:+} vs {} last month)",
+        all["minutes"],
+        all["change_minutes"].as_i64().unwrap_or(0),
+        all["previous_minutes"]
+    ));
+    out.extend(
+        rows(&all["goals"])
+            .iter()
+            .map(|g| format!("    {}", goal_line(g))),
+    );
+    out.join("\n")
+}
+
+/// `report.block`: adherence, hours and outcome tests per horizon project.
+pub fn report_block(result: &Value) -> String {
+    if result["from"].is_null() {
+        return "no horizon; set one with `salah horizon set --start YYYY-MM-DD`".into();
+    }
+    let mut out = vec![format!(
+        "Block {}  {} – {}{}",
+        result["block"],
+        text(&result["from"]),
+        text(&result["to"]),
+        if result["available"] == true {
+            ""
+        } else {
+            "  (the block report appears after the first block)"
+        }
+    )];
+    out.push(format!("Days: {}", adherence(&result["adherence"])));
+    for p in rows(&result["projects"]) {
+        out.push(format!(
+            "{}  ({})  {} h",
+            text(&p["project"]["name"]),
+            text(&p["kind"]),
+            p["hours"]
+        ));
+        out.push(format!("    days: {}", adherence(&p["adherence"])));
+        out.extend(test_lines(&p["tests"], "    "));
+    }
+    out.push(format!("All work  {} min", result["all_work_minutes"]));
+    out.join("\n")
+}
+
+/// `report.horizon`: every goal with its checkpoints, adherence and tests.
+pub fn report_horizon(result: &Value) -> String {
+    let h = &result["horizon"];
+    if !h.is_object() {
+        return "no horizon; set one with `salah horizon set --start YYYY-MM-DD`".into();
+    }
+    let mut out = vec![format!(
+        "Horizon from {}  {}",
+        text(&h["start_day"]),
+        clock(h)
+    )];
+    for g in rows(&result["goals"]) {
+        let length = g["length_days"]
+            .as_u64()
+            .map_or_else(|| "open".into(), |l| l.to_string());
+        let left = g["left_on"]
+            .as_str()
+            .map(|l| format!("  left after {l}"))
+            .unwrap_or_default();
+        out.push(format!(
+            "{}  {}  goal day {}/{length}{left}",
+            text(&g["project"]["name"]),
+            text(&g["kind"]),
+            g["goal_day"]
+        ));
+        if let Some(outcome) = g["outcome"].as_str() {
+            out.push(format!("  outcome: {outcome}"));
+        }
+        for c in rows(&g["checkpoints"]) {
+            out.push(format!(
+                "  checkpoint day {} ({}){}: {}",
+                c["goal_day"],
+                text(&c["date"]),
+                if c["final"] == true { ", final" } else { "" },
+                c["decision"].as_str().unwrap_or("—")
+            ));
+        }
+        for b in rows(&g["adherence"]) {
+            out.push(format!("  block {}: {}", b["block"], adherence(b)));
+        }
+        out.extend(test_lines(&g["tests"], "  "));
+    }
+    out.join("\n")
+}
+
+/// `checkpoint.pending`: each goal due for review with its window.
+pub fn checkpoint_pending(result: &Value) -> String {
+    if !result["horizon"].is_object() {
+        return "no horizon; set one with `salah horizon set --start YYYY-MM-DD`".into();
+    }
+    let mut out = Vec::new();
+    if let Some(focus) = result["focus"]["name"].as_str() {
+        out.push(format!("Focus: {focus}"));
+    }
+    if result["available"] != true {
+        out.push("No checkpoint is due for review.".into());
+        return out.join("\n");
+    }
+    for g in rows(&result["goals"]) {
+        let allowed = rows(&g["decisions"])
+            .iter()
+            .map(text)
+            .collect::<Vec<_>>()
+            .join("/");
+        out.push(format!(
+            "{}  checkpoint day {} ({}){}  decide: {allowed}",
+            text(&g["project"]["name"]),
+            g["checkpoint"],
+            text(&g["date"]),
+            if g["final"] == true { ", final" } else { "" },
+        ));
+        if let Some(outcome) = g["outcome"].as_str() {
+            out.push(format!("  outcome: {outcome}"));
+        }
+        out.push(format!(
+            "  since {}: {} min · {}",
+            text(&g["since"]),
+            g["minutes"],
+            adherence(&g["adherence"])
+        ));
+        out.extend(test_lines(&g["tests"], "  "));
+        let prev = &g["previous"];
+        if prev.is_object() {
+            out.push(format!(
+                "  previous checkpoint day {} ({}): {}",
+                prev["goal_day"],
+                text(&prev["date"]),
+                prev["decision"].as_str().unwrap_or("—")
+            ));
+            out.extend(test_lines(&prev["tests"], "    "));
+        }
+    }
+    out.join("\n")
+}
+
+/// `checkpoint.reviews`: saved reviews, newest first.
+pub fn checkpoint_reviews(result: &Value) -> String {
+    let list = rows(result);
+    if list.is_empty() {
+        return "no checkpoint reviews yet".into();
+    }
+    let mut out = Vec::new();
+    for r in list {
+        out.push(format!("Review {}  {}", text(&r["day"]), short(&r["id"])));
+        out.extend(rows(&r["decisions"]).iter().map(decision_line));
+        if let Some(name) = r["focus_project"]["name"].as_str() {
+            out.push(format!("  focus: {name}"));
+        }
+        if let Some(note) = r["note"].as_str() {
+            out.push(format!("  note: {note}"));
+        }
+    }
     out.join("\n")
 }
 

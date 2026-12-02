@@ -398,6 +398,8 @@ pub struct Changed {
     pub memberships: Vec<salah_domain::horizon::Membership>,
     /// Excused days a write created or edited (a removed one is in `deleted`).
     pub excused_days: Vec<salah_domain::horizon::ExcusedDay>,
+    /// Checkpoint reviews a write saved, with their decisions.
+    pub checkpoint_reviews: Vec<salah_core::checkpoints::ReviewView>,
     pub items: Vec<ItemView>,
     pub sessions: Vec<SessionView>,
     pub projects: Vec<ProjectView>,

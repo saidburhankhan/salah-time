@@ -184,6 +184,7 @@ fn mutations_are_exactly_the_writing_methods() {
         || *m == "project.membership_edit"
         || *m == "day.excuse"
         || *m == "day.unexcuse"
+        || *m == "checkpoint.review"
         || m.starts_with("session.")
         || m.starts_with("prayer.")
         || *m == "config.set"));
@@ -191,6 +192,16 @@ fn mutations_are_exactly_the_writing_methods() {
     assert!(!Dispatcher::is_mutation("horizon.get"));
     assert!(!Dispatcher::is_mutation("report.day"));
     assert!(!Dispatcher::is_mutation("report.week"));
+    for read in [
+        "report.month",
+        "report.block",
+        "report.horizon",
+        "checkpoint.pending",
+        "checkpoint.reviews",
+    ] {
+        assert!(!Dispatcher::is_mutation(read), "{read}");
+    }
+    assert!(Dispatcher::is_mutation("checkpoint.review"));
     for removed in [
         "entry.done",
         "entry.undo",

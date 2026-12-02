@@ -1,6 +1,10 @@
-//! Horizon reports: the Day and Week reports per project in the horizon.
-//! Minutes and rates come from `stats.table` over the same range, so every
-//! report figure equals the Statistics figure for that range.
+//! Horizon reports: the Day and Week reports per project in the horizon
+//! (Month, Block and Horizon in `periods`). Minutes and rates come from
+//! `stats.table` over the same range, so every report figure equals the
+//! Statistics figure for that range.
+mod periods;
+pub use periods::*;
+
 use crate::{
     Store,
     config::Config,
@@ -21,7 +25,7 @@ use salah_domain::{
     tracking::Session,
 };
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One planned routine or task of the day: planned minutes (the day's plan
 /// or frozen snapshot), minutes logged on it that day and whether it has a
@@ -90,7 +94,7 @@ pub struct ColourCounts {
 }
 
 impl ColourCounts {
-    fn add(&mut self, colour: Option<Colour>, over: bool, excused: bool) {
+    pub(crate) fn add(&mut self, colour: Option<Colour>, over: bool, excused: bool) {
         if excused {
             self.excused += 1;
             return;
@@ -153,13 +157,18 @@ pub struct WeekReport {
 
 /// The minutes, sessions and distraction rate of each project row of
 /// `stats.table` over a range, and its all-work total.
-struct Minutes {
-    rows: BTreeMap<String, table::Row>,
-    all_work: i64,
+pub(crate) struct Minutes {
+    rows: BTreeMap<String, (i64, i64, Option<f64>)>,
+    pub(crate) all_work: i64,
 }
 
 impl Minutes {
-    fn load(store: &Store, config: &Config, today: NaiveDate, range: Range) -> Result<Self, Error> {
+    pub(crate) fn load(
+        store: &Store,
+        config: &Config,
+        today: NaiveDate,
+        range: Range,
+    ) -> Result<Self, Error> {
         let table = table::table(
             store,
             Calendar { config, today },
@@ -175,23 +184,179 @@ impl Minutes {
             .map(|row| row.minutes)
             .sum();
         Ok(Self {
-            rows: table.rows.into_iter().map(|r| (r.key.clone(), r)).collect(),
+            rows: table
+                .rows
+                .into_iter()
+                .map(|r| {
+                    let rate = r.values.get(DISTRACTIONS_PER_HOUR).copied().flatten();
+                    (r.key, (r.minutes, r.sessions, rate))
+                })
+                .collect(),
             all_work,
         })
     }
 
-    fn of(&self, project: &str) -> (i64, i64, Option<f64>) {
-        self.rows.get(project).map_or((0, 0, None), |r| {
-            (
-                r.minutes,
-                r.sessions,
-                r.values.get(DISTRACTIONS_PER_HOUR).copied().flatten(),
-            )
-        })
+    /// As `load` over any span: a span longer than one `stats.table` range
+    /// is read in consecutive ranges and summed (without distraction rates).
+    pub(crate) fn load_span(
+        store: &Store,
+        config: &Config,
+        today: NaiveDate,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Self, Error> {
+        let step = Days::new(crate::stats::MAX_DAYS as u64 - 1);
+        let mut total = Self {
+            rows: BTreeMap::new(),
+            all_work: 0,
+        };
+        let mut start = from;
+        let mut parts = 0;
+        while start <= to {
+            let end = start.checked_add_days(step).unwrap_or(to).min(to);
+            let part = Self::load(
+                store,
+                config,
+                today,
+                Range {
+                    from: start,
+                    to: end,
+                },
+            )?;
+            parts += 1;
+            total.all_work += part.all_work;
+            for (key, (minutes, sessions, rate)) in part.rows {
+                let row = total.rows.entry(key).or_insert((0, 0, rate));
+                row.0 += minutes;
+                row.1 += sessions;
+            }
+            match end.succ_opt() {
+                Some(next) => start = next,
+                None => break,
+            }
+        }
+        if parts > 1 {
+            total.rows.values_mut().for_each(|row| row.2 = None);
+        }
+        Ok(total)
+    }
+
+    pub(crate) fn of(&self, project: &str) -> (i64, i64, Option<f64>) {
+        self.rows.get(project).copied().unwrap_or((0, 0, None))
     }
 }
 
-fn members_between(
+/// The day colours of a range, each day's states tagged with the member
+/// project they count for, and the range's excused days.
+pub(crate) struct DayColours {
+    states: BTreeMap<NaiveDate, Vec<(horizon::Colouring, salah_domain::goal::State)>>,
+    excused: BTreeSet<NaiveDate>,
+}
+
+impl DayColours {
+    /// Days `from..=to` from Day 1 on; callers stop `to` at today.
+    pub(crate) fn load(
+        store: &Store,
+        h: &Horizon,
+        from: NaiveDate,
+        to: NaiveDate,
+        settle: Settle,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            states: horizon::colouring_states(store, h, from, to, settle)?,
+            excused: store.excused_days(from, to)?,
+        })
+    }
+
+    fn days(
+        &self,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> impl Iterator<
+        Item = (
+            &NaiveDate,
+            &Vec<(horizon::Colouring, salah_domain::goal::State)>,
+        ),
+    > {
+        self.states.range(from..=to.max(from))
+    }
+
+    /// The day colours of every day in `from..=to`.
+    pub(crate) fn overall(&self, from: NaiveDate, to: NaiveDate) -> ColourCounts {
+        let mut counts = ColourCounts::default();
+        if from > to {
+            return counts;
+        }
+        for (date, list) in self.days(from, to) {
+            let excused = self.excused.contains(date);
+            let (colour, over) = if excused {
+                (None, false)
+            } else {
+                day_colour(list.iter().map(|(_, s)| *s))
+            };
+            counts.add(colour, over, excused);
+        }
+        counts
+    }
+
+    /// A project's own colours over the days in `from..=to` that one of its
+    /// spans covers.
+    pub(crate) fn project(
+        &self,
+        spans: &[Membership],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> ColourCounts {
+        let mut counts = ColourCounts::default();
+        let Some(project) = spans.first().map(|m| m.project_id.as_str()) else {
+            return counts;
+        };
+        if from > to {
+            return counts;
+        }
+        for (date, list) in self.days(from, to) {
+            if !spans.iter().any(|m| m.covers(*date)) {
+                continue;
+            }
+            let (colour, over) = day_colour(
+                list.iter()
+                    .filter(|(owner, _)| owner.as_deref() == Some(project))
+                    .map(|(_, s)| *s),
+            );
+            counts.add(colour, over, self.excused.contains(date));
+        }
+        counts
+    }
+}
+
+/// Member spans that overlap `from..=to`, one entry per project in position
+/// order: its latest span and all of its spans there (a renewed goal has
+/// two).
+pub(crate) fn projects_between(
+    store: &Store,
+    h: &Horizon,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<(Membership, Vec<Membership>)>, Error> {
+    let mut out: Vec<(Membership, Vec<Membership>)> = Vec::new();
+    for m in members_between(store, h, from, to)? {
+        match out
+            .iter_mut()
+            .find(|(_, spans)| spans[0].project_id == m.project_id)
+        {
+            Some((latest, spans)) => {
+                if m.joined_on > latest.joined_on {
+                    *latest = m.clone();
+                }
+                spans.push(m);
+            }
+            None => out.push((m.clone(), vec![m])),
+        }
+    }
+    Ok(out)
+}
+
+pub(crate) fn members_between(
     store: &Store,
     h: &Horizon,
     from: NaiveDate,
@@ -207,7 +372,7 @@ fn members_between(
 /// Goals of `period` live on `at`, viewed at `at`, split by the member
 /// project their scope lay in that day (`None`: all work). Goals of other
 /// projects are left out.
-fn goals_by_project(
+pub(crate) fn goals_by_project(
     store: &Store,
     period: Period,
     at: NaiveDate,
@@ -403,22 +568,11 @@ pub fn week(
                 }
             }
         }
+        let colouring = DayColours::load(store, &h, monday, last, settle)?;
         let mut projects = Vec::new();
-        for m in members_between(store, &h, monday, sunday)? {
+        for (m, spans) in projects_between(store, &h, monday, sunday)? {
             let (total, count, rate) = minutes.of(&m.project_id);
-            let mut counts = ColourCounts::default();
-            for (date, list) in &states {
-                if !m.covers(*date) {
-                    continue;
-                }
-                let excused = excused.contains(date);
-                let (colour, over) = day_colour(
-                    list.iter()
-                        .filter(|(owner, _)| owner.as_deref() == Some(&m.project_id))
-                        .map(|(_, s)| *s),
-                );
-                counts.add(colour, over, excused);
-            }
+            let counts = colouring.project(&spans, monday, last);
             projects.push(ProjectWeek {
                 membership_id: m.id.clone(),
                 project: project_ref(store, &m.project_id)?,
@@ -446,4 +600,41 @@ pub fn week(
             all_work,
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stats::table::tests::world;
+    use crate::test_support::{config, date};
+
+    #[test]
+    fn a_span_longer_than_one_range_sums_its_ranges() {
+        let w = world();
+        let config = config();
+        let today = date(25);
+        let whole = Minutes::load(
+            &w.store,
+            &config,
+            today,
+            Range {
+                from: date(1),
+                to: date(30),
+            },
+        )
+        .unwrap();
+        let from = date(1) - Days::new(1500);
+        let long = Minutes::load_span(&w.store, &config, today, from, date(30)).unwrap();
+        for project in [w.quran.id.as_str(), w.gym.id.as_str(), NONE] {
+            let (minutes, sessions, _) = whole.of(project);
+            assert_eq!(long.of(project), (minutes, sessions, None), "{project}");
+        }
+        assert_eq!(long.all_work, whole.all_work);
+        let short = Minutes::load_span(&w.store, &config, today, date(1), date(30)).unwrap();
+        assert_eq!(
+            short.of(&w.gym.id),
+            whole.of(&w.gym.id),
+            "one range keeps its rate"
+        );
+    }
 }

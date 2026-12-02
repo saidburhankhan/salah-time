@@ -112,6 +112,8 @@ pub enum ChangeScope {
     Horizon,
     #[serde(rename = "excused_days")]
     ExcusedDays,
+    #[serde(rename = "checkpoint_reviews")]
+    CheckpointReviews,
     Reviews,
     Tags,
     Metrics,
@@ -127,6 +129,7 @@ impl ChangeScope {
             "goals" => Self::Goals,
             "horizon" => Self::Horizon,
             "excused_days" => Self::ExcusedDays,
+            "checkpoint_reviews" => Self::CheckpointReviews,
             "item" => Self::Items,
             "session" => Self::Sessions,
             "epics" => Self::Epics,

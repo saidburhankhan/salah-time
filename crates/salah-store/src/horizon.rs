@@ -6,7 +6,10 @@ use rusqlite::{Row, params};
 use salah_domain::{
     error::Error,
     goal::Scope,
-    horizon::{ExcusedDay, Horizon, Membership},
+    horizon::{
+        CheckpointDecision, CheckpointReview, ExcusedDay, Horizon, Membership, OutcomeTest,
+        TestValue,
+    },
 };
 use std::collections::BTreeSet;
 
@@ -14,6 +17,23 @@ use std::collections::BTreeSet;
 pub const ENTITY: &str = "horizon";
 /// The change-log entity of `excused_days` rows.
 pub const EXCUSED_ENTITY: &str = "excused_days";
+/// The change-log entity of `checkpoint_reviews` rows (with their decisions).
+pub const REVIEW_ENTITY: &str = "checkpoint_reviews";
+
+fn review(row: &Row) -> rusqlite::Result<CheckpointReview> {
+    Ok(CheckpointReview {
+        id: row.get("id")?,
+        horizon_id: row.get("horizon_id")?,
+        day: codec::get_day(row, "day")?,
+        note: row.get("note")?,
+        focus_project_id: row.get("focus_project_id")?,
+        created_at: codec::get_timestamp(row, "created_at")?,
+        updated_at: codec::get_timestamp(row, "updated_at")?,
+        deleted_at: codec::get_optional_timestamp(row, "deleted_at")?,
+        version: row.get("version")?,
+        decisions: Vec::new(),
+    })
+}
 
 fn excused_day(row: &Row) -> rusqlite::Result<ExcusedDay> {
     Ok(ExcusedDay {
@@ -153,6 +173,81 @@ impl Store {
         )
     }
 
+    /// Live checkpoint reviews of a horizon with their decisions, newest first.
+    pub fn checkpoint_reviews(&self, horizon_id: &str) -> Result<Vec<CheckpointReview>, Error> {
+        let mut reviews = self.all(
+            "SELECT * FROM checkpoint_reviews WHERE horizon_id=?1 AND deleted_at IS NULL
+             ORDER BY day DESC, created_at DESC, id DESC",
+            [horizon_id],
+            review,
+        )?;
+        for r in &mut reviews {
+            r.decisions = self.all(
+                "SELECT d.horizon_project_id, d.checkpoint, d.decision, d.note
+                 FROM checkpoint_decisions d
+                 JOIN horizon_projects m ON m.id=d.horizon_project_id
+                 WHERE d.review_id=?1 ORDER BY m.position, m.joined_on, m.id",
+                [&r.id],
+                |row| {
+                    Ok(CheckpointDecision {
+                        membership_id: row.get(0)?,
+                        checkpoint: row.get(1)?,
+                        decision: codec::get_name(row, "decision")?,
+                        note: row.get(3)?,
+                    })
+                },
+            )?;
+        }
+        Ok(reviews)
+    }
+
+    /// Finished live sessions in `from..=to` on tasks marked `outcome_test`,
+    /// with their metric values, by day; with `project`, only sessions
+    /// stored on that project.
+    pub fn outcome_tests(
+        &self,
+        from: NaiveDate,
+        to: NaiveDate,
+        project: Option<&str>,
+    ) -> Result<Vec<OutcomeTest>, Error> {
+        let mut tests = self.all(
+            "SELECT s.id, s.day, s.item_id, i.title, s.project_id, s.minutes
+             FROM sessions s JOIN items i ON i.id=s.item_id
+             WHERE i.outcome_test=1 AND s.deleted_at IS NULL
+               AND (s.started_at IS NULL OR s.ended_at IS NOT NULL)
+               AND s.day BETWEEN ?1 AND ?2 AND (?3 IS NULL OR s.project_id=?3)
+             ORDER BY s.day, s.created_at, s.id",
+            params![codec::day(from), codec::day(to), project],
+            |row| {
+                Ok(OutcomeTest {
+                    session_id: row.get(0)?,
+                    day: codec::get_day(row, "day")?,
+                    item_id: row.get(2)?,
+                    title: row.get(3)?,
+                    project_id: row.get(4)?,
+                    minutes: row.get(5)?,
+                    values: Vec::new(),
+                })
+            },
+        )?;
+        for t in &mut tests {
+            t.values = self.all(
+                "SELECT v.metric_id, m.name, m.unit, v.value FROM session_values v
+                 JOIN metrics m ON m.id=v.metric_id WHERE v.session_id=?1 ORDER BY m.name, v.metric_id",
+                [&t.session_id],
+                |row| {
+                    Ok(TestValue {
+                        metric_id: row.get(0)?,
+                        name: row.get(1)?,
+                        unit: row.get(2)?,
+                        value: row.get(3)?,
+                    })
+                },
+            )?;
+        }
+        Ok(tests)
+    }
+
     /// The project a goal's scope belongs to now: the project itself, the
     /// epic's project or the routine's project. `None` for all work.
     pub fn goal_scope_project(&self, scope: &Scope) -> Result<Option<String>, Error> {
@@ -194,6 +289,49 @@ impl WriteTx<'_> {
             ],
         )?;
         x.version = self.log_change(EXCUSED_ENTITY, &x.id, op, version)?;
+        Ok(())
+    }
+
+    /// Inserts a new checkpoint review with its decisions and sets its version.
+    pub fn put_checkpoint_review(&self, r: &mut CheckpointReview) -> Result<(), Error> {
+        let (version, op) = self.next_version("checkpoint_reviews", &r.id, r.deleted_at)?;
+        self.execute(
+            "INSERT INTO checkpoint_reviews (id, horizon_id, day, note, focus_project_id,
+                created_at, updated_at, deleted_at, version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(id) DO UPDATE SET note=excluded.note,
+                focus_project_id=excluded.focus_project_id, updated_at=excluded.updated_at,
+                deleted_at=excluded.deleted_at, version=excluded.version",
+            params![
+                r.id,
+                r.horizon_id,
+                codec::day(r.day),
+                r.note,
+                r.focus_project_id,
+                codec::timestamp(r.created_at),
+                codec::timestamp(r.updated_at),
+                r.deleted_at.map(codec::timestamp),
+                version
+            ],
+        )?;
+        self.execute(
+            "DELETE FROM checkpoint_decisions WHERE review_id=?1",
+            [&r.id],
+        )?;
+        for d in &r.decisions {
+            self.execute(
+                "INSERT INTO checkpoint_decisions (review_id, horizon_project_id, checkpoint,
+                    decision, note) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    r.id,
+                    d.membership_id,
+                    d.checkpoint,
+                    codec::name(&d.decision),
+                    d.note
+                ],
+            )?;
+        }
+        r.version = self.log_change(REVIEW_ENTITY, &r.id, op, version)?;
         Ok(())
     }
 

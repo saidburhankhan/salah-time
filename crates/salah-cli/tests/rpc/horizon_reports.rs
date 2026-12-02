@@ -237,7 +237,7 @@ fn an_excused_day_is_neutral_keeps_the_streak_and_scales_week_goals() {
 }
 
 /// Each project row of `stats.table` over `from..=to`, by id.
-fn table_minutes(rpc: &mut Session, from: &str, to: &str, project: &str) -> Value {
+pub(super) fn table_minutes(rpc: &mut Session, from: &str, to: &str, project: &str) -> Value {
     let table = good(
         rpc,
         "stats.table",

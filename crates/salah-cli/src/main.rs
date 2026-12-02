@@ -110,6 +110,8 @@ enum Command {
     },
     /// Show the horizon (Day N, member goals, checkpoints) or set it
     Horizon(horizon::HorizonArgs),
+    /// Show the checkpoints due for review, or save the review
+    Checkpoint(horizon::CheckpointArgs),
     /// Explore time, focus, distractions and adherence to planned blocks
     Insights(reports::InsightsArgs),
     /// Review a week and save its reflection
@@ -117,7 +119,7 @@ enum Command {
         #[command(subcommand)]
         command: reviews::ReviewCommand,
     },
-    /// Horizon reports: a day or a week per project in the horizon
+    /// Horizon reports: a day, week, month or block per project, or the whole horizon
     Report {
         #[command(subcommand)]
         command: reports::ReportCommand,
@@ -331,6 +333,7 @@ fn run(cli: Cli) -> Result<(), String> {
         Some(Command::Prayer { command }) => tracking::prayer(&mut local()?, command),
         Some(Command::Goal { command }) => goals::goal(&mut local()?, command),
         Some(Command::Horizon(args)) => horizon::horizon(&mut local()?, args),
+        Some(Command::Checkpoint(args)) => horizon::checkpoint(&mut local()?, args),
         Some(Command::Insights(args)) => reports::insights(&mut local()?, args),
         Some(Command::Review { command }) => reviews::review(&mut local()?, command),
         Some(Command::Report { command }) => reports::report(&mut local()?, command),

@@ -628,3 +628,6 @@ mod horizon_clock;
 
 #[path = "rpc/horizon_reports.rs"]
 mod horizon_reports;
+
+#[path = "rpc/horizon_review.rs"]
+mod horizon_review;

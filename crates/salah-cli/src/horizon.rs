@@ -127,7 +127,7 @@ pub fn horizon(local: &mut Local<'_>, args: HorizonArgs) -> Result<(), String> {
 
 /// A project id, a unique id prefix of at least four characters, or an
 /// exact (case-insensitive) project name.
-fn project_id(local: &mut Local<'_>, text: &str) -> Result<String, String> {
+pub(crate) fn project_id(local: &mut Local<'_>, text: &str) -> Result<String, String> {
     let projects = local.call("projects.list", json!({}))?;
     let rows = projects.as_array().cloned().unwrap_or_default();
     let id = |p: &Value| p["id"].as_str().unwrap_or_default().to_owned();
@@ -202,5 +202,108 @@ pub fn leave(local: &mut Local<'_>, a: LeaveArgs) -> Result<(), String> {
         .set("project_id", project)
         .opt("expected_version", a.expected_version);
     let result = local.mutate("project.leave", params.done())?;
+    print(&a.output, &result, render::mutation)
+}
+
+#[derive(Args)]
+pub struct CheckpointArgs {
+    #[command(subcommand)]
+    command: Option<CheckpointCommand>,
+    #[command(flatten)]
+    output: Output,
+}
+
+#[derive(Subcommand)]
+pub enum CheckpointCommand {
+    /// Save one review deciding the due checkpoints
+    Review(ReviewArgs),
+    /// List saved checkpoint reviews, newest first
+    Reviews {
+        #[command(flatten)]
+        output: Output,
+    },
+}
+
+#[derive(Args)]
+pub struct ReviewArgs {
+    /// PROJECT=DECISION[:NOTE] for a goal's latest due checkpoint (keep,
+    /// adjust, end, replace; renew at a final checkpoint), repeatable
+    #[arg(
+        long = "decide",
+        value_name = "PROJECT=DECISION[:NOTE]",
+        required = true
+    )]
+    decide: Vec<String>,
+    /// The review's note
+    #[arg(long)]
+    note: Option<String>,
+    /// The project to focus on until the next review
+    #[arg(long, value_name = "PROJECT")]
+    focus: Option<String>,
+    /// Length in days of every renewed goal's next span (default: unchanged)
+    #[arg(long, value_name = "DAYS", conflicts_with = "renew_open")]
+    renew_length: Option<u32>,
+    /// Renewed goals continue open-ended
+    #[arg(long)]
+    renew_open: bool,
+    #[command(flatten)]
+    output: Output,
+}
+
+pub fn checkpoint(local: &mut Local<'_>, args: CheckpointArgs) -> Result<(), String> {
+    match args.command {
+        None => {
+            let result = local.call("checkpoint.pending", json!({}))?;
+            print(&args.output, &result, render::checkpoint_pending)
+        }
+        Some(CheckpointCommand::Reviews { output }) => {
+            let result = local.call("checkpoint.reviews", json!({}))?;
+            print(&output, &result, render::checkpoint_reviews)
+        }
+        Some(CheckpointCommand::Review(a)) => review(local, a),
+    }
+}
+
+fn review(local: &mut Local<'_>, a: ReviewArgs) -> Result<(), String> {
+    let pending = local.call("checkpoint.pending", json!({}))?;
+    let goals = pending["goals"].as_array().cloned().unwrap_or_default();
+    let mut decisions = Vec::new();
+    for text in &a.decide {
+        let (project, rest) = text
+            .split_once('=')
+            .ok_or_else(|| format!("{text:?} is not PROJECT=DECISION[:NOTE]"))?;
+        let (decision, note) = match rest.split_once(':') {
+            Some((d, n)) => (d.trim(), Some(n.trim())),
+            None => (rest.trim(), None),
+        };
+        let id = project_id(local, project.trim())?;
+        let goal = goals
+            .iter()
+            .find(|g| g["project"]["id"] == id.as_str())
+            .ok_or_else(|| format!("{project:?} has no checkpoint due for review"))?;
+        let mut d = json!({
+            "membership_id": goal["membership_id"],
+            "checkpoint": goal["checkpoint"],
+            "decision": decision,
+        });
+        if let Some(note) = note.filter(|n| !n.is_empty()) {
+            d["note"] = json!(note);
+        }
+        if decision == "renew" {
+            if let Some(length) = a.renew_length {
+                d["renew_length_days"] = json!(length);
+            }
+            if a.renew_open {
+                d["renew_open"] = json!(true);
+            }
+        }
+        decisions.push(d);
+    }
+    let focus = a.focus.map(|f| project_id(local, &f)).transpose()?;
+    let params = Params::default()
+        .set("decisions", decisions)
+        .opt("note", a.note)
+        .opt("focus_project_id", focus);
+    let result = local.mutate("checkpoint.review", params.done())?;
     print(&a.output, &result, render::mutation)
 }
