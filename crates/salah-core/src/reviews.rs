@@ -33,6 +33,8 @@ pub struct Review {
 }
 #[derive(Serialize)]
 struct Summary {
+    /// The week's minutes without projects excluded from all work.
+    all_work_minutes: i64,
     by_project: Vec<Minutes>,
     by_epic: Vec<Minutes>,
     goals_met: Vec<GoalView>,
@@ -82,7 +84,13 @@ pub fn get(store: &Store, week: NaiveDate, today: NaiveDate) -> Result<Review, E
         )?;
         let mut by_project = store.assignment_minutes(&scope, AssignmentGroup::Project)?;
         let mut by_epic = store.assignment_minutes(&scope, AssignmentGroup::Epic)?;
-        let mut goals_met = goals::met_between(store, week, end.min(today))?;
+        let mut goals_met = goals::reached_between(store, week, end.min(today))?;
+        let excluded = store.excluded_from_all_work()?;
+        let all_work_minutes = by_project
+            .iter()
+            .filter(|row| !excluded.contains(&row.id))
+            .map(|row| row.minutes)
+            .sum();
         let by_project_count = by_project.len();
         let by_epic_count = by_epic.len();
         let goals_met_count = goals_met.len();
@@ -105,6 +113,7 @@ pub fn get(store: &Store, week: NaiveDate, today: NaiveDate) -> Result<Review, E
             updated_at: reflection.as_ref().map(|r| r.updated_at),
             note: reflection.map(|r| r.note),
             summary: Summary {
+                all_work_minutes,
                 by_project,
                 by_epic,
                 goals_met,

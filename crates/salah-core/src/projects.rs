@@ -37,6 +37,9 @@ pub struct NewProject {
     /// Defaults to all three built-ins. Focus and quality retain their legacy `required` flag.
     #[serde(default)]
     pub metrics: Option<Vec<MetricChoice>>,
+    /// Defaults to true: the project counts toward all-work goals and totals.
+    #[serde(default)]
+    pub in_all_work: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -54,6 +57,8 @@ pub struct ProjectChanges {
     pub metrics: Option<Vec<MetricChoice>>,
     #[serde(default)]
     pub archived: Option<bool>,
+    #[serde(default)]
+    pub in_all_work: Option<bool>,
 }
 
 /// A project with its tags and the metrics it asks for.
@@ -138,6 +143,7 @@ pub fn add(
         color: color(new.color.as_deref().unwrap_or(DEFAULT_COLOR))?,
         note: note(new.note)?,
         archived: false,
+        in_all_work: new.in_all_work.unwrap_or(true),
         tag_ids: checked_tags(tx, new.tag_ids)?,
         created_at: now,
         updated_at: now,
@@ -179,6 +185,9 @@ pub fn edit(
     }
     if let Some(tag_ids) = changes.tag_ids {
         project.tag_ids = checked_tags(tx, tag_ids)?;
+    }
+    if let Some(value) = changes.in_all_work {
+        project.in_all_work = value;
     }
     let mut affected = BTreeMap::new();
     if let Some(archived) = changes.archived

@@ -2,6 +2,7 @@
   "id": 5,
   "jsonrpc": "2.0",
   "result": {
+    "all_work_minutes": 40,
     "best": [
       {
         "block": "fajr",

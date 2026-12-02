@@ -149,6 +149,9 @@ pub struct ItemAddArgs {
     /// The one-time day, or the first day of a repeating item
     #[arg(long, value_name = "YYYY-MM-DD")]
     date: Option<String>,
+    /// Mark a one-time task with a project as an outcome test
+    #[arg(long)]
+    outcome_test: bool,
     #[command(flatten)]
     output: Output,
 }
@@ -216,6 +219,9 @@ pub struct ItemEditArgs {
     /// Clear the planned minutes
     #[arg(long)]
     no_planned_minutes: bool,
+    /// Mark (true) or unmark (false) a one-time task with a project as an outcome test
+    #[arg(long, value_name = "true or false")]
+    outcome_test: Option<bool>,
     #[command(flatten)]
     output: Output,
 }
@@ -339,6 +345,9 @@ pub struct ProjectEditArgs {
     metrics: Vec<String>,
     #[arg(long)]
     archived: Option<bool>,
+    /// Whether the project counts toward all-work goals and totals
+    #[arg(long, value_name = "true or false")]
+    all_work: Option<bool>,
     #[command(flatten)]
     output: Output,
 }
@@ -528,7 +537,8 @@ pub fn item(local: &mut Local<'_>, command: ItemCommand) -> Result<(), String> {
                 .opt("project_id", a.project)
                 .opt("epic_id", a.epic)
                 .opt("planned_minutes", a.planned_minutes)
-                .opt("date", a.date);
+                .opt("date", a.date)
+                .opt("outcome_test", a.outcome_test.then_some(true));
             let result = local.mutate("item.add", repeat(params, a.repeat, a.days).done())?;
             print(&a.output, &result, render::mutation)
         }
@@ -567,7 +577,8 @@ pub fn item(local: &mut Local<'_>, command: ItemCommand) -> Result<(), String> {
                 .opt("end_day", a.end_day)
                 .opt("block", a.block)
                 .opt("project_id", a.project)
-                .opt("planned_minutes", a.planned_minutes);
+                .opt("planned_minutes", a.planned_minutes)
+                .opt("outcome_test", a.outcome_test);
             if a.resume {
                 params = params.set("end_day", Value::Null);
             }
@@ -686,7 +697,8 @@ pub fn project(local: &mut Local<'_>, command: ProjectCommand) -> Result<(), Str
                     "metrics",
                     (!a.metrics.is_empty()).then(|| metric_choices(&a.metrics)),
                 )
-                .opt("archived", a.archived);
+                .opt("archived", a.archived)
+                .opt("in_all_work", a.all_work);
             let result = local.mutate("project.edit", params.done())?;
             print(&a.output, &result, render::mutation)
         }

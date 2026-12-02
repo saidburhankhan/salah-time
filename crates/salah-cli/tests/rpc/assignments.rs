@@ -1,4 +1,5 @@
-//! Moving a task reclassifies its work, including sessions older than its epic.
+//! Moving a task re-stamps its work inside the settle buffer (`settle_days`),
+//! including sessions older than its epic; older work keeps its assignment.
 use super::{
     DATE, Fixtures, Harness, NOW, Session,
     phase2::{added, bad, good},
@@ -14,7 +15,7 @@ fn row<'a>(rows: &'a Value, field: &str, id: &str) -> &'a Value {
 }
 
 #[test]
-fn ten_earlier_sessions_follow_the_task_across_reports_without_rewriting_history() {
+fn ten_earlier_sessions_inside_the_buffer_follow_the_task_across_reports() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, NOW);
     let old = added(
@@ -69,14 +70,20 @@ fn ten_earlier_sessions_follow_the_task_across_reports_without_rewriting_history
     );
     let store = salah_store::Store::open(&h.data).unwrap();
     let day = DATE.parse().unwrap();
-    let stored = store.sessions_between(day, day).unwrap();
-    assert_eq!(
-        stored
+    let stamped = |project: Option<&String>, epic: Option<&String>| {
+        store
+            .sessions_between(day, day)
+            .unwrap()
             .iter()
-            .filter(|s| s.item_id.as_ref() == Some(&task) && s.project_id.is_none())
-            .count(),
-        6
-    );
+            .filter(|s| {
+                s.item_id.as_ref() == Some(&task)
+                    && s.project_id.as_ref() == project
+                    && s.epic_id.as_ref() == epic
+            })
+            .count()
+    };
+    // The first move re-stamped the six sessions logged before it.
+    assert_eq!(stamped(Some(&old), None), 10);
 
     let epic = added(
         &mut rpc,
@@ -103,7 +110,7 @@ fn ten_earlier_sessions_follow_the_task_across_reports_without_rewriting_history
         "item.edit",
         json!({"id":task,"op_id":"move","project_id":new,"epic_id":epic}),
     );
-    assert_eq!(store.sessions_between(day, day).unwrap(), stored);
+    assert_eq!(stamped(Some(&new), Some(&epic)), 10);
 
     let stats = Fixtures::default().check(
         "stats_epic_reassigned",
@@ -207,13 +214,23 @@ fn ten_earlier_sessions_follow_the_task_across_reports_without_rewriting_history
         "conflict",
         None,
     );
-    assert_eq!(store.sessions_between(day, day).unwrap(), stored);
 
-    // A current null wins even when the session was recorded with a project.
-    good(
+    // Detaching the task re-stamps its recent work without a project.
+    let detached = good(
         &mut rpc,
         "item.edit",
         json!({"op_id":"detach","id":task,"project_id":null}),
+    );
+    assert_eq!(
+        detached["changed"]["sessions"].as_array().unwrap().len(),
+        10
+    );
+    assert!(
+        detached["changed"]["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["project_id"].is_null() && s["epic_id"].is_null())
     );
     let loose = good(
         &mut rpc,
@@ -226,5 +243,86 @@ fn ten_earlier_sessions_follow_the_task_across_reports_without_rewriting_history
     assert_eq!(row(&epics, "id", &old_epic)["total_minutes"], 7);
     assert_eq!(row(&epics, "id", &epic)["sessions"], 0);
     good(&mut rpc, "epic.remove", json!({"op_id":"empty","id":epic}));
-    assert_eq!(store.sessions_between(day, day).unwrap(), stored);
+    assert_eq!(stamped(None, None), 10);
+}
+
+#[test]
+fn a_task_move_leaves_settled_sessions_with_their_project() {
+    let h = Harness::new();
+    let mut rpc = Session::open(&h, NOW);
+    let first = added(
+        &mut rpc,
+        "project.add",
+        "projects",
+        json!({"op_id":"first","name":"Career"}),
+    );
+    let second = added(
+        &mut rpc,
+        "project.add",
+        "projects",
+        json!({"op_id":"second","name":"Quran"}),
+    );
+    let task = added(
+        &mut rpc,
+        "item.add",
+        "items",
+        json!({"op_id":"task","title":"Read","project_id":first,"repeat":"daily"}),
+    );
+    let mut ids = Vec::new();
+    // NOW is 2031-05-14: the default buffer (7 days) reaches back to 2031-05-07.
+    for date in ["2031-05-06", "2031-05-07", "2031-05-14"] {
+        ids.push(added(
+            &mut rpc,
+            "session.log",
+            "sessions",
+            json!({"op_id":date,"item_id":task,"date":date,"minutes":10}),
+        ));
+    }
+    let moved = good(
+        &mut rpc,
+        "item.edit",
+        json!({"op_id":"move","id":task,"project_id":second}),
+    );
+    let restamped: Vec<_> = moved["changed"]["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(restamped.len(), 2);
+    assert!(!restamped.contains(&ids[0]));
+    let store = salah_store::Store::open(&h.data).unwrap();
+    let project = |id: &str| store.session(id).unwrap().unwrap().project_id;
+    assert_eq!(project(&ids[0]), Some(first.clone()));
+    assert_eq!(project(&ids[1]), Some(second.clone()));
+    assert_eq!(project(&ids[2]), Some(second.clone()));
+    let table = good(
+        &mut rpc,
+        "stats.table",
+        json!({"from":"2031-05-01","to":DATE,"group":"project"}),
+    );
+    assert_eq!(row(&table["rows"], "key", &first)["minutes"], 10);
+    assert_eq!(row(&table["rows"], "key", &second)["minutes"], 20);
+    // With no buffer only today's work would follow; the setting is bounded.
+    good(
+        &mut rpc,
+        "config.set",
+        json!({"op_id":"settle","settle_days":0}),
+    );
+    assert_eq!(good(&mut rpc, "config.get", json!({}))["settle_days"], 0);
+    let back = good(
+        &mut rpc,
+        "item.edit",
+        json!({"op_id":"back","id":task,"project_id":first}),
+    );
+    assert_eq!(back["changed"]["sessions"][0]["id"], ids[2]);
+    assert_eq!(back["changed"]["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(project(&ids[1]), Some(second));
+    bad(
+        &mut rpc,
+        "config.set",
+        json!({"op_id":"too-long","settle_days":61}),
+        "validation",
+        None,
+    );
 }

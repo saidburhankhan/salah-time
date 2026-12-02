@@ -113,6 +113,8 @@ struct MatrixCell {
 }
 #[derive(Serialize)]
 pub struct Insights {
+    /// Minutes of the matched sessions without projects excluded from all work.
+    all_work_minutes: i64,
     by_block: Vec<BlockRow>,
     by_hour: Vec<HourRow>,
     by_weekday: Vec<WeekdayRow>,
@@ -277,7 +279,19 @@ pub fn get(
                 on_plan_minutes: 0,
             });
         }
+        let excluded = store.excluded_from_all_work()?;
+        let all_work_minutes = rows
+            .iter()
+            .filter(|row| {
+                row.session
+                    .project_id
+                    .as_ref()
+                    .is_none_or(|id| !excluded.contains(id))
+            })
+            .filter_map(|row| row.session.minutes)
+            .sum();
         Ok(Insights {
+            all_work_minutes,
             by_block: BoundaryId::AWAKE
                 .into_iter()
                 .chain([BoundaryId::Sleep])

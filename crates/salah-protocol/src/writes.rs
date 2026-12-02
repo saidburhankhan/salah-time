@@ -149,6 +149,7 @@ pub(crate) fn item_add(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, R
         new.metric_ids = p.metric_ids.clone();
         new.date = p.date.or(new.date);
         new.backlog = p.backlog;
+        new.outcome_test = p.outcome_test;
         if p.backlog && p.quick_text.is_some() {
             // The text's own day and block give way to the backlog.
             new.block = p.block;
@@ -164,16 +165,35 @@ pub(crate) fn item_edit(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, 
     let config = ctx.config.load()?;
     let now = ctx.now();
     let today = day::current(&config, now)?;
+    let scope = Scope {
+        item_id: Some(p.id.clone()),
+        ..Scope::default()
+    };
     mutate(ctx.store, call.method, &p.op_id, |tx| {
-        let item = items::edit(
-            tx,
-            &config,
-            now,
-            &p.id,
-            p.changes.clone(),
-            p.expected_version,
-        )?;
-        item_views(tx, today, vec![item])
+        // A routine turned into a one-time task ends its goals.
+        let (edited, goals) = goals::ending_scope(tx, &scope, today, || {
+            items::edit_with_changes(
+                tx,
+                &config,
+                now,
+                &p.id,
+                p.changes.clone(),
+                p.expected_version,
+            )
+        })?;
+        let mut changed = item_views(tx, today, vec![edited.item])?;
+        changed.goals = goals
+            .into_iter()
+            .filter(|g| g.goal.ends_on.is_some())
+            .collect();
+        // A move re-stamps the task's sessions inside the settle buffer.
+        for id in &edited.restamped {
+            let session = sessions::find(tx, id)?;
+            changed
+                .sessions
+                .push(SessionView::at(tx, &config, now, &session)?);
+        }
+        Ok(changed)
     })
 }
 

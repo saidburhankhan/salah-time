@@ -12,6 +12,9 @@ pub struct Project {
     pub color: String,
     pub note: Option<String>,
     pub archived: bool,
+    /// Whether the project's sessions count toward all-work goals and totals.
+    #[serde(default = "default_true")]
+    pub in_all_work: bool,
     #[serde(default)]
     pub tag_ids: Vec<String>,
     pub created_at: DateTime<Utc>,
@@ -128,6 +131,9 @@ pub struct Item {
     #[serde(default)]
     pub end_day: Option<NaiveDate>,
     pub planned_minutes: Option<i64>,
+    /// A one-time task with a project whose sessions' values are outcome tests.
+    #[serde(default)]
+    pub outcome_test: bool,
     #[serde(default)]
     pub position: i64,
     pub created_at: DateTime<Utc>,
@@ -208,6 +214,10 @@ pub struct DayPlanLine {
 
 pub fn default_version() -> i64 {
     1
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 impl Metric {
@@ -350,6 +360,7 @@ mod tests {
             day: Some(day(20)),
             end_day: None,
             planned_minutes: None,
+            outcome_test: false,
             position: 0,
             created_at: now,
             updated_at: now,

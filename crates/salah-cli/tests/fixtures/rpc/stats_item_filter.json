@@ -153,6 +153,7 @@
     ],
     "totals": {
       "active_days": 1,
+      "all_work_minutes": 15,
       "avg_focus": 4.0,
       "avg_quality": null,
       "minutes": 15,

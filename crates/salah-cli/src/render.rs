@@ -124,14 +124,29 @@ fn goal_line(row: &Value) -> String {
             .unwrap_or_else(|| "—".into())
     };
     format!(
-        "{}  {}  {}  {} {} {}  ({} so far)",
+        "{}  {}  {}  {} {} {}  ({} so far, {})",
         text(&row["id"]),
         scope,
         text(&row["period"]),
         direction,
-        row["target"],
+        tiers(row),
         metric,
-        value
+        value,
+        text(&progress["state"])
+    )
+}
+
+/// `floor / target / ceiling`, with `—` for an absent floor or ceiling.
+fn tiers(row: &Value) -> String {
+    let part = |v: &Value| v.as_f64().map_or_else(|| "—".into(), |v| v.to_string());
+    if row["floor"].is_null() && row["ceiling"].is_null() {
+        return part(&row["target"]);
+    }
+    format!(
+        "{} / {} / {}",
+        part(&row["floor"]),
+        part(&row["target"]),
+        part(&row["ceiling"])
     )
 }
 
@@ -145,18 +160,12 @@ pub fn goal_history(result: &Value) -> String {
                 p["value"].to_string()
             };
             format!(
-                "{} to {}  target {}  value {}  {}",
+                "{} to {}  tiers {}  value {}  {}",
                 text(&p["from"]),
                 text(&p["to"]),
-                p["target"],
+                tiers(p),
                 value,
-                if p["paused"] == true {
-                    "paused"
-                } else if p["met"] == true {
-                    "met"
-                } else {
-                    "not met"
-                }
+                text(&p["state"])
             )
         })
         .collect::<Vec<_>>()
@@ -226,7 +235,7 @@ pub fn review(result: &Value) -> String {
     for (key, label) in [
         ("by_project", "project groups"),
         ("by_epic", "epic groups"),
-        ("goals_met", "met goal periods"),
+        ("goals_met", "goal periods that reached their target"),
     ] {
         let shown = rows(&s[key]).len() as u64;
         if let Some(total) = s[format!("{key}_count")].as_u64().filter(|&n| n > shown) {

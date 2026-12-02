@@ -568,17 +568,19 @@ fn check_goals(client: &mut Client) {
     assert_eq!(client.bad("goals.list", json!({"at":"2031-5-14"})), -32001);
     let edited = client.good(
         "goal.edit",
-        json!({"op_id":"goal-edit","id":id,"target":90}),
+        json!({"op_id":"goal-edit","id":id,"floor":30,"target":90}),
     );
     let successor = edited["changed"]["goals"][0]["id"]
         .as_str()
         .unwrap()
         .to_string();
-    assert_eq!(edited["changed"]["deleted"], json!([id]));
+    assert_eq!(successor, id);
+    assert_eq!(edited["changed"]["goals"][0]["floor"], 30.0);
+    assert_eq!(edited["changed"]["deleted"], json!([]));
     assert_eq!(
         client.bad(
             "goal.edit",
-            json!({"op_id":"goal-edit-gone","id":id,"target":90})
+            json!({"op_id":"goal-edit-gone","id":"missing","target":90})
         ),
         -32002
     );
@@ -597,7 +599,7 @@ fn check_goals(client: &mut Client) {
     assert_eq!(
         client.bad(
             "goal.end",
-            json!({"op_id":"goal-end-stale","id":successor,"expected_version":2})
+            json!({"op_id":"goal-end-stale","id":successor,"expected_version":1})
         ),
         -32004
     );

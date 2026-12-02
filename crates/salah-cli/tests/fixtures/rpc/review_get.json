@@ -4,6 +4,7 @@
   "result": {
     "note": "Keep reading.\nTry mornings.",
     "summary": {
+      "all_work_minutes": 30,
       "by_epic": [
         {
           "id": "<id:2>",
@@ -33,11 +34,13 @@
       "distractions_per_hour": 22.0,
       "goals_met": [
         {
+          "ceiling": null,
           "created_at": "2031-05-12T04:00:00Z",
           "deleted_at": null,
           "direction": "at_least",
           "ends_on": null,
           "epic_id": null,
+          "floor": null,
           "id": "<id:4>",
           "item_id": null,
           "metric_id": null,
@@ -47,12 +50,11 @@
           "position": 0,
           "progress": {
             "from": "2031-05-12",
-            "met": true,
+            "state": "green",
             "to": "2031-05-12",
             "value": 10.0
           },
           "project_id": null,
-          "replaces_id": null,
           "scope_label": null,
           "starts_on": "2031-05-12",
           "target": 10.0,
@@ -60,11 +62,13 @@
           "version": 1
         },
         {
+          "ceiling": null,
           "created_at": "2031-05-12T04:00:00Z",
           "deleted_at": null,
           "direction": "at_least",
           "ends_on": null,
           "epic_id": null,
+          "floor": null,
           "id": "<id:4>",
           "item_id": null,
           "metric_id": null,
@@ -74,12 +78,11 @@
           "position": 0,
           "progress": {
             "from": "2031-05-14",
-            "met": true,
+            "state": "green",
             "to": "2031-05-14",
             "value": 20.0
           },
           "project_id": null,
-          "replaces_id": null,
           "scope_label": null,
           "starts_on": "2031-05-12",
           "target": 10.0,
@@ -87,11 +90,13 @@
           "version": 1
         },
         {
+          "ceiling": null,
           "created_at": "2031-05-12T04:00:00Z",
           "deleted_at": null,
           "direction": "at_least",
           "ends_on": null,
           "epic_id": null,
+          "floor": null,
           "id": "<id:5>",
           "item_id": null,
           "metric_id": null,
@@ -101,12 +106,11 @@
           "position": 1,
           "progress": {
             "from": "2031-05-12",
-            "met": true,
+            "state": "green",
             "to": "2031-05-18",
             "value": 30.0
           },
           "project_id": null,
-          "replaces_id": null,
           "scope_label": null,
           "starts_on": "2031-05-12",
           "target": 30.0,

@@ -171,6 +171,9 @@ pub struct ItemAddParams {
     /// A one-time task without a day or block.
     #[serde(default)]
     pub backlog: bool,
+    /// Marks a one-time task with a project as an outcome test.
+    #[serde(default)]
+    pub outcome_test: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -429,6 +432,8 @@ pub struct ConfigSetParams {
     pub sleep_time: Option<String>,
     #[serde(default)]
     pub auto_location: Option<bool>,
+    #[serde(default)]
+    pub settle_days: Option<u32>,
 }
 
 impl ConfigSetParams {
@@ -441,6 +446,7 @@ impl ConfigSetParams {
             || self.asr.is_some()
             || self.sleep_time.is_some()
             || self.auto_location.is_some()
+            || self.settle_days.is_some()
     }
 
     /// Applies the changes. Setting the location by hand turns automatic
@@ -473,6 +479,9 @@ impl ConfigSetParams {
         }
         if let Some(value) = self.auto_location {
             config.auto_location = value;
+        }
+        if let Some(value) = self.settle_days {
+            config.settle_days = value;
         }
         if manual_location && self.auto_location.is_none() {
             config.auto_location = false;

@@ -85,11 +85,13 @@
     "day": "2031-05-14",
     "goals": [
       {
+        "ceiling": null,
         "created_at": "2031-05-14T04:30:00Z",
         "deleted_at": null,
         "direction": "at_least",
         "ends_on": null,
         "epic_id": null,
+        "floor": null,
         "id": "<id:1>",
         "item_id": null,
         "metric_id": null,
@@ -99,12 +101,11 @@
         "position": 0,
         "progress": {
           "from": "2031-05-14",
-          "met": true,
+          "state": "green",
           "to": "2031-05-14",
           "value": 62.0
         },
         "project_id": null,
-        "replaces_id": null,
         "scope_label": null,
         "starts_on": "2031-05-14",
         "target": 60.0,
@@ -112,11 +113,13 @@
         "version": 1
       },
       {
+        "ceiling": null,
         "created_at": "2031-05-14T04:30:00Z",
         "deleted_at": null,
         "direction": "at_least",
         "ends_on": null,
         "epic_id": null,
+        "floor": null,
         "id": "<id:2>",
         "item_id": null,
         "metric_id": null,
@@ -126,12 +129,11 @@
         "position": 1,
         "progress": {
           "from": "2031-05-14",
-          "met": true,
+          "state": "green",
           "to": "2031-05-14",
           "value": 50.0
         },
         "project_id": "<id:3>",
-        "replaces_id": null,
         "scope_label": "Study",
         "starts_on": "2031-05-14",
         "target": 50.0,
@@ -139,11 +141,13 @@
         "version": 1
       },
       {
+        "ceiling": null,
         "created_at": "2031-05-14T04:30:00Z",
         "deleted_at": null,
         "direction": "at_least",
         "ends_on": null,
         "epic_id": "<id:4>",
+        "floor": null,
         "id": "<id:5>",
         "item_id": null,
         "metric_id": null,
@@ -153,12 +157,11 @@
         "position": 2,
         "progress": {
           "from": "2031-05-12",
-          "met": true,
+          "state": "green",
           "to": "2031-05-18",
           "value": 40.0
         },
         "project_id": null,
-        "replaces_id": null,
         "scope_label": "Book",
         "starts_on": "2031-05-12",
         "target": 40.0,
@@ -166,11 +169,13 @@
         "version": 1
       },
       {
+        "ceiling": null,
         "created_at": "2031-05-14T04:30:00Z",
         "deleted_at": null,
         "direction": "at_least",
         "ends_on": null,
         "epic_id": null,
+        "floor": null,
         "id": "<id:6>",
         "item_id": "<id:7>",
         "metric_id": null,
@@ -180,12 +185,11 @@
         "position": 3,
         "progress": {
           "from": "2031-05-14",
-          "met": true,
+          "state": "green",
           "to": "2031-05-14",
           "value": 30.0
         },
         "project_id": null,
-        "replaces_id": null,
         "scope_label": "Read",
         "starts_on": "2031-05-14",
         "target": 30.0,
@@ -193,11 +197,13 @@
         "version": 1
       },
       {
+        "ceiling": null,
         "created_at": "2031-05-14T04:30:00Z",
         "deleted_at": null,
         "direction": "at_least",
         "ends_on": null,
         "epic_id": null,
+        "floor": null,
         "id": "<id:8>",
         "item_id": null,
         "metric_id": "focus",
@@ -207,12 +213,11 @@
         "position": 4,
         "progress": {
           "from": "2031-05-12",
-          "met": true,
+          "state": "green",
           "to": "2031-05-18",
           "value": 4.414634146341464
         },
         "project_id": null,
-        "replaces_id": null,
         "scope_label": null,
         "starts_on": "2031-05-12",
         "target": 4.0,
@@ -220,11 +225,13 @@
         "version": 1
       },
       {
+        "ceiling": null,
         "created_at": "2031-05-14T04:30:00Z",
         "deleted_at": null,
         "direction": "at_most",
         "ends_on": null,
         "epic_id": null,
+        "floor": null,
         "id": "<id:9>",
         "item_id": null,
         "metric_id": "distractions",
@@ -234,12 +241,11 @@
         "position": 5,
         "progress": {
           "from": "2031-05-12",
-          "met": false,
+          "state": "red",
           "to": "2031-05-18",
           "value": 4.0
         },
         "project_id": "<id:3>",
-        "replaces_id": null,
         "scope_label": "Study",
         "starts_on": "2031-05-12",
         "target": 3.0,
@@ -268,7 +274,7 @@
         {
           "actual_minutes": 30,
           "block": "fajr",
-          "detail_text": "30 min · Once",
+          "detail_text": "30 / 30 min · Daily",
           "done": true,
           "epic_id": "<id:4>",
           "id": "<id:7>",
@@ -300,20 +306,20 @@
             }
           ],
           "next_occurrence": "2031-05-14",
-          "planned_minutes": null,
+          "planned_minutes": 30,
           "position": 0,
           "project": {
             "color": "#4c8bf5",
             "id": "<id:3>",
             "name": "Study"
           },
-          "repeat": "none",
+          "repeat": "daily",
           "resources": {
             "links": 0,
             "notes": 0,
             "reminders": 0
           },
-          "schedule_text": "Once",
+          "schedule_text": "Daily",
           "sessions": [
             {
               "block": "fajr",
@@ -456,14 +462,14 @@
         "actual_minutes": 42,
         "done_items": 1,
         "planned_items": 2,
-        "planned_minutes": 0,
+        "planned_minutes": 30,
         "unplanned_minutes": 20
       },
       "items": [
         {
           "actual_minutes": 30,
           "block": "fajr",
-          "detail_text": "30 min · Once",
+          "detail_text": "30 / 30 min · Daily",
           "done": true,
           "epic_id": "<id:4>",
           "id": "<id:7>",
@@ -495,20 +501,20 @@
             }
           ],
           "next_occurrence": "2031-05-14",
-          "planned_minutes": null,
+          "planned_minutes": 30,
           "position": 0,
           "project": {
             "color": "#4c8bf5",
             "id": "<id:3>",
             "name": "Study"
           },
-          "repeat": "none",
+          "repeat": "daily",
           "resources": {
             "links": 0,
             "notes": 0,
             "reminders": 0
           },
-          "schedule_text": "Once",
+          "schedule_text": "Daily",
           "sessions": [
             {
               "block": "fajr",

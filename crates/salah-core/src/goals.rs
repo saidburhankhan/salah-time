@@ -1,4 +1,5 @@
-//! Day and Monday-first week targets. Session progress is computed on read.
+//! Day, Monday-first week and calendar-month goals with floor / target /
+//! ceiling tiers. Each period's value and state are computed on read.
 use crate::{
     Store, WriteTx,
     guard::{ensure_version, not_found},
@@ -7,11 +8,31 @@ use crate::{
 use chrono::{DateTime, NaiveDate, Utc};
 use salah_domain::{
     error::Error,
-    goal::{Direction, Goal, GoalView, HistoryRow, Period, Progress, Scope},
+    goal::{Direction, Goal, GoalView, HistoryRow, Period, Progress, Scope, State, Tier, tier_for},
+    item::Repeat,
     runtime::IdGenerator,
-    tracking::Rollup,
+    tracking::{Item, Rollup},
 };
 use std::collections::BTreeMap;
+
+/// The standards of a goal's period. `floor` only for `at_least` goals.
+#[derive(Clone, Copy, Debug)]
+pub struct Tiers {
+    pub floor: Option<f64>,
+    pub target: f64,
+    pub ceiling: Option<f64>,
+}
+
+impl Tiers {
+    fn from(self, day: NaiveDate) -> Tier {
+        Tier {
+            from_day: day,
+            floor: self.floor,
+            target: self.target,
+            ceiling: self.ceiling,
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct NewGoal {
@@ -19,7 +40,7 @@ pub struct NewGoal {
     pub period: Period,
     pub metric_id: Option<String>,
     pub direction: Direction,
-    pub target: f64,
+    pub tiers: Tiers,
 }
 
 /// Parse an external calendar date without chrono's abbreviated month/day or extended years.
@@ -78,41 +99,79 @@ fn weighted_progress(samples: &[(f64, f64)], target: f64) -> (f64, std::cmp::Ord
 
 fn progress(
     goal: &Goal,
+    tier: &Tier,
     from: NaiveDate,
     to: NaiveDate,
     rollup: Rollup,
     samples: &[(f64, f64)],
 ) -> Progress {
-    let (value, comparison) = if rollup == Rollup::Avg && !samples.is_empty() {
-        let (value, comparison) = weighted_progress(samples, goal.target);
-        (Some(value), Some(comparison))
+    let (value, state) = if rollup == Rollup::Avg && !samples.is_empty() {
+        let value = weighted_progress(samples, tier.target).0;
+        let state = tier.state(goal.direction, |threshold| {
+            Some(weighted_progress(samples, threshold).1)
+        });
+        (Some(value), state)
     } else {
         let value = stats::aggregate(rollup, samples.iter().copied())
             .or_else(|| goal.metric_id.is_none().then_some(0.));
-        (value, value.and_then(|v| v.partial_cmp(&goal.target)))
-    };
-    let overflow = value.is_some_and(|v| !v.is_finite());
-    let met = !overflow
-        && comparison.is_some_and(|ordering| match goal.direction {
-            Direction::AtLeast => ordering.is_ge(),
-            Direction::AtMost => ordering.is_le(),
+        let state = tier.state(goal.direction, |threshold| {
+            value.and_then(|v| v.partial_cmp(&threshold))
         });
+        (value, state)
+    };
+    // A sum past the finite range has no value to score.
+    let overflow = value.is_some_and(|v| !v.is_finite());
     Progress {
         from,
         to,
         value: value.filter(|v| v.is_finite()),
-        met,
+        state: if overflow { State::None } else { state },
         error: overflow.then_some("sum_overflow"),
     }
 }
 
-/// One read per version for the full range, including empty periods.
-fn periods(
-    store: &Store,
-    g: &Goal,
-    first: NaiveDate,
-    last: NaiveDate,
-) -> Result<Vec<HistoryRow>, Error> {
+/// Which days a routine's day goal scores: the days the routine (as it stood
+/// on each day) is scheduled. Other goals score every period.
+struct Schedule {
+    history: Vec<(NaiveDate, Item)>,
+    current: Option<Item>,
+}
+
+impl Schedule {
+    fn load(store: &Store, g: &Goal) -> Result<Option<Self>, Error> {
+        let Some(id) = g
+            .scope
+            .item_id
+            .as_deref()
+            .filter(|_| g.period == Period::Day)
+        else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            history: store.item_history(id)?,
+            current: store.item(id)?,
+        }))
+    }
+
+    fn scheduled(&self, day: NaiveDate) -> bool {
+        self.history
+            .iter()
+            .find(|(until, _)| *until > day)
+            .map(|(_, item)| item)
+            .or(self.current.as_ref())
+            .is_some_and(|item| item.repeat != Repeat::None && item.recurs_on(day))
+    }
+}
+
+/// A period row and whether the goal scores it (a routine's day goal scores
+/// only the routine's scheduled days).
+struct Row {
+    scored: bool,
+    row: HistoryRow,
+}
+
+/// One read per goal for the full range, including empty periods.
+fn periods(store: &Store, g: &Goal, first: NaiveDate, last: NaiveDate) -> Result<Vec<Row>, Error> {
     let mut from = g.period.bounds(first)?.0.max(g.starts_on);
     let through = g
         .period
@@ -145,28 +204,36 @@ fn periods(
         }
     }
     let pauses = store.goal_pauses(&g.scope, from, through)?;
+    let schedule = Schedule::load(store, g)?;
     let mut rows = Vec::new();
     loop {
         let to = g.period.bounds(from)?.1;
+        let tier = tier_for(&g.tiers, from)
+            .ok_or_else(|| Error::Storage(format!("goal {} has no tier", g.id)))?;
         let paused_project = pauses
             .iter()
             .find(|p| p.from <= to && p.to >= from)
             .map(|p| p.project.clone());
         let mut progress = progress(
             g,
+            tier,
             from,
             to,
             rollup,
             groups.get(&from).map(Vec::as_slice).unwrap_or_default(),
         );
         if paused_project.is_some() {
-            progress.met = false;
+            progress.state = State::Paused;
         }
-        rows.push(HistoryRow {
-            paused: paused_project.is_some(),
-            paused_project,
-            progress,
-            target: g.target,
+        rows.push(Row {
+            scored: schedule.as_ref().is_none_or(|s| s.scheduled(from)),
+            row: HistoryRow {
+                paused_project,
+                progress,
+                floor: tier.floor,
+                target: tier.target,
+                ceiling: tier.ceiling,
+            },
         });
         if to >= through {
             break;
@@ -178,45 +245,53 @@ fn periods(
     Ok(rows)
 }
 
-/// Met daily and weekly periods in the selected review week.
-pub(crate) fn met_between(
+fn goal_view(g: Goal, label: Option<String>, row: HistoryRow) -> GoalView {
+    GoalView {
+        paused: row.paused_project.is_some(),
+        paused_project: row.paused_project,
+        floor: row.floor,
+        target: row.target,
+        ceiling: row.ceiling,
+        goal: g,
+        scope_label: label,
+        progress: row.progress,
+    }
+}
+
+/// Day, week and month periods inside `from..=to` that reached their
+/// standard (`green` or `over`), for the weekly review.
+pub(crate) fn reached_between(
     store: &Store,
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<GoalView>, Error> {
-    let mut met = Vec::new();
+    let mut reached = Vec::new();
     if from > to {
-        return Ok(met);
+        return Ok(reached);
     }
     for g in store.goals_between(from, to)? {
         let label = store.goal_scope_label(&g.scope)?;
-        for row in periods(store, &g, from, to)? {
-            if row.progress.met {
-                met.push(GoalView {
-                    paused: false,
-                    paused_project: None,
-                    goal: g.clone(),
-                    scope_label: label.clone(),
-                    progress: row.progress,
-                });
+        for Row { scored, row } in periods(store, &g, from, to)? {
+            if scored && row.progress.state.reached() {
+                reached.push(goal_view(g.clone(), label.clone(), row));
             }
         }
     }
-    Ok(met)
+    Ok(reached)
 }
 
+/// The goal with the period containing `at` (clamped to its own span). A
+/// routine's day goal on a day the routine is not scheduled reads `none`.
 pub fn view(store: &Store, g: Goal, at: NaiveDate) -> Result<GoalView, Error> {
     let at = at.min(g.ends_on.unwrap_or(at)).max(g.starts_on);
-    let p = periods(store, &g, at, at)?
+    let Row { scored, mut row } = periods(store, &g, at, at)?
         .pop()
         .ok_or_else(|| Error::Storage("goal has no valid period".into()))?;
-    Ok(GoalView {
-        paused: p.paused,
-        paused_project: p.paused_project,
-        scope_label: store.goal_scope_label(&g.scope)?,
-        goal: g,
-        progress: p.progress,
-    })
+    if !scored && row.progress.state != State::Paused {
+        row.progress.state = State::None;
+    }
+    let label = store.goal_scope_label(&g.scope)?;
+    Ok(goal_view(g, label, row))
 }
 
 pub fn list(
@@ -228,7 +303,7 @@ pub fn list(
     store.read_snapshot(|store| {
         let mut goals = store.goals_at(at, include_ended)?;
         if !include_ended && goals.iter().any(|g| g.ends_on.is_some()) {
-            // An ended, non-deleted version's last update is its closing instant.
+            // An ended goal's last update is its closing instant.
             // A close exactly at Sleep belongs to the next tracking day.
             let sleep = crate::day::historical_clock(store, config, at)?.sleep_at;
             goals.retain(|g| g.ends_on.is_none() || g.updated_at >= sleep);
@@ -237,8 +312,8 @@ pub fn list(
     })
 }
 
-/// Each period of the goal's whole edit chain (any member's id) within
-/// `from..=to`, up to today's period, with the target that period had.
+/// Each scored period of the goal within `from..=to`, up to today's period,
+/// with the tier that period had.
 pub fn history(
     store: &Store,
     id: &str,
@@ -256,47 +331,75 @@ pub fn history(
         ));
     }
     store.read_snapshot(|store| {
-        let versions = store.goal_history_versions(id)?;
-        if versions.is_empty() {
-            return Err(not_found("goal", id));
+        let goal = store
+            .goal(id)?
+            .filter(|g| g.deleted_at.is_none())
+            .ok_or_else(|| not_found("goal", id))?;
+        let first = from.max(goal.starts_on);
+        let last = to.min(today).min(goal.ends_on.unwrap_or(to));
+        if first > last {
+            return Ok(vec![]);
         }
-        let mut rows = Vec::new();
-        for goal in versions {
-            let first = from.max(goal.starts_on);
-            let last = to.min(today).min(goal.ends_on.unwrap_or(to));
-            if first <= last {
-                rows.extend(periods(store, &goal, first, last)?);
-            }
-        }
-        Ok(rows)
+        Ok(periods(store, &goal, first, last)?
+            .into_iter()
+            .filter(|r| r.scored)
+            .map(|r| r.row)
+            .collect())
     })
+}
+
+/// A new goal and, for a routine's day-minutes goal, the routine whose own
+/// planned minutes it replaces.
+pub struct Added {
+    pub goal: GoalView,
+    pub routine: Option<Item>,
 }
 
 pub fn add(
     tx: &WriteTx<'_>,
+    config: &crate::config::Config,
     new: NewGoal,
     now: DateTime<Utc>,
     today: NaiveDate,
     ids: &dyn IdGenerator,
-) -> Result<GoalView, Error> {
+) -> Result<Added, Error> {
+    let starts_on = new.period.bounds(today)?.0;
     let g = Goal {
         id: ids.new_id(),
         scope: new.scope,
         period: new.period,
         metric_id: new.metric_id,
         direction: new.direction,
-        target: new.target,
-        starts_on: new.period.bounds(today)?.0,
+        starts_on,
         ends_on: None,
-        replaces_id: None,
         position: tx.next_goal_position()?,
         created_at: now,
         updated_at: now,
         deleted_at: None,
         version: 1,
+        tiers: vec![new.tiers.from(starts_on)],
     };
     tx.insert_goal(&g)?;
-    view(tx, g, today)
+    let mut routine = None;
+    if let Some(id) = &g.scope.item_id
+        && g.period == Period::Day
+        && g.metric_id.is_none()
+    {
+        // One number per routine: the goal's target is its planned minutes.
+        let mut item = crate::items::find(tx, id)?;
+        if item.planned_minutes.is_some() {
+            crate::day::freeze_past(tx, config, today)?;
+            tx.preserve_item(&item, today)?;
+            item.planned_minutes = None;
+            item.updated_at = now;
+            item.version = tx.put_item(&item)?;
+            routine = Some(item);
+        }
+    }
+    Ok(Added {
+        goal: view(tx, g, today)?,
+        routine,
+    })
 }
 
 fn active(store: &Store, id: &str, today: NaiveDate, expected: Option<i64>) -> Result<Goal, Error> {
@@ -311,44 +414,22 @@ fn active(store: &Store, id: &str, today: NaiveDate, expected: Option<i64>) -> R
     Ok(g)
 }
 
-pub struct EditResult {
-    pub previous: Goal,
-    pub successor: GoalView,
-}
-
+/// Writes the tiers of the current period on: a tier row from the current
+/// period's first day (replacing that period's row), so past periods keep
+/// their tiers.
 pub fn edit(
     tx: &WriteTx<'_>,
     id: &str,
-    target: f64,
+    tiers: Tiers,
     expected: Option<i64>,
     now: DateTime<Utc>,
     today: NaiveDate,
-    ids: &dyn IdGenerator,
-) -> Result<EditResult, Error> {
-    let mut old = active(tx, id, today, expected)?;
-    let start = old.period.bounds(today)?.0;
-    let successor = Goal {
-        id: ids.new_id(),
-        target,
-        starts_on: start,
-        replaces_id: Some(old.id.clone()),
-        created_at: now,
-        updated_at: now,
-        version: 1,
-        ..old.clone()
-    };
-    if start == old.starts_on {
-        old.deleted_at = Some(now);
-    } else {
-        old.ends_on = start.pred_opt();
-    }
-    old.updated_at = now;
-    old.version = tx.close_goal(&old)?;
-    tx.insert_goal(&successor)?;
-    Ok(EditResult {
-        previous: old,
-        successor: view(tx, successor, today)?,
-    })
+) -> Result<GoalView, Error> {
+    let g = active(tx, id, today, expected)?;
+    let start = g.period.bounds(today)?.0.max(g.starts_on);
+    tx.put_goal_tier(&g, &tiers.from(start), now)?;
+    let g = tx.goal(id)?.ok_or_else(|| not_found("goal", id))?;
+    view(tx, g, today)
 }
 
 fn close(
@@ -382,8 +463,9 @@ pub fn end(
     )
 }
 
-/// Ends the active goals of a removed project, epic or task at their last
-/// full period (or their first period's end); they are never deleted.
+/// Ends the active goals of a removed project, epic or task (or of a routine
+/// turned into a one-time task) at their last full period (or their first
+/// period's end); they are never deleted.
 pub(crate) fn end_scope(
     tx: &WriteTx<'_>,
     scope: Scope,

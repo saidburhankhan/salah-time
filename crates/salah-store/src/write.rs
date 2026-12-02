@@ -85,13 +85,15 @@ impl WriteTx<'_> {
         let (version, op) = self.next_version("projects", &project.id, project.deleted_at)?;
         self.execute(
             "INSERT INTO projects
-                 (id, name, color, note, archived, created_at, updated_at, deleted_at, version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 (id, name, color, note, archived, created_at, updated_at, deleted_at, version,
+                  in_all_work)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT (id) DO UPDATE SET
                  name = excluded.name,
                  color = excluded.color,
                  note = excluded.note,
                  archived = excluded.archived,
+                 in_all_work = excluded.in_all_work,
                  updated_at = excluded.updated_at,
                  deleted_at = excluded.deleted_at,
                  version = excluded.version",
@@ -105,6 +107,7 @@ impl WriteTx<'_> {
                 codec::timestamp(project.updated_at),
                 project.deleted_at.map(codec::timestamp),
                 version,
+                project.in_all_work,
             ],
         )?;
         self.execute(
@@ -257,8 +260,9 @@ impl WriteTx<'_> {
         self.execute(
             "INSERT INTO items
                  (id, title, project_id, block, repeat, weekdays, start_day, planned_minutes,
-                  position, created_at, updated_at, deleted_at, version, metrics_custom, epic_id, end_day)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                  position, created_at, updated_at, deleted_at, version, metrics_custom, epic_id, end_day,
+                  outcome_test)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
              ON CONFLICT (id) DO UPDATE SET
                  title = excluded.title,
                  project_id = excluded.project_id,
@@ -273,7 +277,8 @@ impl WriteTx<'_> {
                  version = excluded.version,
                  metrics_custom = excluded.metrics_custom,
                  epic_id = excluded.epic_id,
-                 end_day = excluded.end_day",
+                 end_day = excluded.end_day,
+                 outcome_test = excluded.outcome_test",
             params![
                 item.id,
                 item.title,
@@ -291,6 +296,7 @@ impl WriteTx<'_> {
                 item.metric_ids.is_some(),
                 item.epic_id,
                 item.end_day.map(codec::day),
+                item.outcome_test,
             ],
         )?;
         self.execute("DELETE FROM item_metrics WHERE item_id = ?1", [&item.id])?;
@@ -350,6 +356,39 @@ impl WriteTx<'_> {
             )?;
         }
         self.log_change("session", &session.id, op, version)
+    }
+
+    /// Re-stamps the stored assignment of a moved task's sessions on or after
+    /// `from` (the settle buffer); older sessions keep theirs. Returns the
+    /// re-stamped session ids.
+    pub fn restamp_sessions(
+        &self,
+        item: &Item,
+        from: NaiveDate,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<String>, Error> {
+        let ids: Vec<(String, i64)> = self.all(
+            "SELECT id, version FROM sessions INDEXED BY sessions_by_item_day
+             WHERE item_id=?1 AND day>=?2 AND deleted_at IS NULL
+               AND (project_id IS NOT ?3 OR epic_id IS NOT ?4)",
+            params![item.id, codec::day(from), item.project_id, item.epic_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        for (id, version) in &ids {
+            self.execute(
+                "UPDATE sessions SET project_id=?2, epic_id=?3, updated_at=?4, version=?5
+                 WHERE id=?1",
+                params![
+                    id,
+                    item.project_id,
+                    item.epic_id,
+                    codec::timestamp(now),
+                    version + 1
+                ],
+            )?;
+            self.log_change("session", id, "update", version + 1)?;
+        }
+        Ok(ids.into_iter().map(|(id, _)| id).collect())
     }
 
     /// Replace a single metric value while leaving the other samples in place.

@@ -1,10 +1,11 @@
 use crate::{Store, WriteTx, codec};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{Row, params};
 use salah_domain::{
     error::Error,
-    goal::{Goal, Scope},
+    goal::{Goal, Scope, Tier},
 };
+use std::collections::HashMap;
 
 fn goal(row: &Row) -> rusqlite::Result<Goal> {
     Ok(Goal {
@@ -17,18 +18,28 @@ fn goal(row: &Row) -> rusqlite::Result<Goal> {
         period: codec::get_name(row, "period")?,
         metric_id: row.get("metric_id")?,
         direction: codec::get_name(row, "direction")?,
-        target: row.get("target")?,
         starts_on: codec::get_day(row, "starts_on")?,
         ends_on: codec::get_optional_day(row, "ends_on")?,
-        replaces_id: row.get("replaces_id")?,
         position: row.get("position")?,
         created_at: codec::get_timestamp(row, "created_at")?,
         updated_at: codec::get_timestamp(row, "updated_at")?,
         deleted_at: codec::get_optional_timestamp(row, "deleted_at")?,
         version: row.get("version")?,
+        tiers: Vec::new(),
     })
 }
 
+fn tier(row: &Row) -> rusqlite::Result<Tier> {
+    Ok(Tier {
+        from_day: codec::get_day(row, "from_day")?,
+        floor: row.get("floor")?,
+        target: row.get("target")?,
+        ceiling: row.get("ceiling")?,
+    })
+}
+
+/// Live, finished sessions with their stored assignment. A soft-deleted epic
+/// reads as no epic; all-work goals leave out projects excluded from all work.
 fn sample_query(scope: &Scope, has_metric: bool) -> (String, Option<&String>) {
     // CROSS JOIN fixes SQLite's outer loop on the matched sessions. Each
     // metric lookup can then use its (session_id, metric_id) primary key.
@@ -40,51 +51,56 @@ fn sample_query(scope: &Scope, has_metric: bool) -> (String, Option<&String>) {
     } else {
         ("", "COALESCE(s.minutes,0)")
     };
-    let select = |from: &str, assignment: &str| {
-        format!(
-            "SELECT s.day, {value}, MAX(COALESCE(s.minutes, 1), 1)
-         FROM {from} {source}
-         WHERE s.day BETWEEN ?1 AND ?2 AND {assignment}
-           AND s.deleted_at IS NULL AND (s.started_at IS NULL OR s.ended_at IS NOT NULL)"
+    let (from, owner, id) = if let Some(id) = &scope.project_id {
+        ("sessions_by_project_day", "s.project_id=?3", Some(id))
+    } else if let Some(id) = &scope.epic_id {
+        (
+            "sessions_by_epic_day",
+            "s.epic_id=?3 AND EXISTS (SELECT 1 FROM epics e WHERE e.id=?3 AND e.deleted_at IS NULL)",
+            Some(id),
+        )
+    } else if let Some(id) = &scope.item_id {
+        ("sessions_by_item_day", "s.item_id=?3", Some(id))
+    } else {
+        (
+            "sessions_by_day",
+            "?3 IS NULL AND (s.project_id IS NULL OR NOT EXISTS (SELECT 1 FROM projects p
+                WHERE p.id=s.project_id AND p.in_all_work=0))",
+            None,
         )
     };
-    // Item work uses the item's resolved assignment. Direct logs retain their
-    // recorded owner. The branches are disjoint and each drives the session
-    // lookup with both an owner and a day range.
-    let item_sessions = "CROSS JOIN sessions s INDEXED BY sessions_by_item_day ON s.item_id=i.id";
-    if let Some(id) = &scope.project_id {
-        let items = select(
-            &format!("items i INDEXED BY items_by_project {item_sessions}"),
-            "i.project_id=?3",
-        );
-        let direct = select(
-            "sessions s INDEXED BY sessions_by_project_day",
-            "s.project_id=?3 AND s.item_id IS NULL",
-        );
-        (format!("{items} UNION ALL {direct}"), Some(id))
-    } else if let Some(id) = &scope.epic_id {
-        let items = select(
-            &format!(
-                "epics e CROSS JOIN items i INDEXED BY items_by_project
-                ON i.project_id=e.project_id AND i.epic_id=e.id {item_sessions}"
-            ),
-            "e.id=?3 AND e.deleted_at IS NULL",
-        );
-        let direct = select(
-            "sessions s INDEXED BY sessions_by_epic_day",
-            "s.epic_id=?3 AND s.item_id IS NULL",
-        );
-        (format!("{items} UNION ALL {direct}"), Some(id))
-    } else if let Some(id) = &scope.item_id {
-        (select("sessions s", "s.item_id=?3"), Some(id))
-    } else {
-        (select("sessions s", "?3 IS NULL"), None)
-    }
+    (
+        format!(
+            "SELECT s.day, {value}, MAX(COALESCE(s.minutes, 1), 1)
+             FROM sessions s INDEXED BY {from} {source}
+             WHERE s.day BETWEEN ?1 AND ?2 AND {owner}
+               AND s.deleted_at IS NULL AND (s.started_at IS NULL OR s.ended_at IS NOT NULL)"
+        ),
+        id,
+    )
 }
 
 impl Store {
+    fn with_tiers(&self, mut g: Goal) -> Result<Goal, Error> {
+        g.tiers = self.all(
+            "SELECT * FROM goal_tiers WHERE goal_id=?1 ORDER BY from_day",
+            [&g.id],
+            tier,
+        )?;
+        Ok(g)
+    }
+
+    fn goals(&self, sql: &str, args: impl rusqlite::Params) -> Result<Vec<Goal>, Error> {
+        self.all(sql, args, goal)?
+            .into_iter()
+            .map(|g| self.with_tiers(g))
+            .collect()
+    }
+
     pub fn goal(&self, id: &str) -> Result<Option<Goal>, Error> {
-        self.one("SELECT * FROM goals WHERE id=?1", [id], goal)
+        self.one("SELECT * FROM goals WHERE id=?1", [id], goal)?
+            .map(|g| self.with_tiers(g))
+            .transpose()
     }
 
     /// Use the stored name even after an item, epic or project is soft-deleted.
@@ -102,47 +118,87 @@ impl Store {
     }
 
     pub fn goals_at(&self, at: NaiveDate, include_ended: bool) -> Result<Vec<Goal>, Error> {
-        self.all(
+        self.goals(
             "SELECT * FROM goals WHERE deleted_at IS NULL AND starts_on<=?1
             AND (?2 OR ends_on IS NULL OR ends_on>=?1) ORDER BY position,starts_on,id",
             params![codec::day(at), include_ended],
-            goal,
         )
     }
 
     pub fn goals_between(&self, from: NaiveDate, to: NaiveDate) -> Result<Vec<Goal>, Error> {
-        self.all("SELECT * FROM goals WHERE deleted_at IS NULL AND starts_on<=?2 AND (ends_on IS NULL OR ends_on>=?1) ORDER BY position,starts_on,id",
-            params![codec::day(from),codec::day(to)],goal)
+        self.goals(
+            "SELECT * FROM goals WHERE deleted_at IS NULL AND starts_on<=?2
+            AND (ends_on IS NULL OR ends_on>=?1) ORDER BY position,starts_on,id",
+            params![codec::day(from), codec::day(to)],
+        )
     }
 
     pub fn goals_for_scope(&self, scope: &Scope) -> Result<Vec<Goal>, Error> {
-        self.all(
+        self.goals(
             "SELECT * FROM goals WHERE deleted_at IS NULL AND ends_on IS NULL AND
             project_id IS ?1 AND epic_id IS ?2 AND item_id IS ?3 ORDER BY position,id",
             params![scope.project_id, scope.epic_id, scope.item_id],
-            goal,
         )
     }
 
-    pub fn goal_history_versions(&self, id: &str) -> Result<Vec<Goal>, Error> {
-        self.all(
-            "WITH RECURSIVE family(id) AS (SELECT id FROM goals WHERE id = ?1
-                UNION SELECT g.id FROM goals g JOIN family f ON g.replaces_id = f.id
-                UNION SELECT g.replaces_id FROM goals g JOIN family f ON g.id = f.id
-                    WHERE g.replaces_id IS NOT NULL)
-             SELECT g.* FROM goals g JOIN family f ON f.id = g.id
-             WHERE g.deleted_at IS NULL ORDER BY g.starts_on, g.id",
-            [id],
-            goal,
-        )
+    /// Whether a live goal on the same scope, period and measure still covers
+    /// `from` (an active goal, or an ended one whose last period reaches it).
+    pub fn goal_rule_taken(&self, g: &Goal, from: NaiveDate) -> Result<bool, Error> {
+        Ok(self
+            .one(
+                "SELECT 1 FROM goals WHERE deleted_at IS NULL AND id<>?1
+                AND project_id IS ?2 AND epic_id IS ?3 AND item_id IS ?4
+                AND period=?5 AND metric_id IS ?6 AND (ends_on IS NULL OR ends_on>=?7)",
+                params![
+                    g.id,
+                    g.scope.project_id,
+                    g.scope.epic_id,
+                    g.scope.item_id,
+                    codec::name(&g.period),
+                    g.metric_id,
+                    codec::day(from)
+                ],
+                |_| Ok(()),
+            )?
+            .is_some())
+    }
+
+    /// The minutes each routine with a day-minutes goal plans on `day`: the
+    /// target of the tier in force that day.
+    pub fn routine_goal_minutes(&self, day: NaiveDate) -> Result<HashMap<String, f64>, Error> {
+        let rows = self.all(
+            "SELECT g.item_id, (SELECT t.target FROM goal_tiers t WHERE t.goal_id=g.id
+                AND t.from_day<=?1 ORDER BY t.from_day DESC LIMIT 1) AS target
+             FROM goals g WHERE g.deleted_at IS NULL AND g.item_id IS NOT NULL
+               AND g.period='day' AND g.metric_id IS NULL
+               AND g.starts_on<=?1 AND (g.ends_on IS NULL OR g.ends_on>=?1)",
+            [codec::day(day)],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<f64>>(1)?)),
+        )?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, target)| Some((id, target?)))
+            .collect())
+    }
+
+    /// Whether the routine has an active day-minutes goal that plans its minutes.
+    pub fn routine_has_minutes_goal(&self, item_id: &str) -> Result<bool, Error> {
+        Ok(self
+            .one(
+                "SELECT 1 FROM goals WHERE deleted_at IS NULL AND ends_on IS NULL
+                AND item_id=?1 AND period='day' AND metric_id IS NULL",
+                [item_id],
+                |_| Ok(()),
+            )?
+            .is_some())
     }
 
     /// `(day, value, weight)` of the finished live sessions in a goal's scope,
-    /// the same sessions `stats.*` reads. Minutes goals read each session's
-    /// minutes (ticks count 0); metric goals read only sessions that recorded
-    /// the metric, weighted by minutes like stats (a tick or 0-minute session
-    /// weighs 1). An all-work goal has no scope column, so work without a
-    /// project counts only there.
+    /// the same sessions `stats.*` reads, by their stored assignment. Minutes
+    /// goals read each session's minutes (ticks count 0); metric goals read only
+    /// sessions that recorded the metric, weighted by minutes like stats (a
+    /// tick or 0-minute session weighs 1). Work without a project counts only
+    /// toward all-work goals.
     pub fn goal_samples(
         &self,
         g: &Goal,
@@ -191,6 +247,12 @@ impl Store {
                     what: "item",
                     id: id.clone(),
                 })?;
+            if item.repeat == salah_domain::item::Repeat::None {
+                return Err(Error::validation(
+                    "item_id",
+                    "only a routine carries goals; a one-time task counts toward its project",
+                ));
+            }
             project = item.project_id;
             selection = item.metric_ids;
         } else if let Some(id) = epic_id {
@@ -236,30 +298,28 @@ impl Store {
 }
 
 impl WriteTx<'_> {
+    /// Inserts a new goal with its first tier.
     pub fn insert_goal(&self, g: &Goal) -> Result<i64, Error> {
         self.validate_goal_scope(g)?;
-        if !g.target.is_finite() || g.target <= 0.0 {
-            return Err(Error::validation(
-                "target",
-                "target must be finite and positive",
-            ));
-        }
-        if g.metric_id.is_none() && g.direction != salah_domain::goal::Direction::AtLeast {
-            return Err(Error::validation(
-                "direction",
-                "minutes goals must use at_least",
-            ));
-        }
         if g.period.bounds(g.starts_on)?.0 != g.starts_on {
             return Err(Error::validation(
                 "starts_on",
                 "goal must start at the period boundary",
             ));
         }
+        if g.tiers.first().is_none_or(|t| t.from_day != g.starts_on) {
+            return Err(Error::Internal("a goal starts with its first tier".into()));
+        }
+        if self.goal_rule_taken(g, g.starts_on)? {
+            return Err(Error::validation(
+                "scope",
+                "a goal on this scope, period and measure already covers this period",
+            ));
+        }
         self.execute(
             "INSERT INTO goals (id, project_id, epic_id, item_id, period, metric_id, direction,
-                target, starts_on, replaces_id, position, created_at, updated_at, version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, 1)",
+                starts_on, position, created_at, updated_at, version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, 1)",
             params![
                 g.id,
                 g.scope.project_id,
@@ -268,14 +328,44 @@ impl WriteTx<'_> {
                 codec::name(&g.period),
                 g.metric_id,
                 codec::name(&g.direction),
-                g.target,
                 codec::day(g.starts_on),
-                g.replaces_id,
                 g.position,
                 codec::timestamp(g.created_at)
             ],
         )?;
+        for t in &g.tiers {
+            self.write_tier(g, t)?;
+        }
         self.log_change("goals", &g.id, "insert", 1)
+    }
+
+    fn write_tier(&self, g: &Goal, t: &Tier) -> Result<(), Error> {
+        t.validate(g.direction)?;
+        if g.period.bounds(t.from_day)?.0 != t.from_day || t.from_day < g.starts_on {
+            return Err(Error::validation(
+                "from_day",
+                "a tier starts on the first day of one of the goal's periods",
+            ));
+        }
+        self.execute(
+            "INSERT INTO goal_tiers (goal_id, from_day, floor, target, ceiling)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (goal_id, from_day) DO UPDATE SET
+                 floor = excluded.floor, target = excluded.target, ceiling = excluded.ceiling",
+            params![g.id, codec::day(t.from_day), t.floor, t.target, t.ceiling],
+        )
+    }
+
+    /// Writes (or replaces) the tier of the period starting `t.from_day` and
+    /// bumps the goal's version so `changed.goals` carries the edit.
+    pub fn put_goal_tier(&self, g: &Goal, t: &Tier, now: DateTime<Utc>) -> Result<i64, Error> {
+        self.write_tier(g, t)?;
+        let (version, op) = self.next_version("goals", &g.id, g.deleted_at)?;
+        self.execute(
+            "UPDATE goals SET updated_at=?2, version=?3 WHERE id=?1",
+            params![g.id, codec::timestamp(now), version],
+        )?;
+        self.log_change("goals", &g.id, op, version)
     }
 
     /// Closing a goal only changes its end/deletion and sync fields.
@@ -308,22 +398,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn metric_goal_queries_probe_values_after_period_and_scope_selection() {
+    fn goal_queries_drive_one_session_index_per_scope_and_probe_values_after_it() {
         let store = Store::open_in_memory().unwrap();
-        for scope in [
-            Scope::default(),
-            Scope {
-                item_id: Some("task".into()),
-                ..Default::default()
-            },
-            Scope {
-                project_id: Some("project".into()),
-                ..Default::default()
-            },
-            Scope {
-                epic_id: Some("epic".into()),
-                ..Default::default()
-            },
+        for (scope, index) in [
+            (Scope::default(), "sessions_by_day"),
+            (
+                Scope {
+                    item_id: Some("task".into()),
+                    ..Default::default()
+                },
+                "sessions_by_item_day",
+            ),
+            (
+                Scope {
+                    project_id: Some("project".into()),
+                    ..Default::default()
+                },
+                "sessions_by_project_day",
+            ),
+            (
+                Scope {
+                    epic_id: Some("epic".into()),
+                    ..Default::default()
+                },
+                "sessions_by_epic_day",
+            ),
         ] {
             let (sql, owner) = sample_query(&scope, true);
             let plan = store
@@ -333,15 +432,6 @@ mod tests {
                     |r| r.get::<_, String>(3),
                 )
                 .unwrap();
-            let session_indexes: &[&str] = if scope.project_id.is_some() {
-                &["sessions_by_item_day", "sessions_by_project_day"]
-            } else if scope.epic_id.is_some() {
-                &["sessions_by_item_day", "sessions_by_epic_day"]
-            } else if scope.item_id.is_some() {
-                &["sessions_by_item_day"]
-            } else {
-                &["sessions_by_day"]
-            };
             let searches: Vec<_> = plan
                 .iter()
                 .enumerate()
@@ -352,23 +442,14 @@ mod tests {
                 .enumerate()
                 .filter(|(_, step)| step.contains("session_id=? AND metric_id=?"))
                 .collect();
-            assert_eq!(searches.len(), session_indexes.len(), "{plan:?}");
-            assert_eq!(probes.len(), searches.len(), "{plan:?}");
-            for ((outer, step), (index, (probe, _))) in
-                searches.into_iter().zip(session_indexes.iter().zip(probes))
-            {
-                assert!(
-                    step.contains(index) && step.contains("day>?") && step.contains("day<?"),
-                    "{plan:?}"
-                );
-                assert!(outer < probe, "{plan:?}");
-            }
-            if session_indexes.len() == 2 {
-                assert!(
-                    plan.iter().any(|step| step.contains("items_by_project")),
-                    "{plan:?}"
-                );
-            }
+            assert_eq!(searches.len(), 1, "{plan:?}");
+            assert_eq!(probes.len(), 1, "{plan:?}");
+            let (outer, step) = searches[0];
+            assert!(
+                step.contains(index) && step.contains("day>?") && step.contains("day<?"),
+                "{plan:?}"
+            );
+            assert!(outer < probes[0].0, "{plan:?}");
             assert!(
                 !plan.iter().any(|p| p.contains("session_values_by_metric")),
                 "{plan:?}"

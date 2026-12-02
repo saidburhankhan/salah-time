@@ -40,6 +40,7 @@
         }
       ],
       "next_occurrence": null,
+      "outcome_test": false,
       "paused": true,
       "planned_minutes": 20,
       "position": 0,
@@ -90,6 +91,7 @@
         }
       ],
       "next_occurrence": null,
+      "outcome_test": false,
       "paused": true,
       "planned_minutes": null,
       "position": 1,
@@ -140,6 +142,7 @@
         }
       ],
       "next_occurrence": null,
+      "outcome_test": false,
       "paused": true,
       "planned_minutes": 40,
       "position": 2,
@@ -190,6 +193,7 @@
         }
       ],
       "next_occurrence": null,
+      "outcome_test": false,
       "paused": true,
       "planned_minutes": null,
       "position": 3,
@@ -240,6 +244,7 @@
         }
       ],
       "next_occurrence": null,
+      "outcome_test": false,
       "paused": true,
       "planned_minutes": null,
       "position": 0,

@@ -228,6 +228,9 @@ struct ConfigSetArgs {
     /// Enable or disable automatic location detection
     #[arg(long, value_name = "true or false")]
     auto_location: Option<bool>,
+    /// Days a task move still re-assigns its recorded sessions (0-60)
+    #[arg(long, value_name = "DAYS")]
+    settle_days: Option<u32>,
 }
 
 #[derive(Subcommand)]
@@ -421,6 +424,7 @@ impl ConfigSetArgs {
         put("asr", self.asr.map(Value::from));
         put("sleep_time", self.sleep_time.map(Value::from));
         put("auto_location", self.auto_location.map(Value::from));
+        put("settle_days", self.settle_days.map(Value::from));
         Value::Object(params)
     }
 }

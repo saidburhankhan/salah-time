@@ -742,8 +742,20 @@ fn goals_are_added_listed_edited_ended_and_removed() {
     let list = fixture.json(&["goal", "list", "--json"]);
     assert_eq!(list.as_array().unwrap().len(), 1);
 
-    let edited = fixture.json(&["goal", "edit", &goal, "--target", "90", "--json"]);
-    assert!(!edited["changed"]["goals"].as_array().unwrap().is_empty());
+    let edited = fixture.json(&[
+        "goal",
+        "edit",
+        &goal,
+        "--floor",
+        "10",
+        "--target",
+        "90",
+        "--ceiling",
+        "120",
+        "--json",
+    ]);
+    assert_eq!(edited["changed"]["goals"][0]["id"], goal);
+    assert_eq!(edited["changed"]["goals"][0]["ceiling"], 120.0);
     let history = fixture.json(&[
         "goal",
         "history",
@@ -789,7 +801,36 @@ fn goals_are_added_listed_edited_ended_and_removed() {
     assert!(fixture.run(&["goal", "end", &successor]).status.success());
     assert!(
         !fixture
-            .run(&["goal", "add", "--period", "month", "--target", "1"])
+            .run(&["goal", "add", "--period", "year", "--target", "1"])
+            .status
+            .success()
+    );
+    // Horizon fields: the all-work exclusion list and outcome-test tasks.
+    let project = fixture.added("projects", &["project", "add", "KillingTime", "--json"]);
+    let edited = fixture.json(&["project", "edit", &project, "--all-work", "false", "--json"]);
+    assert_eq!(edited["changed"]["projects"][0]["in_all_work"], false);
+    let test = fixture.json(&[
+        "item",
+        "add",
+        "Day 100 test",
+        "--project",
+        &project,
+        "--outcome-test",
+        "--json",
+    ]);
+    assert_eq!(test["changed"]["items"][0]["outcome_test"], true);
+    assert!(
+        !fixture
+            .run(&[
+                "item",
+                "add",
+                "Drill",
+                "--repeat",
+                "daily",
+                "--project",
+                &project,
+                "--outcome-test"
+            ])
             .status
             .success()
     );

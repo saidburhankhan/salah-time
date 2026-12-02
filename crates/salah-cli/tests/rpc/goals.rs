@@ -39,7 +39,7 @@ fn goal_progress_uses_session_scope_and_stats_weights() {
         &mut rpc,
         "item.add",
         "items",
-        json!({"op_id":"task","epic_id":epic,"title":"Read"}),
+        json!({"op_id":"task","epic_id":epic,"title":"Read","repeat":"daily"}),
     );
     let loose = added(
         &mut rpc,
@@ -69,7 +69,9 @@ fn goal_progress_uses_session_scope_and_stats_weights() {
     );
     let empty = good(&mut rpc, "goals.list", json!({}));
     assert_eq!(goal(&empty, &focus)["progress"]["value"], Value::Null);
-    assert_eq!(goal(&empty, &count)["progress"]["met"], false);
+    assert_eq!(goal(&empty, &focus)["progress"]["state"], "none");
+    assert_eq!(goal(&empty, &count)["progress"]["state"], "none");
+    assert_eq!(goal(&empty, &p)["progress"]["state"], "red");
     // One instant per write keeps the day's session order (and the fixture)
     // stable: sessions logged at the same instant tie on their random ids.
     for (minute, (op, params)) in [
@@ -118,7 +120,7 @@ fn goal_progress_uses_session_scope_and_stats_weights() {
     ] {
         let progress = &goal(&list, id)["progress"];
         assert_eq!(progress["value"], v);
-        assert_eq!(progress["met"], true);
+        assert_eq!(progress["state"], "green");
     }
     assert!(
         (goal(&list, &focus)["progress"]["value"].as_f64().unwrap() - 181.0 / 41.0).abs() < 1e-9
@@ -129,8 +131,8 @@ fn goal_progress_uses_session_scope_and_stats_weights() {
         json!({"op_id":"over","project_id":project,"values":{"distractions":1}}),
     );
     assert_eq!(
-        goal(&good(&mut rpc, "goals.list", json!({})), &count)["progress"]["met"],
-        false
+        goal(&good(&mut rpc, "goals.list", json!({})), &count)["progress"]["state"],
+        "red"
     );
     let status = fixtures.check("status_goals", rpc.request("status.get", json!({})));
     assert_eq!(status["goals"], good(&mut rpc, "goals.list", json!({})));
@@ -171,42 +173,50 @@ fn sleep_rolls_over_both_sunday_periods_and_edits_preserve_history() {
     );
     drop(rpc);
     let mut rpc = Session::open(&h, "2031-05-21T12:00:00+05:00");
-    let edit = json!({"op_id":"edit","id":weekly,"target":55});
+    let edit = json!({"op_id":"edit","id":weekly,"floor":20,"target":55,"ceiling":90});
     let mut fixtures = Fixtures::with_ids(&[&weekly]);
-    let edited = fixtures.check(
-        "goal_edit_successor",
-        rpc.request("goal.edit", edit.clone()),
+    let edited = fixtures.check("goal_edit_tiers", rpc.request("goal.edit", edit.clone()));
+    let same = &edited["changed"]["goals"][0];
+    assert_eq!(edited["changed"]["goals"].as_array().unwrap().len(), 1);
+    assert_eq!(same["id"], weekly);
+    assert_eq!(same["starts_on"], "2031-05-12");
+    assert_eq!(same["version"], 2);
+    assert_eq!(
+        (&same["floor"], &same["target"], &same["ceiling"]),
+        (&json!(20.0), &json!(55.0), &json!(90.0))
     );
-    let new = &edited["changed"]["goals"][0];
-    assert_eq!(new["replaces_id"], weekly);
-    assert_eq!(new["starts_on"], "2031-05-19");
-    assert_eq!(edited["changed"]["goals"][1]["ends_on"], "2031-05-18");
     assert_eq!(good(&mut rpc, "goal.edit", edit), edited);
-    let params = json!({"id":new["id"],"from":"2031-05-01","to":"2031-05-31"});
+    let params = json!({"id":weekly,"from":"2031-05-01","to":"2031-05-31"});
     let history = fixtures.check("goals_history", rpc.request("goals.history", params));
     assert_eq!(
         history,
         json!([
-            {"from":"2031-05-12","to":"2031-05-18","value":10.0,"target":50.0,"met":false,"paused":false},
-            {"from":"2031-05-19","to":"2031-05-25","value":60.0,"target":55.0,"met":true,"paused":false}
+            {"from":"2031-05-12","to":"2031-05-18","value":10.0,"state":"red",
+             "floor":null,"target":50.0,"ceiling":null},
+            {"from":"2031-05-19","to":"2031-05-25","value":60.0,"state":"green",
+             "floor":20.0,"target":55.0,"ceiling":90.0}
         ])
     );
     let old = good(&mut rpc, "goals.list", json!({"at":"2031-05-18"}));
     assert_eq!(goal(&old, &weekly)["target"], 50.0);
-    // Revise again within the successor's first period. It has no completed history.
+    // Editing again in the same period replaces that period's tier.
     let revised = good(
         &mut rpc,
         "goal.edit",
-        json!({"id":new["id"],"target":70,"op_id":"again"}),
+        json!({"id":weekly,"target":70,"op_id":"again"}),
     );
-    assert_eq!(revised["changed"]["deleted"], json!([new["id"]]));
+    assert_eq!(revised["changed"]["deleted"], json!([]));
+    assert_eq!(revised["changed"]["goals"][0]["version"], 3);
     let history = good(
         &mut rpc,
         "goals.history",
         json!({"id":weekly,"from":"2031-05-01","to":"2031-05-31"}),
     );
     assert_eq!(history.as_array().unwrap().len(), 2);
+    assert_eq!(history[0]["target"], 50.0);
     assert_eq!(history[1]["target"], 70.0);
+    assert_eq!(history[1]["floor"], Value::Null);
+    assert_eq!(history[1]["state"], "red");
     bad(
         &mut rpc,
         "goal.remove",
@@ -239,7 +249,13 @@ fn validates_goal_target_scope_and_calendar_and_ends_removed_scopes() {
         &mut rpc,
         "item.add",
         "items",
-        json!({"op_id":"t","title":"Read","project_id":p,"metric_ids":["focus"]}),
+        json!({"op_id":"t","title":"Read","project_id":p,"metric_ids":["focus"],"repeat":"daily"}),
+    );
+    let once = added(
+        &mut rpc,
+        "item.add",
+        "items",
+        json!({"op_id":"once","title":"Return a book","project_id":p}),
     );
     let metric = added(
         &mut rpc,
@@ -251,7 +267,12 @@ fn validates_goal_target_scope_and_calendar_and_ends_removed_scopes() {
         json!({"target":-3}),
         json!({"target":0}),
         json!({"target":"60"}),
-        json!({"direction":"at_most"}),
+        json!({"direction":"at_most","floor":1}),
+        json!({"floor":21}),
+        json!({"floor":-1}),
+        json!({"ceiling":19}),
+        json!({"period":"year"}),
+        json!({"item_id":once}),
         json!({"project_id":p,"item_id":t}),
         json!({"metric_id":metric}),
         json!({"epic_id":e,"metric_id":"focus"}),
@@ -279,10 +300,39 @@ fn validates_goal_target_scope_and_calendar_and_ends_removed_scopes() {
         4.0,
     );
     let eg = create(&mut rpc, "eg", json!({"epic_id":e}), "week", 20.0);
+    // One goal per scope, period and measure.
+    bad(
+        &mut rpc,
+        "goal.add",
+        json!({"op_id":"twice","epic_id":e,"period":"week","target":30}),
+        "validation",
+        Some("scope"),
+    );
+    let month = create(&mut rpc, "month", json!({"epic_id":e}), "month", 600.0);
+    assert_eq!(
+        goal(&good(&mut rpc, "goals.list", json!({})), &month)["progress"]["to"],
+        "2031-05-31"
+    );
+    good(
+        &mut rpc,
+        "goal.remove",
+        json!({"id":month,"op_id":"del-month"}),
+    );
     let removed = create(&mut rpc, "temp", json!({}), "day", 10.0);
     good(&mut rpc, "goal.remove", json!({"id":removed,"op_id":"del"}));
-    let invalid = rpc.request("goal.edit", json!({"id":tg,"op_id":"negative","target":-1}));
-    assert!(invalid.get("error").is_some());
+    for (i, tiers) in [
+        json!({"target":-1}),
+        json!({"target":4,"floor":5}),
+        json!({"target":4,"ceiling":3}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut body = tiers;
+        body["id"] = json!(tg);
+        body["op_id"] = json!(format!("bad-edit-{i}"));
+        assert!(rpc.request("goal.edit", body).get("error").is_some());
+    }
     assert_eq!(
         good(&mut rpc, "goals.list", json!({}))
             .as_array()
@@ -335,6 +385,87 @@ fn validates_goal_target_scope_and_calendar_and_ends_removed_scopes() {
 }
 
 #[test]
+fn ended_goals_hold_their_rule_until_their_last_period_ends() {
+    let h = Harness::new();
+    let mut rpc = Session::open(&h, NOW);
+    let week = create(&mut rpc, "week", json!({}), "week", 60.0);
+    // Ended in its first week, the goal still covers this week.
+    good(&mut rpc, "goal.end", json!({"op_id":"end","id":week}));
+    bad(
+        &mut rpc,
+        "goal.add",
+        json!({"op_id":"again","period":"week","target":30}),
+        "validation",
+        Some("scope"),
+    );
+    // A day goal on the same scope is another rule.
+    create(&mut rpc, "day", json!({}), "day", 10.0);
+    drop(rpc);
+    let mut rpc = Session::open(&h, "2031-05-19T12:00:00+05:00");
+    create(&mut rpc, "next", json!({}), "week", 30.0);
+}
+
+#[test]
+fn at_most_minutes_and_tiers_colour_each_period() {
+    let h = Harness::new();
+    let mut rpc = Session::open(&h, NOW);
+    let killing = added(
+        &mut rpc,
+        "project.add",
+        "projects",
+        json!({"op_id":"kt","name":"KillingTime"}),
+    );
+    let quran = added(
+        &mut rpc,
+        "project.add",
+        "projects",
+        json!({"op_id":"q","name":"Quran"}),
+    );
+    let limit = added(
+        &mut rpc,
+        "goal.add",
+        "goals",
+        json!({"op_id":"limit","project_id":killing,"period":"day","direction":"at_most",
+               "target":30,"ceiling":60}),
+    );
+    let standard = added(
+        &mut rpc,
+        "goal.add",
+        "goals",
+        json!({"op_id":"standard","project_id":quran,"period":"day",
+               "floor":15,"target":60,"ceiling":150}),
+    );
+    let mut logged = 0;
+    for (minutes, limit_state, quran_state) in [
+        (10, "green", "red"),
+        (10, "green", "yellow"),
+        (25, "yellow", "yellow"),
+        (25, "red", "green"),
+        (100, "red", "over"),
+    ] {
+        logged += 1;
+        for project in [&killing, &quran] {
+            good(
+                &mut rpc,
+                "session.log",
+                json!({"op_id":format!("{project}-{logged}"),"project_id":project,"minutes":minutes}),
+            );
+        }
+        let list = good(&mut rpc, "goals.list", json!({}));
+        assert_eq!(
+            goal(&list, &limit)["progress"]["state"],
+            limit_state,
+            "{logged}"
+        );
+        assert_eq!(
+            goal(&list, &standard)["progress"]["state"],
+            quran_state,
+            "{logged}"
+        );
+    }
+}
+
+#[test]
 fn weighted_equality_meets_both_directions_in_status_history_and_review() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, NOW);
@@ -362,17 +493,23 @@ fn weighted_equality_meets_both_directions_in_status_history_and_review() {
         let status = good(&mut rpc, "status.get", json!({}));
         let progress = &goal(&status["goals"], &id)["progress"];
         assert_eq!(progress["value"], 2.);
-        assert_eq!(progress["met"], true);
+        assert_eq!(progress["state"], "green");
         let history = good(
             &mut rpc,
             "goals.history",
             json!({"id":id,"from":DATE,"to":DATE}),
         );
-        assert_eq!(history[0]["met"], true);
+        assert_eq!(history[0]["state"], "green");
         let review = good(&mut rpc, "review.get", json!({"week":"2031-05-12"}));
         assert_eq!(
             goal(&review["summary"]["goals_met"], &id)["progress"],
             *progress
+        );
+        // One goal per rule: free it for the other direction.
+        good(
+            &mut rpc,
+            "goal.remove",
+            json!({"op_id":format!("remove-{direction}"),"id":id}),
         );
     }
 }
@@ -407,7 +544,7 @@ fn overflowing_metric_sums_report_an_error_for_the_affected_period() {
     let progress = &goal(&list, &id)["progress"];
     assert_eq!(progress["error"], "sum_overflow");
     assert!(progress["value"].is_null());
-    assert_eq!(progress["met"], false);
+    assert_eq!(progress["state"], "none");
     let status = good(&mut rpc, "status.get", json!({}));
     assert_eq!(goal(&status["goals"], &id)["progress"], *progress);
     let history = good(
@@ -416,7 +553,7 @@ fn overflowing_metric_sums_report_an_error_for_the_affected_period() {
         json!({"id":id,"from":DATE,"to":DATE}),
     );
     assert_eq!(history[0]["error"], "sum_overflow");
-    assert_eq!(history[0]["met"], false);
+    assert_eq!(history[0]["state"], "none");
     assert!(history[0]["value"].is_null());
     let review = good(&mut rpc, "review.get", json!({"week":"2031-05-12"}));
     assert_eq!(review["summary"]["goals_met"], json!([]));
@@ -428,7 +565,7 @@ fn first_week_goal_membership_is_fixed_by_its_closing_instant_and_sleep_boundary
     let h = Harness::new();
     let mut rpc = Session::open(&h, "2031-05-12T12:00:00+05:00");
     let first = create(&mut rpc, "first", json!({}), "week", 15.);
-    let second = create(&mut rpc, "second", json!({}), "week", 30.);
+    let second = create(&mut rpc, "second", json!({"metric_id":"focus"}), "week", 3.);
     drop(rpc);
     let mut before_sleep = Session::open(&h, "2031-05-14T22:59:59+05:00");
     good(
@@ -545,6 +682,6 @@ fn assignment_goal_branches_count_moved_task_and_direct_logs_once_in_scope() {
             json!({"id":id,"from":DATE,"to":DATE}),
         );
         assert_eq!(history[0]["value"], target);
-        assert_eq!(history[0]["met"], true);
+        assert_eq!(history[0]["state"], "green");
     }
 }

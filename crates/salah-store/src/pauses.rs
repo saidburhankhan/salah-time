@@ -32,6 +32,16 @@ impl Store {
         }
     }
 
+    /// Projects whose sessions leave all-work goals and totals.
+    pub fn excluded_from_all_work(&self) -> Result<BTreeSet<String>, Error> {
+        Ok(self
+            .all("SELECT id FROM projects WHERE in_all_work = 0", [], |r| {
+                r.get(0)
+            })?
+            .into_iter()
+            .collect())
+    }
+
     pub fn paused_projects_on(&self, day: NaiveDate) -> Result<BTreeSet<String>, Error> {
         let sql = "SELECT project_id FROM project_pauses
                    WHERE from_day<=?1 AND (to_day IS NULL OR to_day>=?1)";

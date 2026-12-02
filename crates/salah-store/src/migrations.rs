@@ -45,7 +45,28 @@ pub(super) const STEPS: &[Step] = &[
         sql: include_str!("migrations/007_project_pauses.sql"),
         foreign_keys_off: false,
     },
+    Step {
+        sql: include_str!("migrations/008_horizon.sql"),
+        foreign_keys_off: true,
+    },
 ];
+
+/// v8 allows goals only on routines and one active goal per rule. A v7 goal the new
+/// rules reject ends with the period containing the migration day.
+const END_REJECTED_V7_GOALS: &str = "UPDATE goals SET version = version + 1,
+    ends_on = MAX(starts_on, CASE period WHEN 'day' THEN ?1 ELSE date(?1, 'weekday 0') END)
+    WHERE ends_on IS NULL AND deleted_at IS NULL AND (
+        item_id IN (SELECT id FROM items WHERE repeat = 'none')
+        OR EXISTS (SELECT 1 FROM goals o WHERE o.ends_on IS NULL AND o.deleted_at IS NULL
+            AND o.project_id IS goals.project_id AND o.epic_id IS goals.epic_id
+            AND o.item_id IS goals.item_id AND o.period = goals.period
+            AND o.metric_id IS goals.metric_id
+            AND (o.position, o.id) < (goals.position, goals.id)))";
+
+const GOALS_ONE_PER_RULE: &str = "CREATE UNIQUE INDEX goals_one_per_rule ON goals (
+    COALESCE(project_id, ''), COALESCE(epic_id, ''), COALESCE(item_id, ''),
+    period, COALESCE(metric_id, ''))
+    WHERE ends_on IS NULL AND deleted_at IS NULL";
 
 #[cfg(test)]
 pub(super) fn apply(conn: &mut Connection, path: Option<&Path>) -> Result<(), Error> {
@@ -156,6 +177,12 @@ impl Step {
                 "INSERT INTO project_pauses(project_id,from_day) SELECT id,?1 FROM projects WHERE archived",
                 [crate::codec::day(day()?)],
             ).map_err(storage_error)?;
+        }
+        if next == 8 {
+            tx.execute(END_REJECTED_V7_GOALS, [crate::codec::day(day()?)])
+                .map_err(storage_error)?;
+            tx.execute_batch(GOALS_ONE_PER_RULE)
+                .map_err(storage_error)?;
         }
         if self.foreign_keys_off
             && let Some((table, rowid, parent, fkid)) = tx

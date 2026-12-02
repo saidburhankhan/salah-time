@@ -3,17 +3,19 @@
   "jsonrpc": "2.0",
   "result": [
     {
+      "ceiling": null,
+      "floor": null,
       "from": "2031-05-12",
-      "met": false,
-      "paused": false,
+      "state": "red",
       "target": 50.0,
       "to": "2031-05-18",
       "value": 10.0
     },
     {
+      "ceiling": 90.0,
+      "floor": 20.0,
       "from": "2031-05-19",
-      "met": true,
-      "paused": false,
+      "state": "green",
       "target": 55.0,
       "to": "2031-05-25",
       "value": 60.0

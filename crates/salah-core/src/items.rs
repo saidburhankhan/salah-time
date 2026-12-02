@@ -42,6 +42,8 @@ pub struct NewItem {
     pub date: Option<NaiveDate>,
     /// A one-time item with no day or block yet.
     pub backlog: bool,
+    /// Marks a one-time task with a project as an outcome test.
+    pub outcome_test: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -71,6 +73,8 @@ pub struct ItemChanges {
     /// `null` clears the plan; an absent field keeps it.
     #[serde(default, deserialize_with = "nullable")]
     pub planned_minutes: Option<Option<i64>>,
+    #[serde(default)]
+    pub outcome_test: Option<bool>,
 }
 
 /// Where a moved item lands among the items of its target block.
@@ -232,15 +236,34 @@ pub fn add(
             .planned_minutes
             .map(|m| minutes("planned_minutes", m))
             .transpose()?,
+        outcome_test: new.outcome_test,
         position: next_position(tx, block)?,
         created_at: now,
         updated_at: now,
         deleted_at: None,
         version: 1,
     };
+    check_outcome_test(&item)?;
     item.version = tx.put_item(&item)?;
     tx.set_item_tags(&item.id, &tags)?;
     Ok(item)
+}
+
+/// Only a one-time task with a project may be an outcome test.
+fn check_outcome_test(item: &Item) -> Result<(), Error> {
+    if item.outcome_test && (item.repeat != Repeat::None || item.project_id.is_none()) {
+        return Err(Error::validation(
+            "outcome_test",
+            "only a one-time task with a project can be an outcome test",
+        ));
+    }
+    Ok(())
+}
+
+/// An edited item and the sessions its move re-stamped.
+pub struct Edited {
+    pub item: Item,
+    pub restamped: Vec<String>,
 }
 
 pub fn edit(
@@ -251,7 +274,24 @@ pub fn edit(
     changes: ItemChanges,
     expected_version: Option<i64>,
 ) -> Result<Item, Error> {
+    Ok(edit_with_changes(tx, config, now, id, changes, expected_version)?.item)
+}
+
+/// Edits an item. Moving a task (project or epic changed or cleared)
+/// re-stamps its sessions from the last `settle_days` days; a routine turned
+/// into a one-time task ends its goals.
+pub fn edit_with_changes(
+    tx: &WriteTx<'_>,
+    config: &Config,
+    now: DateTime<Utc>,
+    id: &str,
+    changes: ItemChanges,
+    expected_version: Option<i64>,
+) -> Result<Edited, Error> {
     let mut item = find(tx, id)?;
+    let previous_epic = item.epic_id.clone();
+    let was_routine = item.repeat != Repeat::None;
+    let sets_plan = matches!(changes.planned_minutes, Some(Some(_)));
     ensure_version("item", id, item.version, expected_version)?;
     let today = day::current(config, now)?;
     day::freeze_past(tx, config, today)?;
@@ -300,9 +340,36 @@ pub fn edit(
     if let Some(planned) = changes.planned_minutes {
         item.planned_minutes = planned.map(|m| minutes("planned_minutes", m)).transpose()?;
     }
+    if let Some(test) = changes.outcome_test {
+        item.outcome_test = test;
+    }
+    check_outcome_test(&item)?;
+    if was_routine && item.repeat == Repeat::None {
+        crate::goals::end_scope(
+            tx,
+            salah_domain::goal::Scope {
+                item_id: Some(id.into()),
+                ..Default::default()
+            },
+            today,
+            now,
+        )?;
+    }
+    if sets_plan && tx.routine_has_minutes_goal(id)? {
+        return Err(Error::validation(
+            "planned_minutes",
+            "the routine's day goal sets its planned minutes; edit the goal's target",
+        ));
+    }
     item.updated_at = now;
     item.version = tx.put_item(&item)?;
-    Ok(item)
+    let restamped = if item.project_id != previous_project || item.epic_id != previous_epic {
+        let from = today - chrono::Duration::days(i64::from(config.settle_days));
+        tx.restamp_sessions(&item, from, now)?
+    } else {
+        Vec::new()
+    };
+    Ok(Edited { item, restamped })
 }
 
 /// Moves an item into `block` at `position` and renumbers that block.

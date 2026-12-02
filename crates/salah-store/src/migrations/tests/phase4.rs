@@ -224,9 +224,9 @@ fn v5_preserves_every_v4_row_and_gives_each_task_its_project_tags() {
 #[test]
 fn v5_constraints_reject_bad_goals_reviews_and_task_tags() {
     let db = Database::new("phase4-constraints");
-    drop(populated_v4(&db));
-    let store = Store::open(&db.path).unwrap();
-    let conn = &store.conn;
+    let mut conn = populated_v4(&db);
+    crate::migrations::run(&mut conn, None, &STEPS[..5]).unwrap();
+    let conn = &conn;
     let goal = "INSERT INTO goals (id, project_id, epic_id, item_id, period, metric_id, direction,
         target, starts_on, ends_on, replaces_id, position, created_at, updated_at, version) VALUES";
     conn.execute_batch(&format!(

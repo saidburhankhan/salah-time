@@ -7,7 +7,8 @@ use crate::{
 };
 use salah_core::{
     day,
-    goals::{self, NewGoal, parse_day},
+    goals::{self, NewGoal, Tiers, parse_day},
+    items::ItemView,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -35,14 +36,18 @@ struct Add {
     period: salah_domain::goal::Period,
     #[serde(default)]
     direction: salah_domain::goal::Direction,
+    floor: Option<f64>,
     target: f64,
+    ceiling: Option<f64>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Edit {
     op_id: String,
     id: String,
+    floor: Option<f64>,
     target: f64,
+    ceiling: Option<f64>,
     expected_version: Option<i64>,
 }
 
@@ -69,7 +74,8 @@ pub(crate) fn history(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, Rp
 pub(crate) fn add(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
     let p: Add = parse(call.params)?;
     let (now, ids) = (ctx.now(), ctx.ids);
-    let today = day::current(&ctx.config.load()?, now)?;
+    let config = ctx.config.load()?;
+    let today = day::current(&config, now)?;
     let new = NewGoal {
         scope: salah_domain::goal::Scope {
             project_id: p.project_id,
@@ -79,31 +85,47 @@ pub(crate) fn add(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcErr
         metric_id: p.metric_id,
         period: p.period,
         direction: p.direction,
-        target: p.target,
+        tiers: Tiers {
+            floor: p.floor,
+            target: p.target,
+            ceiling: p.ceiling,
+        },
     };
     mutate(ctx.store, call.method, &p.op_id, |tx| {
+        let added = goals::add(tx, &config, new.clone(), now, today, ids)?;
         Ok(Changed {
-            goals: vec![goals::add(tx, new.clone(), now, today, ids)?],
+            goals: vec![added.goal],
+            items: added
+                .routine
+                .map(|item| ItemView::new(tx, item, today))
+                .transpose()?
+                .into_iter()
+                .collect(),
             ..Changed::default()
         })
     })
 }
 pub(crate) fn edit(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
     let p: Edit = parse(call.params)?;
-    let (now, ids) = (ctx.now(), ctx.ids);
+    let now = ctx.now();
     let today = day::current(&ctx.config.load()?, now)?;
+    let tiers = Tiers {
+        floor: p.floor,
+        target: p.target,
+        ceiling: p.ceiling,
+    };
     mutate(ctx.store, call.method, &p.op_id, |tx| {
-        let change = goals::edit(tx, &p.id, p.target, p.expected_version, now, today, ids)?;
-        let mut result = Changed {
-            goals: vec![change.successor],
+        Ok(Changed {
+            goals: vec![goals::edit(
+                tx,
+                &p.id,
+                tiers,
+                p.expected_version,
+                now,
+                today,
+            )?],
             ..Changed::default()
-        };
-        if change.previous.deleted_at.is_some() {
-            result.deleted.push(change.previous.id);
-        } else {
-            result.goals.push(goals::view(tx, change.previous, today)?);
-        }
-        Ok(result)
+        })
     })
 }
 pub(crate) fn end(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {

@@ -7,38 +7,13 @@
       "epics": [],
       "goals": [
         {
-          "created_at": "2031-05-21T07:00:00Z",
+          "ceiling": 90.0,
+          "created_at": "2031-05-18T17:59:00Z",
           "deleted_at": null,
           "direction": "at_least",
           "ends_on": null,
           "epic_id": null,
-          "id": "<id:2>",
-          "item_id": null,
-          "metric_id": null,
-          "paused": false,
-          "paused_project": null,
-          "period": "week",
-          "position": 1,
-          "progress": {
-            "from": "2031-05-19",
-            "met": true,
-            "to": "2031-05-25",
-            "value": 60.0
-          },
-          "project_id": null,
-          "replaces_id": "<id:1>",
-          "scope_label": null,
-          "starts_on": "2031-05-19",
-          "target": 55.0,
-          "updated_at": "2031-05-21T07:00:00Z",
-          "version": 1
-        },
-        {
-          "created_at": "2031-05-18T17:59:00Z",
-          "deleted_at": null,
-          "direction": "at_least",
-          "ends_on": "2031-05-18",
-          "epic_id": null,
+          "floor": 20.0,
           "id": "<id:1>",
           "item_id": null,
           "metric_id": null,
@@ -47,16 +22,15 @@
           "period": "week",
           "position": 1,
           "progress": {
-            "from": "2031-05-12",
-            "met": false,
-            "to": "2031-05-18",
-            "value": 10.0
+            "from": "2031-05-19",
+            "state": "green",
+            "to": "2031-05-25",
+            "value": 60.0
           },
           "project_id": null,
-          "replaces_id": null,
           "scope_label": null,
           "starts_on": "2031-05-12",
-          "target": 50.0,
+          "target": 55.0,
           "updated_at": "2031-05-21T07:00:00Z",
           "version": 2
         }

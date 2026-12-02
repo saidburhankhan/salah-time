@@ -177,6 +177,23 @@ impl Store {
         Ok(items)
     }
 
+    /// An item's preserved states, oldest first: each was in force on the
+    /// days before its `until_day`.
+    pub fn item_history(&self, id: &str) -> Result<Vec<(NaiveDate, Item)>, Error> {
+        let rows: Vec<(NaiveDate, String)> = self.all(
+            "SELECT until_day, item_json FROM item_history WHERE item_id = ?1 ORDER BY until_day",
+            [id],
+            |row| Ok((codec::get_day(row, "until_day")?, row.get(1)?)),
+        )?;
+        rows.into_iter()
+            .map(|(until, body)| {
+                let item: Item =
+                    serde_json::from_str(&body).map_err(|e| Error::Storage(e.to_string()))?;
+                Ok((until, item))
+            })
+            .collect()
+    }
+
     pub fn historical_config(&self, day: NaiveDate) -> Result<Option<String>, Error> {
         self.one("SELECT config_json FROM config_history WHERE until_day > ?1 ORDER BY until_day LIMIT 1",
             [codec::day(day)], |row| row.get(0))

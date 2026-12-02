@@ -106,14 +106,14 @@ store-wide counter, never a precondition.
 | `stats.get` | `from,to` or `days?` (default 30, max 730), `tag_id?`, `project_id?`, `epic_id?`, `item_id?` (each also `"none"`), `minutes_min?`, `minutes_max?`, `values?: {metric_id: {min?, max?}}` | `range`, `filter`, `days` (with `unplanned_minutes`, nullable `fulfilment_ratio`), `series` (minutes first), `projects`, `epics`, `tags`, `blocks`, `totals` | validation, not_found, storage | — | — |
 | `stats.table` | `stats.get`'s range and filter (including the session bounds), `group?` (`week` default, `day`, `block`, `project`, `epic`, `tag`, `item`) | `range`, `filter`, `group`, `columns`, `rows`, `totals` | validation, not_found, storage | — | — |
 | `stats.series` | `stats.get`'s range and filter (including the session bounds), `interval?` (`day` default, `week`), `split?` (`block`, `project`, `epic`, `tag`, `item`), `measures: [id]` (required, non-empty: `minutes`, `sessions`, a metric id or `distractions_per_hour`) | `range`, `filter`, `interval`, `split`, `periods`, `series` | validation (empty `measures`, range over 730 days), not_found (unknown measure), storage | — | — |
-| `insights.get` | `stats.get` range and filters (including session bounds) | `{by_block, by_hour, by_weekday, distractions_by_week, best, hardest, on_plan, block_matrix}` | validation, not_found, storage | — | — |
+| `insights.get` | `stats.get` range and filters (including session bounds) | `{all_work_minutes, by_block, by_hour, by_weekday, distractions_by_week, best, hardest, on_plan, block_matrix}` | validation, not_found, storage | — | — |
 | `routines.activity` | `from`, `to`, `limit?` (default 500, 1–500), `before?` | `{rows: [{item_id, day, minutes, done}], next: cursor\|null}` | validation, storage | — | — |
 | `notes.list` | `stats.get` range and filters (including session bounds), `q?`, `kind?` (`all` default, `main`, `entry`), `limit?` (default 50, 1–100), `before?` (a previous `next`) | `{rows, next, total}` | validation, not_found, storage | — | — |
 | `sessions.list` | `stats.get`'s range and project, epic, tag and item filters, `with_note?` (default true), `q?`, `minutes_min?`, `minutes_max?`, `values?: {metric_id: {min?, max?}}`, `limit?` (default 100, 1–500), `before?` (a previous `next`) | `rows: [SessionView + project + epic + item]`, `next: cursor\|null` | validation, not_found, storage | — | — |
 | `item.parse` | `text` | draft `{title, block, repeat, weekdays, planned_minutes, start_day}` | validation (and, only when the text names a day, config/source) | — | — |
 | `item.preview` | `block`, `repeat`, `weekdays?`, `planned_minutes?`, `date` | `next_occurrence`, `occurrences_this_month`, `schedule_text` | validation | — | — |
-| `item.add` | `op_id`, `title` or `quick_text`, `block?`, `repeat?`, `weekdays?`, `project_id?`, `epic_id?`, `planned_minutes?`, `date?`, `metric_ids?`, `tag_ids?`, `backlog?` (one-time, then no `block`/`date`) | mutation result (`changed.items`) | validation, not_found, source, storage | yes | no |
-| `item.edit` | `op_id`, `id`, `expected_version?`, `title?`, `block?`, `repeat?`, `weekdays?`, `date?` (routine to one-time), `end_day?` (null resumes), `project_id?`, `epic_id?`, `planned_minutes?`, `tag_ids?`, `metric_ids?` (`null` clears the project, epic, planned minutes or metric selection) | mutation result | validation, not_found, conflict, storage | yes | yes |
+| `item.add` | `op_id`, `title` or `quick_text`, `block?`, `repeat?`, `weekdays?`, `project_id?`, `epic_id?`, `planned_minutes?`, `date?`, `metric_ids?`, `tag_ids?`, `backlog?` (one-time, then no `block`/`date`), `outcome_test?` (default false; a one-time task with a project only) | mutation result (`changed.items`) | validation, not_found, source, storage | yes | no |
+| `item.edit` | `op_id`, `id`, `expected_version?`, `title?`, `block?`, `repeat?`, `weekdays?`, `date?` (routine to one-time), `end_day?` (null resumes), `project_id?`, `epic_id?`, `planned_minutes?`, `tag_ids?`, `metric_ids?` (`null` clears the project, epic, planned minutes or metric selection), `outcome_test?` | mutation result (`changed.items`; a move's re-stamped sessions in `changed.sessions`; a routine turned one-time lists its ended goals in `changed.goals`) | validation, not_found, conflict, storage | yes | yes |
 | `item.move` | `op_id`, `id`, `block` (required; `null` reorders the backlog), `after_id?` / `before_id?` / `index?`, `expected_version?` | mutation result (every renumbered item) | validation, not_found, conflict, storage | yes | yes |
 | `item.schedule` | `op_id`, `id`, `day`, `block`, `expected_version?` (one-time items only) | mutation result (`changed.items`) | validation, not_found, conflict, source, storage | yes | yes |
 | `item.backlog` | `op_id`, `id`, `expected_version?` (one-time items only) | mutation result (`changed.items`) | validation, not_found, conflict, source, storage | yes | yes |
@@ -123,9 +123,9 @@ store-wide counter, never a precondition.
 | `epic.edit` | `op_id`, `id`, `expected_version?`, `name?`, `note?`, `status?` | mutation result (`changed.epics`) | validation, not_found, conflict, storage | yes | yes |
 | `epic.remove` | `op_id`, `id`, `expected_version?` | mutation result (`changed.deleted`, detached `changed.items`, the epic's ended goals in `changed.goals`) | not_found, conflict, storage | yes | yes |
 | `projects.list` | `archived?` | `[Project + tags:[Tag] + metrics:[ProjectMetric + metric:Metric]]` | storage | — | — |
-| `project.add` | `op_id`, `name`, `color?`, `note?`, `tag_ids?`, `metrics?:[{metric_id, required}]` (defaults to focus, quality and distractions in that order, with `required: false` for distractions) | mutation result (`changed.projects`) | validation, not_found, storage | yes | no |
+| `project.add` | `op_id`, `name`, `color?`, `note?`, `tag_ids?`, `metrics?:[{metric_id, required}]` (defaults to focus, quality and distractions in that order, with `required: false` for distractions), `in_all_work?` (default true) | mutation result (`changed.projects`) | validation, not_found, storage | yes | no |
 | `project.pause_preview` | `id` | `{goals, routines, open_tasks}` | not_found, storage | — | — |
-| `project.edit` | `op_id`, `id`, `expected_version?`, any add field (`note: null` clears), `archived?` | mutation result | validation, not_found, conflict, storage | yes | yes |
+| `project.edit` | `op_id`, `id`, `expected_version?`, any add field (`note: null` clears), `archived?`, `in_all_work?` | mutation result | validation, not_found, conflict, storage | yes | yes |
 | `tags.list` | — | `[Tag]` | storage | — | — |
 | `tag.add` | `op_id`, `name`, `color` | mutation result (`changed.tags`) | validation, storage | yes | no |
 | `tag.edit` | `op_id`, `id`, `expected_version?`, `name?`, `color?` | mutation result | validation, not_found, conflict, storage | yes | yes |
@@ -148,13 +148,13 @@ store-wide counter, never a precondition.
 | `review.notes` | `week` (Monday, YYYY-MM-DD), `query`, `limit?`, `after?` | `rows` of matching session notes, `next` cursor or null | validation, storage | — | — |
 | `session.notes` | `id` (session), `limit?`, `after?` | `notes` of live timestamped entries, `next` cursor or null | validation, not_found, storage | — | — |
 | `goals.list` | `at?` (a tracking day, default today), `include_ended?` (default false) | `[GoalView]` in position order: goals active on `at` (with `include_ended`, every goal started by `at`) | validation, storage | — | — |
-| `goals.history` | `id` (any goal of an edit chain), `from`, `to` (at most 730 days) | `[{from, to, value, target, met, paused}]`, oldest first, through today's period | validation, not_found, storage | — | — |
-| `goal.add` | `op_id`, at most one of `project_id` / `epic_id` / `item_id` (none: all work), `period` (`day`/`week`), `metric_id?` (none: minutes), `direction?` (`at_least` default, `at_most` only with a metric), `target` (finite, > 0) | mutation result (`changed.goals`) | validation, not_found, storage | yes | no |
-| `goal.edit` | `op_id`, `id`, `target`, `expected_version?` | mutation result (`changed.goals`: the successor first, then the ended predecessor; or the predecessor's id in `changed.deleted`) | validation, not_found, conflict, storage | yes | yes |
+| `goals.history` | `id`, `from`, `to` (at most 730 days) | `[{from, to, value, state, floor, target, ceiling}]`, oldest first, through today's period; a routine's day goal lists only the routine's scheduled days | validation, not_found, storage | — | — |
+| `goal.add` | `op_id`, at most one of `project_id` / `epic_id` / `item_id` (a routine; none: all work), `period` (`day`/`week`/`month`), `metric_id?` (none: minutes), `direction?` (`at_least` default, or `at_most`), `floor?` (`at_least` only, 0 ≤ floor ≤ target), `target` (finite, > 0), `ceiling?` (≥ target) | mutation result (`changed.goals`; a routine whose planned minutes the goal takes over in `changed.items`) | validation, not_found, storage | yes | no |
+| `goal.edit` | `op_id`, `id`, `floor?`, `target`, `ceiling?` (the full tier; an omitted floor or ceiling is none), `expected_version?` | mutation result (`changed.goals`: the same goal, version bumped) | validation, not_found, conflict, storage | yes | yes |
 | `goal.end` | `op_id`, `id`, `expected_version?` | mutation result (`changed.goals`) | validation, not_found, conflict, storage | yes | yes |
 | `goal.remove` | `op_id`, `id`, `expected_version?` (only during the goal's first period) | mutation result (`changed.deleted`) | validation, not_found, conflict, storage | yes | yes |
 | `config.get` | — | `Config` | config | — | — |
-| `config.set` | `op_id?`, any `Config` field | `Config` | validation, config | yes with `op_id` | no |
+| `config.set` | `op_id?`, any `Config` field (`settle_days`: 0–60, default 7) | `Config` | validation, config | yes with `op_id` | no |
 | `subscribe` | `topics?` (`["changes"]`, `["clock"]`, or both), `after_revision?` | `revision`, `after_revision?`; the socket transport then pushes `changed` and/or `clock.boundary` | validation | — | — |
 
 The `entry.*`, `timer.*`, `history.get`, `export`, and `import` methods of the
@@ -192,9 +192,9 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   A project, epic or task goal is paused for a period when any day in the
   period overlaps its project's pause span. A task's historical project
   determines its pause for that day. Paused periods retain their recorded
-  value and have `met: false`. Skip `goals.history` rows with `paused: true`
+  value and have `state: "paused"`. Skip `goals.history` rows with that state
   when counting missed periods or computing rates and streaks. The status
-  widget and Review's met counts omit paused goals. All-work goals continue
+  widget and Review's reached counts omit paused goals. All-work goals continue
   to count every eligible session.
 
 - Each epic has an `id`, `project_id`, `name`, nullable `note`, `position`, `status`,
@@ -313,41 +313,59 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   detaches it from tasks and projects and bumps the affected versions; its result
   lists the re-versioned live tasks in `changed.items`.
 - A `GoalView` has `id`, `project_id`, `epic_id`, `item_id` (at most one set; none
-  means all work), `period` (`day` or `week`), `metric_id` (`null`: minutes),
-  `direction` (`at_least`/`at_most`), `target`, `starts_on` (first day of its first
-  period), `ends_on` (last day of its last period, `null` while active),
-  `replaces_id` (the predecessor of an edited target), `position`, sync fields, and
-  `progress: {from, to, value, met}` for the period containing the requested day
+  means all work; `item_id` names a routine), `period` (`day`, `week` or `month`),
+  `metric_id` (`null`: minutes), `direction` (`at_least`/`at_most`), `starts_on`
+  (first day of its first period), `ends_on` (last day of its last period, `null`
+  while active), `position`, sync fields, the tier in force for the viewed period
+  (`floor`, `target`, `ceiling`; `floor` and `ceiling` may be `null`), and
+  `progress: {from, to, value, state}` for the period containing the requested day
   (clamped to the goal's own span). The `scope_label` field is the task title,
   epic name or project name, or `null` for all work. Ended goals also read the
-  stored label, including after the scope is removed. A `day` period is the tracking day (the Sleep
-  boundary, the same `day` sessions carry); a `week` runs Monday to Sunday.
-  Progress is computed at read time from finished live sessions (the `stats.*`
-  set; running timers do not count) whose item or resolved epic or project
-  matches the scope; work without a project counts only toward
-  all-work goals. Minutes goals sum `minutes` (a tick adds 0, `value` is 0 with no
-  work). Metric goals use the metric's rollup over the sessions that recorded it:
-  `sum`, or the minutes-weighted mean `stats.*` uses (a tick weighs 1); `value`
-  is `null`, and `met` false, when no session recorded it. `met` is
-  `value >= target` (`at_least`) or `value <= target` (`at_most`).
-  `goal.add` starts the goal at the current period's first day. Its metric must be
-  active and asked by the scope: the task's effective metrics, the project's (an
-  epic's project's) asked metrics, or a built-in for all-work goals and tasks
-  without a project; minutes goals are `at_least`. `goal.edit` never changes a
-  stored target: the old goal ends on the day before the current period (or, still
-  in its first period, is soft-deleted) and a successor with `replaces_id` starts
-  the current period with the new target, so past periods keep theirs. `goal.end`
-  sets `ends_on` to the end of the last full period (the first period's end while
-  still in it). `goal.edit` and `goal.end` need an active goal. `goal.remove`
-  soft-deletes and is allowed only during the first period. Removing a task or
-  epic ends its active goals the same way as `goal.end`; they are never deleted.
-  `goals.history` follows the whole edit chain, one row per period with that
-  period's target. Dates are strict `YYYY-MM-DD`. Fixtures are `goals_list.json`,
-  `goal_add.json`, `goal_edit_successor.json`, `goals_history.json` and
-  `status_goals.json`.
-- A sum that exceeds the finite numeric range yields `value: null`, `met: false`
-  and `error: "sum_overflow"` in that period's progress or history row. Empty
-  periods omit `error`.
+  stored label, including after the scope is removed. A `day` period is the
+  tracking day (the Sleep boundary, the same `day` sessions carry); a `week` runs
+  Monday to Sunday; a `month` is the calendar month.
+- Progress is computed at read time from finished live sessions (the `stats.*`
+  set; running timers do not count) whose stored item, project or epic matches the
+  scope (a removed epic matches nothing). Work without a project counts only toward
+  all-work goals; all-work goals leave out sessions of projects with `in_all_work:
+  false`. Minutes goals sum `minutes` (a tick adds 0, `value` is 0 with no work).
+  Metric goals use the metric's rollup over the sessions that recorded it: `sum`,
+  or the minutes-weighted mean `stats.*` uses (a tick weighs 1).
+- `state` replaces the former boolean `met`. `at_least` (floor ≤ target ≤
+  ceiling): `red` below the floor (below the target without a floor), `yellow`
+  from the floor up to the target, `green` from the target up to the ceiling (or
+  without a ceiling), `over` above the ceiling — a warning, not a failure.
+  `at_most` (no floor; `target` is the green limit, `ceiling` the yellow limit):
+  `green` at or below the target, `yellow` at or below the ceiling, `red` above
+  (above the target without a ceiling). `none`: a metric goal with no recorded
+  value. `paused`: the scope's project is paused in the period. A routine's day
+  goal has periods only on the routine's scheduled days (as the routine stood
+  that day); `goals.list` shows it with `state: "none"` on other days.
+- `goal.add` starts the goal at the current period's first day with one tier
+  from that day. Its metric must be active and asked by the scope: the task's
+  effective metrics, the project's (an epic's project's) asked metrics, or a
+  built-in for all-work goals and tasks without a project. `item_id` must name a
+  routine; a one-time task's work counts toward its project. One goal per scope,
+  period and measure: a second goal on the same rule is rejected while an active
+  goal exists or an ended goal still covers the new goal's first period
+  (`validation`, field `scope`). A routine's day-minutes goal takes over the
+  routine's planned minutes: `goal.add` clears `planned_minutes` on the routine
+  (listing it in `changed.items`), the plan of each day from then on uses the
+  tier's `target`, `item.edit` refuses a non-null `planned_minutes` while the
+  goal is active, and frozen past plans keep their numbers.
+- `goal.edit` writes the full tier from the current period's first day (an edit
+  in the same period replaces that period's tier) and bumps the goal's version,
+  so past periods keep their tiers. `goal.end` sets `ends_on` to the end of the
+  last full period (the first period's end while still in it). `goal.edit` and
+  `goal.end` need an active goal. `goal.remove` soft-deletes and is allowed only
+  during the first period. Removing a task or epic, or turning a routine into a
+  one-time task, ends its active goals the same way as `goal.end`; they are never
+  deleted. `goals.history` reads one row per period with the tier that period had.
+  Dates are strict `YYYY-MM-DD`. Fixtures are `goals_list.json`, `goal_add.json`,
+  `goal_edit_tiers.json`, `goals_history.json` and `status_goals.json`.
+- A sum that exceeds the finite numeric range yields `value: null`, `state:
+  "none"` and `error: "sum_overflow"` in that period's progress or history row.
+  Empty periods omit `error`.
 - Active membership in `goals.list` uses the requested tracking day. For a
   closed goal, `updated_at` records its closing instant. A goal that closed
   before the requested day's ending Sleep boundary is already inactive for
@@ -371,11 +389,12 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   selects minutes logged directly on a project or epic. Its `item_id` and
   `planned_block` are null, `minutes` sums the item-less work, and
   `on_plan_minutes` and `scored_minutes` are zero. Adherence is undefined for this row.
-- For an average metric goal the server compares the weighted numerator with the
-  target times the total sample weight before rounding the displayed mean. Exact
-  equality meets both directions.
-- `review.get.summary` reports minutes by resolved assignment in `by_project`
-  and `by_epic`, met goal periods in `goals_met`, and the current
+- For an average metric goal the server compares the weighted numerator with each
+  threshold (floor, target, ceiling) times the total sample weight before rounding
+  the displayed mean. Exact equality with the target is `green` in both directions.
+- `review.get.summary` reports minutes by stored assignment in `by_project`
+  and `by_epic`, the week's `all_work_minutes`, goal periods that reached their
+  target (`green` or `over`) in `goals_met`, and the current
   `open_backlog_count`. The arrays have full row counts `by_project_count`,
   `by_epic_count` and `goals_met_count`. Each array has a 128 KiB encoded budget.
   The current and previous weekly distraction rates (`distractions_per_hour` and
@@ -404,15 +423,29 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
 - Stats table and series, Review, and Insights use the same compensated sum and
   hourly distraction rate for the same samples. Their filters and block
   allocations determine which samples reach that calculation.
-- All session filters and groups resolve project, epic and tags at read time. Moving
-  a task into an epic brings its earlier sessions into that epic, including sessions
-  recorded before the epic existed. Moving or clearing the project works the same
-  way. For item-less work, reports use the session's recorded project and epic and the
-  project's current tags. The rule covers stats, sessions, insights, weekly reviews,
-  goal progress and history, epic totals and the epic removal check. A task move
-  leaves stored session rows and frozen plan lines intact. A subsequent report applies
-  the current assignment to work and the frozen assignment to historical planned
-  minutes. See `stats_epic_reassigned.json`.
+- Every session stores its project and epic. Creating a session stores the task's
+  project and epic at that moment (a direct session stores what it was logged on);
+  schema 008 filled task sessions from their task's assignment on the day of the
+  migration. All session filters and groups read the stored assignment — stats,
+  sessions, insights, weekly reviews, goal progress and history, epic totals and
+  the epic removal check — and a removed epic reads as no epic. Tags are still the
+  task's current tags (or, without a task, the project's current tags).
+- Settle buffer: moving a task (`item.edit` changing or clearing its project or
+  epic) re-stamps its sessions whose `day` is on or after today − `settle_days`
+  (config, default 7, 0–60) in the same revision and lists them in
+  `changed.sessions`. Older sessions are settled and keep their assignment, so a
+  move changes past days only inside the buffer. Frozen plan lines keep their
+  assignment. See `stats_epic_reassigned.json`.
+- Projects carry `in_all_work` (default true). A project with `in_all_work: false`
+  leaves all-work goals and the all-work totals: `stats.get.totals.all_work_minutes`,
+  `review.get.summary.all_work_minutes` and `insights.get.all_work_minutes` (each the
+  report's minutes without those projects; sessions without a project stay
+  included). The flag re-reads past periods. CLI: `salah project edit ID --all-work
+  false`.
+- Items carry `outcome_test` (default false): only a one-time task with a project
+  may be marked; its sessions' values are outcome-test results and its minutes
+  count toward the project as usual. CLI: `salah item add … --outcome-test`,
+  `salah item edit ID --outcome-test true|false`.
 - `stats.table` is the general statistics table. It reads finished live sessions only
   (ticks included) and never writes. Filters intersect; `"none"` selects unassigned
   work: no project, no live session tag, or no task. A named id must exist (a removed

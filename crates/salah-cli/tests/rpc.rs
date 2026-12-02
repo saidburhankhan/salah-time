@@ -592,6 +592,8 @@ mod backlog;
 mod epics;
 #[path = "rpc/goals.rs"]
 mod goals;
+#[path = "rpc/horizon.rs"]
+mod horizon;
 #[path = "rpc/item_tags.rs"]
 mod item_tags;
 #[path = "rpc/phase2.rs"]

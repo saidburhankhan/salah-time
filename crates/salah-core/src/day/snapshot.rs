@@ -42,7 +42,14 @@ pub fn snapshot(
         } else {
             store.items()?
         };
-        let plan = planned_lines(items, day, clock.sleep_at);
+        let mut plan = planned_lines(items, day, clock.sleep_at);
+        // One number per routine: an active day-minutes goal plans its target.
+        let goal_minutes = store.routine_goal_minutes(day)?;
+        for line in &mut plan {
+            if let Some(target) = goal_minutes.get(&line.item_id) {
+                line.planned_minutes = Some(target.round() as i64);
+            }
+        }
         (blocks, clock, plan)
     };
     let paused_projects = store.paused_projects_on(day)?;

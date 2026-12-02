@@ -3,6 +3,7 @@ use crate::{Store, user_version};
 use rusqlite::{Connection, types::Value};
 use std::{fs, path::PathBuf};
 
+mod horizon;
 mod phase3;
 mod phase4;
 mod project_pauses;
@@ -34,7 +35,8 @@ impl Database {
             conn.execute_batch(STEPS[1].sql).unwrap();
             let item = conn
                 .query_row(
-                    "SELECT *, 0 AS metrics_custom, NULL AS epic_id, NULL AS end_day FROM items WHERE id='daily'",
+                    "SELECT *, 0 AS metrics_custom, NULL AS epic_id, NULL AS end_day, 0 AS outcome_test
+                     FROM items WHERE id='daily'",
                     [],
                     crate::codec::item,
                 )
@@ -43,6 +45,7 @@ impl Database {
             legacy.as_object_mut().unwrap().remove("metric_ids");
             legacy.as_object_mut().unwrap().remove("epic_id");
             legacy.as_object_mut().unwrap().remove("end_day");
+            legacy.as_object_mut().unwrap().remove("outcome_test");
             conn.execute(
                 "INSERT INTO item_history VALUES ('daily','2031-05-13',?1)",
                 [legacy.to_string()],
@@ -170,9 +173,9 @@ fn fresh_database_runs_all_steps_and_skips_the_empty_version_zero_backup() {
 
     let store = Store::open(&db.path).unwrap();
     assert_eq!(store.version().unwrap(), crate::schema_version());
-    let v4 = db.backup(4);
-    assert!(v4.table_exists(None, "epics").unwrap());
-    assert!(!v4.table_exists(None, "goals").unwrap());
+    let v5 = db.backup(5);
+    assert!(v5.table_exists(None, "goals").unwrap());
+    assert!(!v5.table_exists(None, "project_pauses").unwrap());
     check_integrity(&store.conn);
     let paths = db.backups();
     assert_eq!(paths.len(), 3);
@@ -180,7 +183,7 @@ fn fresh_database_runs_all_steps_and_skips_the_empty_version_zero_backup() {
         .iter()
         .map(|path| user_version(&Connection::open(path).unwrap()).unwrap())
         .collect();
-    assert_eq!(versions, [4, 5, 6]);
+    assert_eq!(versions, [5, 6, 7]);
     drop(Store::open(&db.path).unwrap());
     assert_eq!(db.backups(), paths);
 }

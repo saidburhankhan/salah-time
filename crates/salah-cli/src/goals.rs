@@ -18,20 +18,20 @@ pub enum GoalCommand {
         #[command(flatten)]
         output: Output,
     },
-    /// Set a daily or weekly minutes or metric target
+    /// Set a daily, weekly or monthly minutes or metric goal
     Add(Add),
-    /// Start a successor at the current period boundary
+    /// Set the tiers from the current period on (past periods keep theirs)
     Edit {
         #[command(flatten)]
         goal: GoalId,
-        #[arg(long)]
-        target: f64,
+        #[command(flatten)]
+        tiers: TierArgs,
     },
     /// End an active goal
     End(GoalId),
     /// Remove a goal during its first period
     Remove(GoalId),
-    /// Show progress and targets across a goal's edit history
+    /// Show each period's value, state and tiers
     History {
         id: String,
         #[arg(long, value_name = "YYYY-MM-DD")]
@@ -60,12 +60,32 @@ impl GoalId {
     }
 }
 
+/// Floor (at_least only, optional), target (the standard) and optional ceiling.
 #[derive(Args)]
-pub struct Add {
-    #[arg(long,value_parser=["day","week"])]
-    period: String,
+pub struct TierArgs {
+    #[arg(long)]
+    floor: Option<f64>,
     #[arg(long)]
     target: f64,
+    #[arg(long)]
+    ceiling: Option<f64>,
+}
+
+impl TierArgs {
+    fn add_to(self, params: Params) -> Params {
+        params
+            .opt("floor", self.floor)
+            .set("target", self.target)
+            .opt("ceiling", self.ceiling)
+    }
+}
+
+#[derive(Args)]
+pub struct Add {
+    #[arg(long,value_parser=["day","week","month"])]
+    period: String,
+    #[command(flatten)]
+    tiers: TierArgs,
     /// Omit for a minutes target
     #[arg(long, value_name = "ID")]
     metric: Option<String>,
@@ -105,9 +125,9 @@ pub fn goal(local: &mut Local<'_>, command: GoalCommand) -> Result<(), String> {
         }
         GoalCommand::Add(a) => {
             let item = a.item.as_deref().map(|id| local.item_id(id)).transpose()?;
-            let params = Params::default()
-                .set("period", a.period)
-                .set("target", a.target)
+            let params = a
+                .tiers
+                .add_to(Params::default().set("period", a.period))
                 .opt("project_id", a.project)
                 .opt("epic_id", a.epic)
                 .opt("item_id", item)
@@ -115,11 +135,9 @@ pub fn goal(local: &mut Local<'_>, command: GoalCommand) -> Result<(), String> {
                 .opt("direction", a.direction);
             ("goal.add", params, a.output)
         }
-        GoalCommand::Edit { goal, target } => (
-            "goal.edit",
-            goal.params().set("target", target),
-            goal.output,
-        ),
+        GoalCommand::Edit { goal, tiers } => {
+            ("goal.edit", tiers.add_to(goal.params()), goal.output)
+        }
         GoalCommand::End(goal) => ("goal.end", goal.params(), goal.output),
         GoalCommand::Remove(goal) => ("goal.remove", goal.params(), goal.output),
     };

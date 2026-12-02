@@ -280,10 +280,10 @@ fn overlapping_goal_periods_are_neutral_for_all_scoped_goals_and_review() {
     for id in &goals[..3] {
         let g = named(&list, id);
         assert_eq!(g["paused"], true);
-        assert_eq!(g["progress"]["met"], false);
+        assert_eq!(g["progress"]["state"], "paused");
         assert_eq!(g["paused_project"], json!({"id":p,"name":"Study"}));
     }
-    assert_eq!(named(&list, &goals[3])["progress"]["met"], true);
+    assert_eq!(named(&list, &goals[3])["progress"]["state"], "green");
     let status = fixtures.check("status_project_paused", r.request("status.get", json!({})));
     assert_eq!(status["goals"].as_array().unwrap().len(), 1);
     drop(r);
@@ -294,18 +294,22 @@ fn overlapping_goal_periods_are_neutral_for_all_scoped_goals_and_review() {
     let rows = history.as_array().unwrap();
     assert_eq!(
         rows.iter()
-            .map(|r| r["paused"].as_bool().unwrap())
+            .map(|r| r["state"] == "paused")
             .collect::<Vec<_>>(),
         [false, true, true, true, false]
     );
-    let scored: Vec<_> = rows.iter().filter(|r| r["paused"] == false).collect();
+    let scored: Vec<_> = rows.iter().filter(|r| r["state"] != "paused").collect();
     assert_eq!(scored.len(), 2);
     assert_eq!(
-        scored.iter().rev().take_while(|r| r["met"] == true).count(),
+        scored
+            .iter()
+            .rev()
+            .take_while(|r| r["state"] == "green")
+            .count(),
         2
     );
     assert_eq!(
-        scored.iter().filter(|r| r["met"] == true).count(),
+        scored.iter().filter(|r| r["state"] == "green").count(),
         scored.len()
     );
     let historic = good(&mut r, "goals.list", json!({"at":WED}));
@@ -321,7 +325,7 @@ fn overlapping_goal_periods_are_neutral_for_all_scoped_goals_and_review() {
         "goals.history",
         json!({"id":goals[3],"from":MON,"to":FRI}),
     );
-    assert_eq!(all[0]["paused"], false);
+    assert_eq!(all[0]["state"], "green");
     assert_eq!(all[0]["value"], 30.0);
 
     good(

@@ -45,6 +45,7 @@
             }
           ],
           "next_occurrence": null,
+          "outcome_test": false,
           "paused": false,
           "planned_minutes": null,
           "position": 1,

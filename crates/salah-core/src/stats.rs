@@ -187,6 +187,8 @@ pub struct BlockStat {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Totals {
     pub minutes: i64,
+    /// `minutes` without projects excluded from all work (`in_all_work: false`).
+    pub all_work_minutes: i64,
     pub sessions: i64,
     pub active_days: i64,
     pub avg_focus: Option<f64>,
@@ -275,6 +277,7 @@ struct Ledger {
     scope: Scope,
     metrics: Vec<Metric>,
     projects: Vec<salah_domain::tracking::Project>,
+    excluded: std::collections::BTreeSet<String>,
 }
 
 impl Ledger {
@@ -295,6 +298,11 @@ impl Ledger {
             .filter(|m| m.deleted_at.is_none())
             .collect();
         let projects = store.projects()?;
+        let excluded = projects
+            .iter()
+            .filter(|p| !p.in_all_work)
+            .map(|p| p.id.clone())
+            .collect();
         let epic_stats = epic_breakdown(&sessions, &metrics, &projects);
         let sessions = sessions.into_iter().map(|s| s.session).collect();
         let days = days
@@ -308,6 +316,7 @@ impl Ledger {
             metrics,
             epic_stats,
             projects,
+            excluded,
         })
     }
 
@@ -419,6 +428,11 @@ impl Ledger {
     fn totals(&self) -> Totals {
         Totals {
             minutes: total_minutes(&self.sessions),
+            all_work_minutes: total_minutes(self.sessions.iter().filter(|s| {
+                s.project_id
+                    .as_ref()
+                    .is_none_or(|id| !self.excluded.contains(id))
+            })),
             sessions: self.sessions.len() as i64,
             active_days: self
                 .days

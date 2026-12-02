@@ -132,17 +132,16 @@ pub(crate) const SORT_AT: &str =
 /// session logged later for an earlier day sorts under that day.
 const PAGE_ORDER: &str = "s.day DESC, strftime('%Y-%m-%dT%H:%M:%fZ', COALESCE(s.ended_at, s.created_at)) DESC, s.id DESC";
 
-/// Read-side session rows. A task can move to *no* project or epic, so a
-/// null task assignment must not fall back to the link recorded at creation.
-/// Include soft-deleted tasks and ignore dangling assignments to removed epics
-/// on legacy task tombstones. Writers always load the original sessions row.
+/// Read-side session rows: each session's stored project and epic (from v8 the
+/// assignment its task had when the work was recorded, re-stamped by task moves
+/// inside the settle buffer). A soft-deleted epic reads as no epic. Include
+/// soft-deleted tasks for their titles.
 pub(crate) const ASSIGNED_SESSIONS: &str = "(SELECT s.id, s.item_id, i.title AS item_title,
-    CASE WHEN s.item_id IS NULL THEN s.project_id ELSE i.project_id END AS project_id,
-    CASE WHEN s.item_id IS NULL THEN s.epic_id ELSE e.id END AS epic_id,
+    s.project_id, e.id AS epic_id,
     s.day, s.block, s.started_at, s.ended_at, s.minutes, s.note,
     s.created_at, s.updated_at, s.deleted_at, s.version
     FROM sessions s LEFT JOIN items i ON i.id = s.item_id
-    LEFT JOIN epics e ON e.id = i.epic_id AND e.deleted_at IS NULL)";
+    LEFT JOIN epics e ON e.id = s.epic_id AND e.deleted_at IS NULL)";
 
 /// A task's labels take precedence even when its set is empty. Without a task,
 /// the project's current defaults label the session.

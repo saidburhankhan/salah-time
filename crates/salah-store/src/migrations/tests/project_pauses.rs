@@ -17,9 +17,13 @@ fn v7_preserves_all_v6_rows_and_backs_up_before_dating_archived_projects() {
     .unwrap();
     let before = original_rows(&conn);
     drop(conn);
+    let to_v7 = |day: &dyn Fn() -> Result<chrono::NaiveDate, salah_domain::error::Error>| {
+        let mut conn = rusqlite::Connection::open(&db.path).unwrap();
+        migrations::run_with_day(&mut conn, Some(&db.path), &STEPS[..7], day).map(|()| conn)
+    };
     // Failure to resolve the tracking day leaves the v6 file and its backups intact.
     assert!(
-        Store::open_with_day(&db.path, || Err(salah_domain::error::Error::Config(
+        to_v7(&|| Err(salah_domain::error::Error::Config(
             "clock unavailable".into()
         )))
         .is_err()
@@ -28,7 +32,9 @@ fn v7_preserves_all_v6_rows_and_backs_up_before_dating_archived_projects() {
     let conn = rusqlite::Connection::open(&db.path).unwrap();
     assert_eq!(user_version(&conn).unwrap(), 6);
     assert_preserved(&conn, &before);
-    let store = Store::open_with_day(&db.path, || Ok("2031-05-15".parse().unwrap())).unwrap();
+    let store = Store {
+        conn: to_v7(&|| Ok("2031-05-15".parse().unwrap())).unwrap(),
+    };
     assert_eq!(store.version().unwrap(), 7);
     assert_eq!(db.backups().len(), 1);
     let backup = db.backup(6);
@@ -63,6 +69,6 @@ fn v7_preserves_all_v6_rows_and_backs_up_before_dating_archived_projects() {
     );
     let backups = db.backups();
     drop(store);
-    let _store = Store::open_with_day(&db.path, || panic!("already migrated")).unwrap();
+    let _conn = to_v7(&|| panic!("already migrated")).unwrap();
     assert_eq!(db.backups(), backups);
 }

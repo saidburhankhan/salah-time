@@ -17,6 +17,16 @@ pub struct Config {
     pub last_location_sync: Option<String>,
     #[serde(default)]
     pub last_location_provider: Option<String>,
+    /// Days a task move still re-assigns its recorded sessions (0..=60).
+    #[serde(default = "default_settle_days")]
+    pub settle_days: u32,
+}
+
+/// The longest settle buffer `settle_days` accepts.
+pub const MAX_SETTLE_DAYS: u32 = 60;
+
+const fn default_settle_days() -> u32 {
+    7
 }
 
 const fn default_auto_location() -> bool {
@@ -40,6 +50,7 @@ impl Default for Config {
             auto_location: true,
             last_location_sync: None,
             last_location_provider: None,
+            settle_days: default_settle_days(),
         }
     }
 }
@@ -63,6 +74,9 @@ impl Config {
         }
         if self.asr != "standard" && self.asr != "hanafi" {
             return Err("asr must be standard or hanafi".into());
+        }
+        if self.settle_days > MAX_SETTLE_DAYS {
+            return Err(format!("settle days must be between 0 and {MAX_SETTLE_DAYS}").into());
         }
         salah_domain::day::parse_clock_minutes(&self.sleep_time)
             .map_err(|_| "sleep time must use 24-hour HH:MM format".to_string())?;
