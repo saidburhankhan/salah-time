@@ -85,6 +85,7 @@
     "day": "2031-05-15",
     "day_colour": null,
     "day_over": false,
+    "excused": null,
     "goals": [],
     "horizon": null,
     "label": "☾ Fajr 2h 40m",

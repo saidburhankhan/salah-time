@@ -396,6 +396,8 @@ pub struct Changed {
     pub horizons: Vec<salah_domain::horizon::Horizon>,
     /// Project membership spans a write created, edited or closed.
     pub memberships: Vec<salah_domain::horizon::Membership>,
+    /// Excused days a write created or edited (a removed one is in `deleted`).
+    pub excused_days: Vec<salah_domain::horizon::ExcusedDay>,
     pub items: Vec<ItemView>,
     pub sessions: Vec<SessionView>,
     pub projects: Vec<ProjectView>,

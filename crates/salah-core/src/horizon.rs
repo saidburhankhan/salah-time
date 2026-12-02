@@ -7,9 +7,10 @@ use crate::{
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use salah_domain::{
     error::Error,
-    goal::{Period, State},
+    goal::{Period, Scope, State},
     horizon::{
-        self, Colour, DEFAULT_CHECKPOINT_EVERY, Horizon, Kind, Membership, StreakDay, day_colour,
+        self, Colour, DEFAULT_CHECKPOINT_EVERY, EXCUSE_NOTE_MAX, ExcusedDay, Horizon, Kind,
+        Membership, Reason, StreakDay, day_colour,
     },
     runtime::IdGenerator,
 };
@@ -51,7 +52,7 @@ pub struct ProjectRef {
     pub color: String,
 }
 
-fn project_ref(store: &Store, id: &str) -> Result<ProjectRef, Error> {
+pub(crate) fn project_ref(store: &Store, id: &str) -> Result<ProjectRef, Error> {
     let p = store.project(id)?.ok_or_else(|| not_found("project", id))?;
     Ok(ProjectRef {
         id: p.id,
@@ -206,20 +207,103 @@ pub fn get(store: &Store, today: NaiveDate, include_left: bool) -> Result<Overvi
     })
 }
 
-/// The colour of each day in `from..=to` (from Day 1 on): the worst state
-/// over the day goals active that day whose scope lies inside a project in
-/// the horizon that day, plus all-work day goals. Excused days and days
-/// without a scoring goal have no colour.
-pub fn colours(
+/// How past days read a moved routine: the settle buffer (`settle_days`)
+/// and the current tracking day.
+#[derive(Clone, Copy, Debug)]
+pub struct Settle {
+    pub days: u32,
+    pub today: NaiveDate,
+}
+
+impl Settle {
+    pub fn new(config: &crate::config::Config, today: NaiveDate) -> Self {
+        Self {
+            days: config.settle_days,
+            today,
+        }
+    }
+
+    /// The day whose assignment `day` reads: a move re-stamps the sessions of
+    /// the last `settle_days` days, so day `d` follows every move made by
+    /// `d + settle_days` (and never one after today).
+    fn as_of(self, day: NaiveDate) -> NaiveDate {
+        day.checked_add_days(Days::new(u64::from(self.days)))
+            .unwrap_or(day)
+            .min(self.today)
+            .max(day)
+    }
+}
+
+/// The project a goal's scope belonged to on a given day. A project scope is
+/// fixed and an epic never changes project; a routine is read from its
+/// history as it stood when that day settled, like its sessions' stored
+/// assignment, so a move recolours only days inside the settle buffer.
+/// A routine's history (oldest first) and its current project.
+type RoutineHistory = (
+    Vec<(NaiveDate, salah_domain::tracking::Item)>,
+    Option<String>,
+);
+
+pub(crate) struct ScopeProject {
+    fixed: Option<String>,
+    routine: Option<RoutineHistory>,
+    settle: Settle,
+}
+
+impl ScopeProject {
+    pub(crate) fn load(store: &Store, scope: &Scope, settle: Settle) -> Result<Self, Error> {
+        let routine = match &scope.item_id {
+            Some(id) => Some((
+                store.item_history(id)?,
+                store.item(id)?.and_then(|item| item.project_id),
+            )),
+            None => None,
+        };
+        Ok(Self {
+            fixed: if routine.is_some() {
+                None
+            } else {
+                store.goal_scope_project(scope)?
+            },
+            routine,
+            settle,
+        })
+    }
+
+    pub(crate) fn on(&self, day: NaiveDate) -> Option<&str> {
+        let Some((history, current)) = &self.routine else {
+            return self.fixed.as_deref();
+        };
+        let at = self.settle.as_of(day);
+        history
+            .iter()
+            .find(|(until, _)| *until > at)
+            .map(|(_, item)| item.project_id.as_deref())
+            .unwrap_or(current.as_deref())
+    }
+}
+
+fn is_all_work(scope: &Scope) -> bool {
+    scope.project_id.is_none() && scope.epic_id.is_none() && scope.item_id.is_none()
+}
+
+/// The project that colours a day (`None`: an all-work goal).
+pub(crate) type Colouring = Option<String>;
+
+/// The states of the day goals that colour each day in `from..=to` (from
+/// Day 1 on), each with the member project it counts for: goals whose scope
+/// lay inside a project in the horizon that day, plus all-work day goals.
+pub(crate) fn colouring_states(
     store: &Store,
     h: &Horizon,
     from: NaiveDate,
     to: NaiveDate,
-) -> Result<BTreeMap<NaiveDate, (Option<Colour>, bool)>, Error> {
+    settle: Settle,
+) -> Result<BTreeMap<NaiveDate, Vec<(Colouring, State)>>, Error> {
     let from = from.max(h.start_day);
-    let mut by_day: BTreeMap<NaiveDate, Vec<State>> = BTreeMap::new();
+    let mut by_day: BTreeMap<NaiveDate, Vec<(Colouring, State)>> = BTreeMap::new();
     if from > to {
-        return Ok(BTreeMap::new());
+        return Ok(by_day);
     }
     let mut day = from;
     while day <= to {
@@ -233,30 +317,46 @@ pub fn colours(
         if g.period != Period::Day {
             continue;
         }
-        let all_work =
-            g.scope.project_id.is_none() && g.scope.epic_id.is_none() && g.scope.item_id.is_none();
-        let project = store.goal_scope_project(&g.scope)?;
-        if !all_work && project.is_none() {
-            continue;
-        }
+        let all_work = is_all_work(&g.scope);
+        let project = ScopeProject::load(store, &g.scope, settle)?;
         for (day, state) in crate::goals::day_states(store, &g, from, to)? {
-            let counts = all_work
-                || members
-                    .iter()
-                    .any(|m| Some(&m.project_id) == project.as_ref() && m.covers(day));
-            if counts && let Some(states) = by_day.get_mut(&day) {
-                states.push(state);
+            let counted = if all_work {
+                Some(None)
+            } else {
+                project
+                    .on(day)
+                    .filter(|p| members.iter().any(|m| m.project_id == *p && m.covers(day)))
+                    .map(|p| Some(p.to_owned()))
+            };
+            if let Some(owner) = counted
+                && let Some(states) = by_day.get_mut(&day)
+            {
+                states.push((owner, state));
             }
         }
     }
+    Ok(by_day)
+}
+
+/// The colour of each day in `from..=to` (from Day 1 on): the worst state
+/// over the day goals active that day whose scope lies inside a project in
+/// the horizon that day, plus all-work day goals. Excused days and days
+/// without a scoring goal have no colour.
+pub fn colours(
+    store: &Store,
+    h: &Horizon,
+    from: NaiveDate,
+    to: NaiveDate,
+    settle: Settle,
+) -> Result<BTreeMap<NaiveDate, (Option<Colour>, bool)>, Error> {
     let excused = store.excused_days(from, to)?;
-    Ok(by_day
+    Ok(colouring_states(store, h, from, to, settle)?
         .into_iter()
         .map(|(day, states)| {
             let colour = if excused.contains(&day) {
                 (None, false)
             } else {
-                day_colour(states)
+                day_colour(states.into_iter().map(|(_, state)| state))
             };
             (day, colour)
         })
@@ -271,25 +371,41 @@ pub struct DaySummary {
     pub colour: Option<Colour>,
     pub over: bool,
     pub excused: bool,
+    /// The day's excuse (reason and note), also before Day 1.
+    pub excuse: Option<ExcusedDay>,
     pub streak: u32,
 }
 
 /// The summary of `day` in the active horizon; `None` without one.
-pub fn day_summary(store: &Store, day: NaiveDate) -> Result<Option<DaySummary>, Error> {
+pub fn day_summary(
+    store: &Store,
+    day: NaiveDate,
+    settle: Settle,
+) -> Result<Option<DaySummary>, Error> {
     let Some(h) = store.active_horizon()? else {
         return Ok(None);
     };
-    summary(store, &h, day).map(Some)
+    summary(store, &h, day, settle).map(Some)
 }
 
-fn summary(store: &Store, h: &Horizon, day: NaiveDate) -> Result<DaySummary, Error> {
+pub(crate) fn summary(
+    store: &Store,
+    h: &Horizon,
+    day: NaiveDate,
+    settle: Settle,
+) -> Result<DaySummary, Error> {
+    let excuse = store.excused_day(day)?;
     if day < h.start_day {
-        return Ok(DaySummary::default());
+        return Ok(DaySummary {
+            excused: excuse.is_some(),
+            excuse,
+            ..DaySummary::default()
+        });
     }
-    let (colour, over) = colours(store, h, day, day)?
+    let (colour, over) = colours(store, h, day, day, settle)?
         .remove(&day)
         .unwrap_or_default();
-    let excused = !store.excused_days(day, day)?.is_empty();
+    let excused = excuse.is_some();
     let today = StreakDay { colour, excused };
     Ok(DaySummary {
         day: Some(h.day_number(day)),
@@ -297,13 +413,20 @@ fn summary(store: &Store, h: &Horizon, day: NaiveDate) -> Result<DaySummary, Err
         colour,
         over,
         excused,
-        streak: streak(store, h, day, today)?,
+        excuse,
+        streak: streak(store, h, day, today, settle)?,
     })
 }
 
 /// Closed days are read back from the day before `day` in chunks until a red
 /// one or Day 1.
-fn streak(store: &Store, h: &Horizon, day: NaiveDate, today: StreakDay) -> Result<u32, Error> {
+fn streak(
+    store: &Store,
+    h: &Horizon,
+    day: NaiveDate,
+    today: StreakDay,
+    settle: Settle,
+) -> Result<u32, Error> {
     let mut closed = Vec::new();
     let mut end = day.pred_opt();
     while let Some(to) = end.filter(|d| *d >= h.start_day) {
@@ -312,7 +435,7 @@ fn streak(store: &Store, h: &Horizon, day: NaiveDate, today: StreakDay) -> Resul
             .unwrap_or(h.start_day)
             .max(h.start_day);
         let excused = store.excused_days(from, to)?;
-        let chunk = colours(store, h, from, to)?;
+        let chunk = colours(store, h, from, to, settle)?;
         let mut red = false;
         for (d, (colour, _)) in chunk.into_iter().rev() {
             red = colour == Some(Colour::Red) && !excused.contains(&d);
@@ -361,12 +484,17 @@ pub struct StatusParts {
     pub summary: DaySummary,
 }
 
-pub fn status(store: &Store, today: NaiveDate) -> Result<StatusParts, Error> {
+pub fn status(store: &Store, today: NaiveDate, settle: Settle) -> Result<StatusParts, Error> {
     store.read_snapshot(|store| {
         let Some(h) = store.active_horizon()? else {
+            let excuse = store.excused_day(today)?;
             return Ok(StatusParts {
                 horizon: None,
-                summary: DaySummary::default(),
+                summary: DaySummary {
+                    excused: excuse.is_some(),
+                    excuse,
+                    ..DaySummary::default()
+                },
             });
         };
         let mut nearest: Option<StatusCheckpoint> = None;
@@ -384,7 +512,7 @@ pub fn status(store: &Store, today: NaiveDate) -> Result<StatusParts, Error> {
                 });
             }
         }
-        let summary = summary(store, &h, today)?;
+        let summary = summary(store, &h, today, settle)?;
         Ok(StatusParts {
             horizon: Some(StatusHorizon {
                 id: h.id.clone(),
@@ -693,4 +821,62 @@ pub fn leave(
         memberships: vec![m],
         ..Written::default()
     })
+}
+
+/// Excuses `day` (sick, travel, other), or changes the reason and note of
+/// its excuse. An excused day is neutral for every day goal and skipped by
+/// the streak; week and month goals scale their tiers by the non-excused
+/// share of the period. Work done that day still counts in every total.
+#[allow(clippy::too_many_arguments)]
+pub fn excuse(
+    tx: &WriteTx<'_>,
+    day: NaiveDate,
+    reason: Reason,
+    note: Option<String>,
+    expected: Option<i64>,
+    now: DateTime<Utc>,
+    ids: &dyn IdGenerator,
+) -> Result<ExcusedDay, Error> {
+    let note = note
+        .filter(|n| !n.trim().is_empty())
+        .map(|n| label("note", &n, EXCUSE_NOTE_MAX))
+        .transpose()?;
+    let mut x = match tx.excused_day(day)? {
+        Some(x) => {
+            ensure_version("excused day", &x.id, x.version, expected)?;
+            x
+        }
+        None => ExcusedDay {
+            id: ids.new_id(),
+            day,
+            reason,
+            note: None,
+            created_at: now,
+            updated_at: now,
+            deleted_at: None,
+            version: 1,
+        },
+    };
+    x.reason = reason;
+    x.note = note;
+    x.updated_at = now;
+    tx.put_excused_day(&mut x)?;
+    Ok(x)
+}
+
+/// Removes the excuse of `day`; returns its id.
+pub fn unexcuse(
+    tx: &WriteTx<'_>,
+    day: NaiveDate,
+    expected: Option<i64>,
+    now: DateTime<Utc>,
+) -> Result<String, Error> {
+    let mut x = tx
+        .excused_day(day)?
+        .ok_or_else(|| not_found("excused day", &day.to_string()))?;
+    ensure_version("excused day", &x.id, x.version, expected)?;
+    x.updated_at = now;
+    x.deleted_at = Some(now);
+    tx.put_excused_day(&mut x)?;
+    Ok(x.id)
 }

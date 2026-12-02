@@ -182,11 +182,15 @@ fn mutations_are_exactly_the_writing_methods() {
         || *m == "project.join"
         || *m == "project.leave"
         || *m == "project.membership_edit"
+        || *m == "day.excuse"
+        || *m == "day.unexcuse"
         || m.starts_with("session.")
         || m.starts_with("prayer.")
         || *m == "config.set"));
     assert!(!Dispatcher::is_mutation("status.get"));
     assert!(!Dispatcher::is_mutation("horizon.get"));
+    assert!(!Dispatcher::is_mutation("report.day"));
+    assert!(!Dispatcher::is_mutation("report.week"));
     for removed in [
         "entry.done",
         "entry.undo",

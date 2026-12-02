@@ -95,8 +95,12 @@ store-wide counter, never a precondition.
 | Method | Params | Result | Errors | Idempotent | Version-checked |
 |---|---|---|---|---|---|
 | `hello` | `protocol[]`, `client`, `actor?` | `protocol`, `server`, `capabilities`, `revision` | protocol | — | — |
-| `status.get` | — | `Status`: prayer projection, `planner` (today's rows), `running: SessionView\|null`, `prompt: [PromptMetric]`, `goals: [GoalView]` (as `goals.list` for the current tracking day), `reminders: [DueReminder]`, `horizon: {id, start_day, block_days, day, block, starts_in, next_checkpoint: {membership_id, project: {id,name,color}, goal_day, date, days_left, final}\|null}\|null`, `day_colour: "red"\|"yellow"\|"green"\|null`, `day_over`, `streak` | config, source, storage | — | — |
-| `day.get` | `date?` | `DayPlan`: prayers, blocks with `capacity_minutes`/`planned_minutes`/`actual_minutes`/`unplanned_minutes` and rows, `open`, `fulfilment`, `horizon: {day, block, colour, over, excused, streak}\|null` | validation, source, storage | — | — |
+| `status.get` | — | `Status`: prayer projection, `planner` (today's rows), `running: SessionView\|null`, `prompt: [PromptMetric]`, `goals: [GoalView]` (as `goals.list` for the current tracking day), `reminders: [DueReminder]`, `horizon: {id, start_day, block_days, day, block, starts_in, next_checkpoint: {membership_id, project: {id,name,color}, goal_day, date, days_left, final}\|null}\|null`, `day_colour: "red"\|"yellow"\|"green"\|null`, `day_over`, `streak`, `excused: ExcusedDay\|null` (today's excuse, with or without a horizon) | config, source, storage | — | — |
+| `day.get` | `date?` | `DayPlan`: prayers, blocks with `capacity_minutes`/`planned_minutes`/`actual_minutes`/`unplanned_minutes` and rows, `open`, `fulfilment`, `horizon: {day, block, colour, over, excused, excuse: ExcusedDay\|null, streak}\|null`, `excused: ExcusedDay\|null` | validation, source, storage | — | — |
+| `day.excuse` | `op_id`, `day?` (default today), `reason` (`sick`/`travel`/`other`), `note?` (≤ 500; omitted or blank clears it), `expected_version?` (when the day is already excused) | mutation result (`changed.excused_days`: the created row, or the day's row with the new reason and note) | validation, conflict, storage | yes | optional |
+| `day.unexcuse` | `op_id`, `day?` (default today), `expected_version?` | mutation result (`changed.deleted`: the excuse's id) | validation, not_found (day not excused), conflict, storage | yes | optional |
+| `report.day` | `day?` (default today) | `DayReport` (below) | validation, storage | — | — |
+| `report.week` | `week?` (any day of the week, default today) | `WeekReport` (below) | validation, storage | — | — |
 | `items.list` | `include_ended?`, `include_paused?` (both default false) | `[ItemView]`, the backlog last | storage | — | — |
 | `backlog.list` | `project_id?`, `tag_id?` (each also `"none"`) | `[ItemView + project: {id,name,color,tag_ids}\|null + resources: {notes,links,reminders}]` in backlog order | not_found, storage | — | — |
 | `resources.list` | Exactly one of `item_id` or `epic_id` | `[Resource]` in position order | validation, not_found, storage | — | — |
@@ -104,8 +108,8 @@ store-wide counter, never a precondition.
 | `resource.edit` | `op_id`, `id`, `title?`, `body?`, `url?`, `remind_at?`, `done?`, `expected_version?` | mutation result (`changed.resources`) | validation, not_found, conflict, storage | yes | yes |
 | `resource.remove` | `op_id`, `id`, `expected_version?` | mutation result (`changed.deleted`) | not_found, conflict, storage | yes | yes |
 | `stats.get` | `from,to` or `days?` (default 30, max 730), `tag_id?`, `project_id?`, `epic_id?`, `item_id?` (each also `"none"`), `minutes_min?`, `minutes_max?`, `values?: {metric_id: {min?, max?}}` | `range`, `filter`, `days` (with `unplanned_minutes`, nullable `fulfilment_ratio`), `series` (minutes first), `projects`, `epics`, `tags`, `blocks`, `totals` | validation, not_found, storage | — | — |
-| `stats.table` | `stats.get`'s range and filter (including the session bounds), `group?` (`week` default, `day`, `block`, `project`, `epic`, `tag`, `item`) | `range`, `filter`, `group`, `columns`, `rows`, `totals` | validation, not_found, storage | — | — |
-| `stats.series` | `stats.get`'s range and filter (including the session bounds), `interval?` (`day` default, `week`), `split?` (`block`, `project`, `epic`, `tag`, `item`), `measures: [id]` (required, non-empty: `minutes`, `sessions`, a metric id or `distractions_per_hour`) | `range`, `filter`, `interval`, `split`, `periods`, `series` | validation (empty `measures`, range over 730 days), not_found (unknown measure), storage | — | — |
+| `stats.table` | `stats.get`'s range and filter (including the session bounds), `group?` (`week` default, `day`, `month`, `block`, `project`, `epic`, `tag`, `item`) | `range`, `filter`, `group`, `columns`, `rows`, `totals` | validation, not_found, storage | — | — |
+| `stats.series` | `stats.get`'s range and filter (including the session bounds), `interval?` (`day` default, `week`, `month`), `split?` (`block`, `project`, `epic`, `tag`, `item`), `measures: [id]` (required, non-empty: `minutes`, `sessions`, a metric id or `distractions_per_hour`) | `range`, `filter`, `interval`, `split`, `periods`, `series` | validation (empty `measures`, range over 730 days), not_found (unknown measure), storage | — | — |
 | `insights.get` | `stats.get` range and filters (including session bounds) | `{all_work_minutes, by_block, by_hour, by_weekday, distractions_by_week, best, hardest, on_plan, block_matrix}` | validation, not_found, storage | — | — |
 | `routines.activity` | `from`, `to`, `limit?` (default 500, 1–500), `before?` | `{rows: [{item_id, day, minutes, done}], next: cursor\|null}` | validation, storage | — | — |
 | `notes.list` | `stats.get` range and filters (including session bounds), `q?`, `kind?` (`all` default, `main`, `entry`), `limit?` (default 50, 1–100), `before?` (a previous `next`) | `{rows, next, total}` | validation, not_found, storage | — | — |
@@ -153,7 +157,7 @@ store-wide counter, never a precondition.
 | `review.notes` | `week` (Monday, YYYY-MM-DD), `query`, `limit?`, `after?` | `rows` of matching session notes, `next` cursor or null | validation, storage | — | — |
 | `session.notes` | `id` (session), `limit?`, `after?` | `notes` of live timestamped entries, `next` cursor or null | validation, not_found, storage | — | — |
 | `goals.list` | `at?` (a tracking day, default today), `include_ended?` (default false) | `[GoalView]` in position order: goals active on `at` (with `include_ended`, every goal started by `at`) | validation, storage | — | — |
-| `goals.history` | `id`, `from`, `to` (at most 730 days) | `[{from, to, value, state, floor, target, ceiling}]`, oldest first, through today's period; a routine's day goal lists only the routine's scheduled days | validation, not_found, storage | — | — |
+| `goals.history` | `id`, `from`, `to` (at most 730 days) | `[{from, to, value, state, floor, target, ceiling, excused_days}]`, oldest first, through today's period; a routine's day goal lists only the routine's scheduled days | validation, not_found, storage | — | — |
 | `goal.add` | `op_id`, at most one of `project_id` / `epic_id` / `item_id` (a routine; none: all work), `period` (`day`/`week`/`month`), `metric_id?` (none: minutes), `direction?` (`at_least` default, or `at_most`), `floor?` (`at_least` only, 0 ≤ floor ≤ target), `target` (finite, > 0), `ceiling?` (≥ target) | mutation result (`changed.goals`; a routine whose planned minutes the goal takes over in `changed.items`) | validation, not_found, storage | yes | no |
 | `goal.edit` | `op_id`, `id`, `floor?`, `target`, `ceiling?` (the full tier; an omitted floor or ceiling is none), `expected_version?` | mutation result (`changed.goals`: the same goal, version bumped) | validation, not_found, conflict, storage | yes | yes |
 | `goal.end` | `op_id`, `id`, `expected_version?` | mutation result (`changed.goals`) | validation, not_found, conflict, storage | yes | yes |
@@ -170,7 +174,7 @@ shapes for clients.
 A mutation result is `{revision, op_id, changed}`. `changed` always carries
 every list — `items` (`ItemView`: the stored item plus `schedule_text` and
 `next_occurrence`), `sessions` (`SessionView`), `projects`, `epics`, `resources`, `goals` (`GoalView`),
-`horizons` (`Horizon`), `memberships` (`Membership`), `tags`, `metrics`,
+`horizons` (`Horizon`), `memberships` (`Membership`), `excused_days` (`ExcusedDay`), `tags`, `metrics`,
 `marks`, and `deleted` (removed ids) — so clients never guard for a missing key.
 
 ## Shapes
@@ -325,7 +329,8 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   while active), `position`, sync fields, the tier in force for the viewed period
   (`floor`, `target`, `ceiling`; `floor` and `ceiling` may be `null`), and
   `progress: {from, to, value, state}` for the period containing the requested day
-  (clamped to the goal's own span). The `scope_label` field is the task title,
+  (clamped to the goal's own span), and `excused_days` (excused days in that period;
+  the tiers shown are already scaled for them). The `scope_label` field is the task title,
   epic name or project name, or `null` for all work. Ended goals also read the
   stored label, including after the scope is removed. A `day` period is the
   tracking day (the Sleep boundary, the same `day` sessions carry); a `week` runs
@@ -344,7 +349,8 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   `at_most` (no floor; `target` is the green limit, `ceiling` the yellow limit):
   `green` at or below the target, `yellow` at or below the ceiling, `red` above
   (above the target without a ceiling). `none`: a metric goal with no recorded
-  value. `paused`: the scope's project is paused in the period. A routine's day
+  value. `paused`: the scope's project is paused in the period, or every day of
+  the period is excused (a day goal's excused day). A routine's day
   goal has periods only on the routine's scheduled days (as the routine stood
   that day); `goals.list` shows it with `state: "none"` on other days.
 - `goal.add` starts the goal at the current period's first day with one tier
@@ -400,7 +406,10 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   the displayed mean. Exact equality with the target is `green` in both directions.
 - `review.get.summary` reports minutes by stored assignment in `by_project`
   and `by_epic`, the week's `all_work_minutes`, goal periods that reached their
-  target (`green` or `over`) in `goals_met`, and the current
+  target (`green` or `over`) in `goals_met`, every goal live in the week in `goals`
+  (`GoalView` at the week's last day so far, plus `periods`: each scored period of the
+  week through today as a `goals.history` row, and `counts: {red, yellow, green, over,
+  none, paused}` over them; full count `goals_count`), and the current
   `open_backlog_count`. The arrays have full row counts `by_project_count`,
   `by_epic_count` and `goals_met_count`. Each array has a 128 KiB encoded budget.
   The current and previous weekly distraction rates (`distractions_per_hour` and
@@ -479,8 +488,10 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   checkpoint of every open span, oldest first. `status.get.horizon.next_checkpoint` is
   the nearest `next_checkpoint` over open spans.
 - **Day colour**: the worst state over the day goals active that day whose scope (the
-  project, an epic's project or a routine's current project) is a project in the horizon
-  that day (`joined_on ≤ d ≤ left_on`), plus every all-work day goal. `red` < `yellow` <
+  project, an epic's project, or the routine's project as it stood on day `d +
+  settle_days`, capped at today — the same day its sessions' stored assignment settled,
+  so moving a routine recolours only days inside the settle buffer) is a project in the
+  horizon that day (`joined_on ≤ d ≤ left_on`), plus every all-work day goal. `red` < `yellow` <
   `green`; `over` counts as green and sets `day_over`/`over`. `none` (a metric goal without
   a value, or a routine's unscheduled day) and `paused` are neutral; no scoring goal, an
   excused day or a day before Day 1 has colour null. Projects outside the horizon (Work)
@@ -490,6 +501,42 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   (neither counts nor breaks). Today adds 1 once its colour is not red and never breaks
   the streak before it ends. `day.get.horizon.streak` reads the same rule with the
   requested day as "today". 0 without a horizon or before Day 1.
+- **Excused days** (slice 1.3). `ExcusedDay {id, day, reason: "sick"|"travel"|"other",
+  note, created_at, updated_at, deleted_at, version}`, one live row per day. An excused
+  day is `paused` for every day goal (`excused_days: 1`), has colour null and is skipped
+  by the streak. A week or month goal's `floor`, `target` and `ceiling` scale by
+  `non-excused days / days in period` (420 with 2 of 7 days excused reads 300); a fully
+  excused period is `paused`. Work done that day still counts in every total, report and
+  statistic. `day.excuse` on an excused day changes its reason and note (version +1).
+  CLI: `salah day excuse [YYYY-MM-DD] --reason sick|travel|other [--note TEXT]`, `salah
+  day unexcuse [YYYY-MM-DD]`.
+- **Reports** (slice 1.2) read the same session rows as `stats.table`: each project's
+  `minutes`/`sessions` are the `stats.table` `group: "project"` row over the same range
+  (0 without one), `distractions_per_hour` the row's value, and `all_work.minutes` the
+  range's minutes without projects excluded from all work (`stats.get.totals.all_work_minutes`).
+  Projects are the horizon members whose span covers the day (any day of the week), in
+  position order; non-members (Work) are left out. A goal belongs to the member project
+  its scope lay in on the report's day (as for the day colour); all-work goals go to
+  `all_work.goals`. CLI: `salah report day|week [YYYY-MM-DD] [--json]`.
+  - `DayReport {day, available, horizon: {day, block, colour, over, excused, excuse,
+    streak} | null, projects: [ProjectDay], all_work: {minutes, goals: [GoalView]}}`.
+    `available`: a horizon is active and `day` is Day 1 or later. `ProjectDay
+    {membership_id, project: {id, name, color}, kind, goal_day, minutes, sessions, goals:
+    [GoalView] (day goals of the project, its epics and routines, viewed at the day),
+    colour, over (the project's own worst state), planned_minutes, routines: [PlanRow],
+    tasks: [PlanRow]}`. Plan rows come from the day's plan (the frozen snapshot of a past
+    day): `PlanRow {item_id, title, planned_minutes, minutes (the item's sessions that
+    day), done (a tick that day)}`, grouped by the project the line was planned under.
+  - `WeekReport {week (Monday), to (Sunday), available, days: [{date, day, colour, over,
+    excused}], colours: ColourCounts, projects: [ProjectWeek], all_work: {minutes, goals}}`.
+    `available` is true once the horizon has completed its first week (today ≥ Day 8);
+    the data is returned either way and clients hide the report until then. `days` covers
+    the week's days from Day 1 through today. `ColourCounts {red, yellow, green (over
+    included), over, none, excused}`. `ProjectWeek {membership_id, project, kind,
+    planned_minutes (plan lines of the project over the week's seven days), minutes,
+    sessions, distractions_per_hour, goals: [GoalView] (week goals), colours:
+    ColourCounts}`; a project's colour on a day is the worst state of its own day goals,
+    counted over the member days so far.
 - Items carry `outcome_test` (default false): only a one-time task with a project
   may be marked; its sessions' values are outcome-test results and its minutes
   count toward the project as usual. CLI: `salah item add … --outcome-test`,
@@ -509,7 +556,9 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   weighing 1; `sum` metrics add up.
   - `week`: every Monday-first week touching the range, oldest first, keyed by ISO
     week (`2031-W20`) with `from`/`to` clipped to the range, empty weeks included
-    with zeros and nulls. `day`: every day, keyed by date.
+    with zeros and nulls. `day`: every day, keyed by date. `month`: every calendar
+    month touching the range, keyed `2031-05`, `from`/`to` clipped to the range,
+    labelled `May 2031` when whole (else the clipped span, `20–30 Apr 2031`).
   - `project`, `epic`, `tag`, `item`: only keys with sessions, most minutes first; `from`/`to`
     are `null`. Unassigned work is the row `key: "none"` ("No project", "No epic", "No tag",
     "No task", `color: null`), so the rows cover every session in scope. A tag row
@@ -536,8 +585,9 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
 - `stats.series` feeds the Trends line chart and aggregates exactly like `stats.table`
   (same filters, minute weighting, rollups, `distractions_per_hour`, `key: "none"`). One
   series per (split key x measure), in split-key order then `measures` order (duplicate
-  ids are dropped). `periods` lists each day, or each Monday-first week's first day
-  (the first week clipped to `from`). A series is `{key, label, color, measure, unit,
+  ids are dropped). `periods` lists each day, each Monday-first week's first day
+  (the first week clipped to `from`), or each calendar month's first day (the first
+  month clipped to `from`). A series is `{key, label, color, measure, unit,
   scale_max, points: [{value, sessions}]}` with one point per period. `value` is `null`
   for a period without data, except `minutes` and `sessions`, which are 0; `sessions`
   counts the sessions behind the point. Without `split`, `key` is `"all"`, `label` the
@@ -792,7 +842,7 @@ Notifications have no `id`:
 `changed` is an invalidation, not a patch: refetch `status.get` or `day.get`.
 `days` and `op_id` may be omitted; each scope is one of `items`, `sessions`,
 `projects`, `epics`, `resources`, `goals`, `reviews`, `horizon` (the horizon and its
-member spans), `tags`, `metrics`, `marks`, `config`. The daemon emits these from its `data_version` watcher; a
+member spans), `excused_days`, `tags`, `metrics`, `marks`, `config`. The daemon emits these from its `data_version` watcher; a
 notification may cover more than one commit observed in the same poll, so
 clients treat its `revision` as the newest state to fetch and de-duplicate by
 revision.

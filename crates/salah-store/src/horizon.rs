@@ -6,12 +6,27 @@ use rusqlite::{Row, params};
 use salah_domain::{
     error::Error,
     goal::Scope,
-    horizon::{Horizon, Membership},
+    horizon::{ExcusedDay, Horizon, Membership},
 };
 use std::collections::BTreeSet;
 
 /// The change-log entity of `horizons` and `horizon_projects` rows.
 pub const ENTITY: &str = "horizon";
+/// The change-log entity of `excused_days` rows.
+pub const EXCUSED_ENTITY: &str = "excused_days";
+
+fn excused_day(row: &Row) -> rusqlite::Result<ExcusedDay> {
+    Ok(ExcusedDay {
+        id: row.get("id")?,
+        day: codec::get_day(row, "day")?,
+        reason: codec::get_name(row, "reason")?,
+        note: row.get("note")?,
+        created_at: codec::get_timestamp(row, "created_at")?,
+        updated_at: codec::get_timestamp(row, "updated_at")?,
+        deleted_at: codec::get_optional_timestamp(row, "deleted_at")?,
+        version: row.get("version")?,
+    })
+}
 
 fn horizon(row: &Row) -> rusqlite::Result<Horizon> {
     Ok(Horizon {
@@ -118,6 +133,15 @@ impl Store {
             .collect())
     }
 
+    /// The live excuse of `day`, if any.
+    pub fn excused_day(&self, day: NaiveDate) -> Result<Option<ExcusedDay>, Error> {
+        self.one(
+            "SELECT * FROM excused_days WHERE deleted_at IS NULL AND day=?1",
+            [codec::day(day)],
+            excused_day,
+        )
+    }
+
     /// `(checkpoint, decision)` already recorded for a span, by goal day.
     pub fn checkpoint_decisions(&self, membership_id: &str) -> Result<Vec<(u32, String)>, Error> {
         self.all(
@@ -149,6 +173,30 @@ impl Store {
 }
 
 impl WriteTx<'_> {
+    /// Inserts or updates an excused day and sets its new version.
+    pub fn put_excused_day(&self, x: &mut ExcusedDay) -> Result<(), Error> {
+        let (version, op) = self.next_version("excused_days", &x.id, x.deleted_at)?;
+        self.execute(
+            "INSERT INTO excused_days (id, day, reason, note, created_at, updated_at, deleted_at,
+                version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(id) DO UPDATE SET reason=excluded.reason, note=excluded.note,
+                updated_at=excluded.updated_at, deleted_at=excluded.deleted_at,
+                version=excluded.version",
+            params![
+                x.id,
+                codec::day(x.day),
+                codec::name(&x.reason),
+                x.note,
+                codec::timestamp(x.created_at),
+                codec::timestamp(x.updated_at),
+                x.deleted_at.map(codec::timestamp),
+                version
+            ],
+        )?;
+        x.version = self.log_change(EXCUSED_ENTITY, &x.id, op, version)?;
+        Ok(())
+    }
+
     /// Inserts or updates the horizon and sets its new version.
     pub fn put_horizon(&self, h: &mut Horizon) -> Result<(), Error> {
         salah_domain::horizon::Horizon::validate_block_days(h.block_days)?;

@@ -31,6 +31,8 @@ pub enum Group {
     #[default]
     Week,
     Day,
+    /// Calendar months clipped to the range.
+    Month,
     Block,
     Project,
     Epic,
@@ -64,12 +66,12 @@ pub struct Column {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Row {
-    /// The week (`2031-W20`), day, or the project, tag or item id; `"none"`
+    /// The week (`2031-W20`), day, month (`2031-05`), or the project, tag or item id; `"none"`
     /// for unassigned work. It is a valid filter value for the same dimension.
     pub key: String,
     pub label: String,
     pub color: Option<String>,
-    /// The days a week or day row covers, clipped to the range.
+    /// The days a week, day or month row covers, clipped to the range.
     pub from: Option<NaiveDate>,
     pub to: Option<NaiveDate>,
     pub minutes: i64,
@@ -110,6 +112,7 @@ pub fn table(
         Group::Block => blocks::buckets(&sessions, &windows),
         Group::Week => dated(&everything, weeks(&range)),
         Group::Day => dated(&everything, days(&range)),
+        Group::Month => dated(&everything, months(&range)),
         Group::Project => keyed(&sessions, |s| vec![project_key(s)]),
         Group::Epic => keyed(&sessions, |s| vec![epic_key(s)]),
         Group::Tag => keyed(&sessions, |s| tag_keys(s, &tags)),
@@ -371,6 +374,31 @@ pub(super) fn weeks(range: &Range) -> Vec<(String, String, NaiveDate, NaiveDate)
         from = to + Days::new(1);
     }
     weeks
+}
+
+/// Calendar months clipped to the range, keyed `2031-05`.
+pub(super) fn months(range: &Range) -> Vec<(String, String, NaiveDate, NaiveDate)> {
+    let mut months = Vec::new();
+    let mut from = range.from;
+    while from <= range.to {
+        let first = from.with_day(1).unwrap_or(from);
+        let last = first
+            .checked_add_months(chrono::Months::new(1))
+            .and_then(|d| d.pred_opt())
+            .unwrap_or(range.to);
+        let to = last.min(range.to);
+        let label = if from == first && to == last {
+            first.format("%B %Y").to_string()
+        } else {
+            span_label(from, to)
+        };
+        months.push((first.format("%Y-%m").to_string(), label, from, to));
+        match to.succ_opt() {
+            Some(next) => from = next,
+            None => break,
+        }
+    }
+    months
 }
 
 pub(super) fn days(range: &Range) -> Vec<(String, String, NaiveDate, NaiveDate)> {

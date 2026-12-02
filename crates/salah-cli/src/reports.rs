@@ -328,3 +328,41 @@ pub fn notes(local: &mut Local<'_>, command: NotesCommand) -> Result<(), String>
     let result = local.call("notes.list", Value::Object(params))?;
     crate::tracking::print(&args.output, &result, crate::render::pretty)
 }
+
+#[derive(Subcommand)]
+pub enum ReportCommand {
+    /// Each horizon project's day: minutes against its day goals, planned vs done
+    Day(ReportArgs),
+    /// Each horizon project's week: planned vs done, week goals, day colours
+    Week(ReportArgs),
+}
+
+#[derive(Args)]
+pub struct ReportArgs {
+    /// The day, or any day of the week (default today)
+    #[arg(value_name = "YYYY-MM-DD")]
+    date: Option<String>,
+    #[command(flatten)]
+    output: crate::tracking::Output,
+}
+
+pub fn report(local: &mut Local<'_>, command: ReportCommand) -> Result<(), String> {
+    match command {
+        ReportCommand::Day(a) => {
+            let mut params = Map::new();
+            if let Some(date) = a.date {
+                params.insert("day".into(), json!(date));
+            }
+            let result = local.call("report.day", Value::Object(params))?;
+            crate::tracking::print(&a.output, &result, crate::render::report_day)
+        }
+        ReportCommand::Week(a) => {
+            let mut params = Map::new();
+            if let Some(date) = a.date {
+                params.insert("week".into(), json!(date));
+            }
+            let result = local.call("report.week", Value::Object(params))?;
+            crate::tracking::print(&a.output, &result, crate::render::report_week)
+        }
+    }
+}

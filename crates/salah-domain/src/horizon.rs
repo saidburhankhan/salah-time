@@ -52,6 +52,32 @@ impl Horizon {
     }
 }
 
+/// Why a day is excused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Reason {
+    Sick,
+    Travel,
+    Other,
+}
+
+/// The longest note on an excused day.
+pub const EXCUSE_NOTE_MAX: usize = 500;
+
+/// A day excused from day goals and the streak; week and month goals scale
+/// their tiers by the period's non-excused days. One live row per day.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ExcusedDay {
+    pub id: String,
+    pub day: NaiveDate,
+    pub reason: Reason,
+    pub note: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub deleted_at: Option<DateTime<Utc>>,
+    pub version: i64,
+}
+
 /// How a project takes part in the horizon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

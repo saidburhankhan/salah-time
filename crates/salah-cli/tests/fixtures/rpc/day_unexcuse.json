@@ -1,0 +1,26 @@
+{
+  "id": 23,
+  "jsonrpc": "2.0",
+  "result": {
+    "changed": {
+      "deleted": [
+        "<id:4>"
+      ],
+      "epics": [],
+      "excused_days": [],
+      "goals": [],
+      "horizons": [],
+      "items": [],
+      "marks": [],
+      "memberships": [],
+      "metrics": [],
+      "projects": [],
+      "resources": [],
+      "reviews": [],
+      "sessions": [],
+      "tags": []
+    },
+    "op_id": "u1",
+    "revision": 19
+  }
+}

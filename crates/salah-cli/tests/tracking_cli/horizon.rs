@@ -335,4 +335,41 @@ fn day_colours_follow_horizon_goals_only_and_red_breaks_the_streak() {
         day.contains("Day 4 · block 1 · green (over) · streak 3"),
         "{day}"
     );
+
+    // Excusing the red 05-20 keeps the streak through it; the work still counts.
+    let excused = f.json_at(
+        &at,
+        &[
+            "day",
+            "excuse",
+            "2031-05-20",
+            "--reason",
+            "sick",
+            "--note",
+            "Flu",
+            "--json",
+        ],
+    );
+    assert_eq!(excused["changed"]["excused_days"][0]["day"], "2031-05-20");
+    let status = f.json_at(&at, &["status", "--json"]);
+    assert_eq!(status["streak"], 5);
+    let text = String::from_utf8(f.run_at(&at, &["report", "day", "2031-05-20"]).stdout).unwrap();
+    assert!(text.contains("excused (sick)"), "{text}");
+    assert!(
+        text.contains("KillingTime  (limit, goal day 6)  70 min"),
+        "{text}"
+    );
+    let report = f.json_at(&at, &["report", "day", "2031-05-20", "--json"]);
+    assert_eq!(report["horizon"]["excused"], true);
+    let week = f.json_at(&at, &["report", "week", "2031-05-20", "--json"]);
+    assert_eq!(week["week"], "2031-05-19");
+    assert_eq!(
+        week["available"], false,
+        "Day 7: the first week is not over"
+    );
+    assert_eq!(week["colours"]["excused"], 1);
+    let text = String::from_utf8(f.run_at(&at, &["report", "week"]).stdout).unwrap();
+    assert!(text.starts_with("Week 2031-05-19 – 2031-05-25"), "{text}");
+    f.json_at(&at, &["day", "unexcuse", "2031-05-20", "--json"]);
+    assert_eq!(f.json_at(&at, &["status", "--json"])["streak"], 1);
 }

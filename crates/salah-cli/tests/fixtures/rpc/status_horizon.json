@@ -85,6 +85,7 @@
     "day": "2031-05-14",
     "day_colour": "yellow",
     "day_over": false,
+    "excused": null,
     "goals": [
       {
         "ceiling": 150.0,
@@ -93,6 +94,7 @@
         "direction": "at_least",
         "ends_on": null,
         "epic_id": null,
+        "excused_days": 0,
         "floor": 15.0,
         "id": "<id:4>",
         "item_id": null,
@@ -121,6 +123,7 @@
         "direction": "at_least",
         "ends_on": null,
         "epic_id": null,
+        "excused_days": 0,
         "floor": null,
         "id": "<id:5>",
         "item_id": null,

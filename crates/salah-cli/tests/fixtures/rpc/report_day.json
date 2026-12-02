@@ -1,0 +1,212 @@
+{
+  "id": 14,
+  "jsonrpc": "2.0",
+  "result": {
+    "all_work": {
+      "goals": [
+        {
+          "ceiling": null,
+          "created_at": "2031-05-01T07:00:00Z",
+          "deleted_at": null,
+          "direction": "at_least",
+          "ends_on": null,
+          "epic_id": null,
+          "excused_days": 0,
+          "floor": null,
+          "id": "<id:1>",
+          "item_id": null,
+          "metric_id": null,
+          "paused": false,
+          "paused_project": null,
+          "period": "day",
+          "position": 4,
+          "progress": {
+            "from": "2031-05-14",
+            "state": "green",
+            "to": "2031-05-14",
+            "value": 175.0
+          },
+          "project_id": null,
+          "scope_label": null,
+          "starts_on": "2031-05-01",
+          "target": 120.0,
+          "updated_at": "2031-05-01T07:00:00Z",
+          "version": 1
+        }
+      ],
+      "minutes": 175
+    },
+    "available": true,
+    "day": "2031-05-14",
+    "horizon": {
+      "block": 1,
+      "colour": "yellow",
+      "day": 14,
+      "excuse": null,
+      "excused": false,
+      "over": false,
+      "streak": 1
+    },
+    "projects": [
+      {
+        "colour": "yellow",
+        "goal_day": 14,
+        "goals": [
+          {
+            "ceiling": 150.0,
+            "created_at": "2031-05-01T07:00:00Z",
+            "deleted_at": null,
+            "direction": "at_least",
+            "ends_on": null,
+            "epic_id": null,
+            "excused_days": 0,
+            "floor": 15.0,
+            "id": "<id:2>",
+            "item_id": null,
+            "metric_id": null,
+            "paused": false,
+            "paused_project": null,
+            "period": "day",
+            "position": 0,
+            "progress": {
+              "from": "2031-05-14",
+              "state": "yellow",
+              "to": "2031-05-14",
+              "value": 55.0
+            },
+            "project_id": "<id:3>",
+            "scope_label": "Quran",
+            "starts_on": "2031-05-01",
+            "target": 60.0,
+            "updated_at": "2031-05-01T07:00:00Z",
+            "version": 1
+          },
+          {
+            "ceiling": null,
+            "created_at": "2031-05-01T07:00:00Z",
+            "deleted_at": null,
+            "direction": "at_least",
+            "ends_on": null,
+            "epic_id": null,
+            "excused_days": 0,
+            "floor": 10.0,
+            "id": "<id:4>",
+            "item_id": "<id:5>",
+            "metric_id": null,
+            "paused": false,
+            "paused_project": null,
+            "period": "day",
+            "position": 1,
+            "progress": {
+              "from": "2031-05-14",
+              "state": "green",
+              "to": "2031-05-14",
+              "value": 25.0
+            },
+            "project_id": null,
+            "scope_label": "Quran after Fajr",
+            "starts_on": "2031-05-01",
+            "target": 20.0,
+            "updated_at": "2031-05-01T07:00:00Z",
+            "version": 1
+          }
+        ],
+        "kind": "growth",
+        "membership_id": "<id:6>",
+        "minutes": 55,
+        "over": false,
+        "planned_minutes": 50,
+        "project": {
+          "color": "#4c8bf5",
+          "id": "<id:3>",
+          "name": "Quran"
+        },
+        "routines": [
+          {
+            "done": false,
+            "item_id": "<id:5>",
+            "minutes": 25,
+            "planned_minutes": 20,
+            "title": "Quran after Fajr"
+          }
+        ],
+        "sessions": 3,
+        "tasks": [
+          {
+            "done": false,
+            "item_id": "<id:7>",
+            "minutes": 20,
+            "planned_minutes": 30,
+            "title": "Read tafsir"
+          }
+        ]
+      },
+      {
+        "colour": null,
+        "goal_day": 14,
+        "goals": [],
+        "kind": "maintenance",
+        "membership_id": "<id:8>",
+        "minutes": 0,
+        "over": false,
+        "planned_minutes": 0,
+        "project": {
+          "color": "#2e7d32",
+          "id": "<id:9>",
+          "name": "Health"
+        },
+        "routines": [],
+        "sessions": 0,
+        "tasks": []
+      },
+      {
+        "colour": "yellow",
+        "goal_day": 14,
+        "goals": [
+          {
+            "ceiling": 60.0,
+            "created_at": "2031-05-01T07:00:00Z",
+            "deleted_at": null,
+            "direction": "at_most",
+            "ends_on": null,
+            "epic_id": null,
+            "excused_days": 0,
+            "floor": null,
+            "id": "<id:10>",
+            "item_id": null,
+            "metric_id": null,
+            "paused": false,
+            "paused_project": null,
+            "period": "day",
+            "position": 3,
+            "progress": {
+              "from": "2031-05-14",
+              "state": "yellow",
+              "to": "2031-05-14",
+              "value": 45.0
+            },
+            "project_id": "<id:11>",
+            "scope_label": "KillingTime",
+            "starts_on": "2031-05-01",
+            "target": 30.0,
+            "updated_at": "2031-05-01T07:00:00Z",
+            "version": 1
+          }
+        ],
+        "kind": "limit",
+        "membership_id": "<id:12>",
+        "minutes": 45,
+        "over": false,
+        "planned_minutes": 0,
+        "project": {
+          "color": "#aa3333",
+          "id": "<id:11>",
+          "name": "KillingTime"
+        },
+        "routines": [],
+        "sessions": 1,
+        "tasks": []
+      }
+    ]
+  }
+}

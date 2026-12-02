@@ -198,10 +198,45 @@ fn stats_table_groups_weeks_and_projects_with_unassigned_rows() {
     );
     assert_eq!(keys(&tagged), [s.quran.as_str()]);
 
+    // Calendar months, the first and last clipped to the range.
+    let months = good(
+        &mut rpc,
+        "stats.table",
+        json!({"from":"2031-04-20","to":"2031-05-14","group":"month"}),
+    );
+    let spans: Vec<_> = months["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["key"].clone(), r["label"].clone(), r["from"].clone()))
+        .collect();
+    assert_eq!(
+        spans,
+        [
+            (
+                json!("2031-04"),
+                json!("20–30 Apr 2031"),
+                json!("2031-04-20")
+            ),
+            (
+                json!("2031-05"),
+                json!("1–14 May 2031"),
+                json!("2031-05-01")
+            )
+        ]
+    );
+    assert_eq!(
+        months["rows"][1]["minutes"],
+        good(
+            &mut rpc,
+            "stats.table",
+            json!({"from":"2031-05-01","to":"2031-05-14"})
+        )["totals"]["minutes"]
+    );
     bad(
         &mut rpc,
         "stats.table",
-        json!({"days":7,"group":"month"}),
+        json!({"days":7,"group":"quarter"}),
         "validation",
         None,
     );
@@ -654,7 +689,7 @@ fn block_reports_share_worked_minutes_with_the_day_bars() {
     assert_eq!(task_row["sessions"].as_array().unwrap().len(), 2);
     assert_eq!(plan["fulfilment"]["actual_minutes"], 30);
 
-    for interval in ["day", "week"] {
+    for interval in ["day", "week", "month"] {
         let trends = good(
             &mut rpc,
             "stats.series",

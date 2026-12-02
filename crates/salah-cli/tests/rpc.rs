@@ -625,3 +625,6 @@ mod session_notes;
 
 #[path = "rpc/horizon_clock.rs"]
 mod horizon_clock;
+
+#[path = "rpc/horizon_reports.rs"]
+mod horizon_reports;

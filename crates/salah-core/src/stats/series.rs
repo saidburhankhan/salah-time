@@ -1,5 +1,5 @@
 //! `stats.series`: the Trends line chart. One series per (split key x
-//! measure), one point per day or Monday-first week of the range. Aggregation
+//! measure), one point per day, Monday-first week or calendar month. Aggregation
 //! is `stats.table`'s own (`table::cells`): the same weighting, rollups,
 //! distractions per hour and `key: "none"` for unassigned work.
 //!
@@ -10,7 +10,7 @@
 
 use super::table::{
     Bucket, Column, ReportData, Sample, cells, columns, dated, days, epic_key, item_key, keyed,
-    project_key, tag_keys, weeks,
+    months, project_key, tag_keys, weeks,
 };
 use super::{Calendar, Filter, Range, blocks, report_scope};
 use crate::{Store, guard::not_found};
@@ -32,6 +32,8 @@ pub enum Interval {
     #[default]
     Day,
     Week,
+    /// Calendar months, the first and last clipped to the range.
+    Month,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,7 +52,8 @@ pub struct Trend {
     pub filter: Filter,
     pub interval: Interval,
     pub split: Option<Split>,
-    /// The first day of each period, clipped to the range for the first week.
+    /// The first day of each period, clipped to the range for the first
+    /// week or month.
     pub periods: Vec<NaiveDate>,
     pub series: Vec<Series>,
 }
@@ -117,6 +120,7 @@ pub fn series(
     let spans = match interval {
         Interval::Day => days(&range),
         Interval::Week => weeks(&range),
+        Interval::Month => months(&range),
     };
     let groups: Vec<Bucket<'_>> = match split {
         None => vec![Bucket {

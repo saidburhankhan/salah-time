@@ -94,6 +94,8 @@ pub struct Status {
     pub day_over: bool,
     /// Consecutive non-red days through today.
     pub streak: u32,
+    /// Today's excuse (reason and note), or null.
+    pub excused: Option<salah_domain::horizon::ExcusedDay>,
 }
 
 impl Status {
@@ -141,12 +143,13 @@ impl Status {
             Ok(goals) => self.goals = goals.into_iter().filter(|g| !g.paused).collect(),
             Err(error) => errors.push(error.to_string()),
         }
-        match crate::horizon::status(store, today) {
+        match crate::horizon::status(store, today, crate::horizon::Settle::new(config, today)) {
             Ok(parts) => {
                 self.horizon = parts.horizon;
                 self.day_colour = parts.summary.colour;
                 self.day_over = parts.summary.over;
                 self.streak = parts.summary.streak;
+                self.excused = parts.summary.excuse;
             }
             Err(error) => errors.push(error.to_string()),
         }
@@ -224,6 +227,7 @@ pub fn build(config: &Config, utc_now: DateTime<Utc>) -> Result<Status, Error> {
         day_colour: None,
         day_over: false,
         streak: 0,
+        excused: None,
     })
 }
 

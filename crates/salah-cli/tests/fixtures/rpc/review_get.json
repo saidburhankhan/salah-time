@@ -32,6 +32,127 @@
       ],
       "by_project_count": 2,
       "distractions_per_hour": 22.0,
+      "goals": [
+        {
+          "ceiling": null,
+          "counts": {
+            "green": 2,
+            "none": 0,
+            "over": 0,
+            "paused": 0,
+            "red": 1,
+            "yellow": 0
+          },
+          "created_at": "2031-05-12T04:00:00Z",
+          "deleted_at": null,
+          "direction": "at_least",
+          "ends_on": null,
+          "epic_id": null,
+          "excused_days": 0,
+          "floor": null,
+          "id": "<id:4>",
+          "item_id": null,
+          "metric_id": null,
+          "paused": false,
+          "paused_project": null,
+          "period": "day",
+          "periods": [
+            {
+              "ceiling": null,
+              "excused_days": 0,
+              "floor": null,
+              "from": "2031-05-12",
+              "state": "green",
+              "target": 10.0,
+              "to": "2031-05-12",
+              "value": 10.0
+            },
+            {
+              "ceiling": null,
+              "excused_days": 0,
+              "floor": null,
+              "from": "2031-05-13",
+              "state": "red",
+              "target": 10.0,
+              "to": "2031-05-13",
+              "value": 0.0
+            },
+            {
+              "ceiling": null,
+              "excused_days": 0,
+              "floor": null,
+              "from": "2031-05-14",
+              "state": "green",
+              "target": 10.0,
+              "to": "2031-05-14",
+              "value": 20.0
+            }
+          ],
+          "position": 0,
+          "progress": {
+            "from": "2031-05-14",
+            "state": "green",
+            "to": "2031-05-14",
+            "value": 20.0
+          },
+          "project_id": null,
+          "scope_label": null,
+          "starts_on": "2031-05-12",
+          "target": 10.0,
+          "updated_at": "2031-05-12T04:00:00Z",
+          "version": 1
+        },
+        {
+          "ceiling": null,
+          "counts": {
+            "green": 1,
+            "none": 0,
+            "over": 0,
+            "paused": 0,
+            "red": 0,
+            "yellow": 0
+          },
+          "created_at": "2031-05-12T04:00:00Z",
+          "deleted_at": null,
+          "direction": "at_least",
+          "ends_on": null,
+          "epic_id": null,
+          "excused_days": 0,
+          "floor": null,
+          "id": "<id:5>",
+          "item_id": null,
+          "metric_id": null,
+          "paused": false,
+          "paused_project": null,
+          "period": "week",
+          "periods": [
+            {
+              "ceiling": null,
+              "excused_days": 0,
+              "floor": null,
+              "from": "2031-05-12",
+              "state": "green",
+              "target": 30.0,
+              "to": "2031-05-18",
+              "value": 30.0
+            }
+          ],
+          "position": 1,
+          "progress": {
+            "from": "2031-05-12",
+            "state": "green",
+            "to": "2031-05-18",
+            "value": 30.0
+          },
+          "project_id": null,
+          "scope_label": null,
+          "starts_on": "2031-05-12",
+          "target": 30.0,
+          "updated_at": "2031-05-12T04:00:00Z",
+          "version": 1
+        }
+      ],
+      "goals_count": 2,
       "goals_met": [
         {
           "ceiling": null,
@@ -40,6 +161,7 @@
           "direction": "at_least",
           "ends_on": null,
           "epic_id": null,
+          "excused_days": 0,
           "floor": null,
           "id": "<id:4>",
           "item_id": null,
@@ -68,6 +190,7 @@
           "direction": "at_least",
           "ends_on": null,
           "epic_id": null,
+          "excused_days": 0,
           "floor": null,
           "id": "<id:4>",
           "item_id": null,
@@ -96,6 +219,7 @@
           "direction": "at_least",
           "ends_on": null,
           "epic_id": null,
+          "excused_days": 0,
           "floor": null,
           "id": "<id:5>",
           "item_id": null,

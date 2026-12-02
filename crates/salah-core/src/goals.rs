@@ -13,6 +13,7 @@ use salah_domain::{
     runtime::IdGenerator,
     tracking::{Item, Rollup},
 };
+use serde::Serialize;
 use std::collections::BTreeMap;
 
 /// The standards of a goal's period. `floor` only for `at_least` goals.
@@ -163,6 +164,23 @@ impl Schedule {
     }
 }
 
+/// The tier of a period with `excused` of its `days` excused: each standard
+/// scales by the share of non-excused days. A fully excused period keeps its
+/// tier (it reads `paused`).
+fn scaled(tier: &Tier, excused: u32, days: u32) -> Tier {
+    if excused == 0 || excused >= days {
+        return *tier;
+    }
+    let share = f64::from(days - excused) / f64::from(days);
+    let scale = |v: f64| v * share;
+    Tier {
+        from_day: tier.from_day,
+        floor: tier.floor.map(scale),
+        target: scale(tier.target),
+        ceiling: tier.ceiling.map(scale),
+    }
+}
+
 /// A period row and whether the goal scores it (a routine's day goal scores
 /// only the routine's scheduled days).
 struct Row {
@@ -204,6 +222,7 @@ fn periods(store: &Store, g: &Goal, first: NaiveDate, last: NaiveDate) -> Result
         }
     }
     let pauses = store.goal_pauses(&g.scope, from, through)?;
+    let excused = store.excused_days(from, through)?;
     let schedule = Schedule::load(store, g)?;
     let mut rows = Vec::new();
     loop {
@@ -214,21 +233,25 @@ fn periods(store: &Store, g: &Goal, first: NaiveDate, last: NaiveDate) -> Result
             .iter()
             .find(|p| p.from <= to && p.to >= from)
             .map(|p| p.project.clone());
+        let excused_days = excused.range(from..=to).count() as u32;
+        let days = (to - from).num_days() as u32 + 1;
+        let tier = scaled(tier, excused_days, days);
         let mut progress = progress(
             g,
-            tier,
+            &tier,
             from,
             to,
             rollup,
             groups.get(&from).map(Vec::as_slice).unwrap_or_default(),
         );
-        if paused_project.is_some() {
+        if paused_project.is_some() || excused_days >= days {
             progress.state = State::Paused;
         }
         rows.push(Row {
             scored: schedule.as_ref().is_none_or(|s| s.scheduled(from)),
             row: HistoryRow {
                 paused_project,
+                excused_days,
                 progress,
                 floor: tier.floor,
                 target: tier.target,
@@ -274,6 +297,7 @@ pub(crate) fn day_states(
 fn goal_view(g: Goal, label: Option<String>, row: HistoryRow) -> GoalView {
     GoalView {
         paused: row.paused_project.is_some(),
+        excused_days: row.excused_days,
         paused_project: row.paused_project,
         floor: row.floor,
         target: row.target,
@@ -304,6 +328,72 @@ pub(crate) fn reached_between(
         }
     }
     Ok(reached)
+}
+
+/// How many scored periods ended in each state.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct StateCounts {
+    pub red: u32,
+    pub yellow: u32,
+    pub green: u32,
+    pub over: u32,
+    pub none: u32,
+    pub paused: u32,
+}
+
+impl StateCounts {
+    pub fn add(&mut self, state: State) {
+        *match state {
+            State::Red => &mut self.red,
+            State::Yellow => &mut self.yellow,
+            State::Green => &mut self.green,
+            State::Over => &mut self.over,
+            State::None => &mut self.none,
+            State::Paused => &mut self.paused,
+        } += 1;
+    }
+}
+
+/// A goal over a range: its view at the range's last scored day, every
+/// scored period overlapping the range (through `last`) and their states.
+#[derive(Clone, Debug, Serialize)]
+pub struct GoalPeriods {
+    #[serde(flatten)]
+    pub goal: GoalView,
+    pub periods: Vec<HistoryRow>,
+    pub counts: StateCounts,
+}
+
+/// Every goal live in `from..=to` with its periods there through `last`
+/// (today, or `to` for a closed range), in position order.
+pub(crate) fn periods_between(
+    store: &Store,
+    from: NaiveDate,
+    to: NaiveDate,
+    last: NaiveDate,
+) -> Result<Vec<GoalPeriods>, Error> {
+    let last = last.min(to);
+    let mut out = Vec::new();
+    if from > last {
+        return Ok(out);
+    }
+    for g in store.goals_between(from, last)? {
+        let mut counts = StateCounts::default();
+        let periods: Vec<HistoryRow> = periods(store, &g, from, last)?
+            .into_iter()
+            .filter(|r| r.scored)
+            .map(|r| r.row)
+            .collect();
+        for p in &periods {
+            counts.add(p.progress.state);
+        }
+        out.push(GoalPeriods {
+            goal: view(store, g, last)?,
+            periods,
+            counts,
+        });
+    }
+    Ok(out)
 }
 
 /// The goal with the period containing `at` (clamped to its own span). A

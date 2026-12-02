@@ -117,6 +117,11 @@ enum Command {
         #[command(subcommand)]
         command: reviews::ReviewCommand,
     },
+    /// Horizon reports: a day or a week per project in the horizon
+    Report {
+        #[command(subcommand)]
+        command: reports::ReportCommand,
+    },
     /// Show time and metric statistics
     Stats(StatsArgs),
     /// Read routine activity
@@ -328,6 +333,7 @@ fn run(cli: Cli) -> Result<(), String> {
         Some(Command::Horizon(args)) => horizon::horizon(&mut local()?, args),
         Some(Command::Insights(args)) => reports::insights(&mut local()?, args),
         Some(Command::Review { command }) => reviews::review(&mut local()?, command),
+        Some(Command::Report { command }) => reports::report(&mut local()?, command),
         Some(Command::Stats(mut args)) => match args.command.take() {
             Some(command) => reports::stats(&mut local()?, command),
             None => tracking::stats(&mut local()?, args),

@@ -90,6 +90,17 @@ pub fn mutation(result: &Value) -> String {
             every(&m["checkpoint_every"]),
         ));
     }
+    for x in rows(&changed["excused_days"]) {
+        let note = x["note"]
+            .as_str()
+            .map(|n| format!("  {n}"))
+            .unwrap_or_default();
+        lines.push(format!(
+            "excused {}  {}{note}",
+            text(&x["day"]),
+            text(&x["reason"])
+        ));
+    }
     for mark in rows(&changed["marks"]) {
         let state = if mark["deleted_at"].is_null() {
             "marked"
@@ -361,6 +372,22 @@ pub fn review(result: &Value) -> String {
                 .iter()
                 .map(|g| format!("  {}", goal_line(g))),
         );
+    }
+    if !rows(&s["goals"]).is_empty() {
+        out.push("Goals:".into());
+        for g in rows(&s["goals"]) {
+            let c = &g["counts"];
+            out.push(format!(
+                "  {}  periods: green {} · over {} · yellow {} · red {} · none {} · paused {}",
+                goal_line(g),
+                c["green"],
+                c["over"],
+                c["yellow"],
+                c["red"],
+                c["none"],
+                c["paused"]
+            ));
+        }
     }
     for (key, label) in [
         ("by_project", "project groups"),
@@ -662,6 +689,115 @@ pub fn stats(stats: &Value) -> String {
         ));
     }
     lines.join("\n")
+}
+
+fn day_line(h: &Value) -> String {
+    let state = if h["excused"] == true {
+        format!("excused ({})", text(&h["excuse"]["reason"]))
+    } else {
+        colour(&h["colour"], h["over"] == true)
+    };
+    format!(
+        "Day {} · block {} · {state} · streak {}",
+        h["day"], h["block"], h["streak"]
+    )
+}
+
+fn plan_line(kind: &str, row: &Value) -> String {
+    let planned = row["planned_minutes"]
+        .as_i64()
+        .map_or_else(|| "—".into(), |m| m.to_string());
+    let mark = if row["done"] == true { "x" } else { " " };
+    format!(
+        "    [{mark}] {kind} {}  {} / {planned} min",
+        text(&row["title"]),
+        row["minutes"]
+    )
+}
+
+/// `report.day`: Day N and colour, then each horizon project's goals and plan.
+pub fn report_day(result: &Value) -> String {
+    let mut out = vec![text(&result["day"]).to_owned()];
+    let h = &result["horizon"];
+    if result["available"] == true {
+        out.push(day_line(h));
+    } else if h.is_null() {
+        out.push("no horizon; set one with `salah horizon set --start YYYY-MM-DD`".into());
+    } else {
+        out.push("before Day 1".into());
+    }
+    for p in rows(&result["projects"]) {
+        out.push(format!(
+            "{}  ({}, goal day {})  {} min · planned {} min · {}",
+            text(&p["project"]["name"]),
+            text(&p["kind"]),
+            p["goal_day"],
+            p["minutes"],
+            p["planned_minutes"],
+            colour(&p["colour"], p["over"] == true)
+        ));
+        out.extend(
+            rows(&p["goals"])
+                .iter()
+                .map(|g| format!("    {}", goal_line(g))),
+        );
+        out.extend(rows(&p["routines"]).iter().map(|r| plan_line("routine", r)));
+        out.extend(rows(&p["tasks"]).iter().map(|r| plan_line("task", r)));
+    }
+    let all = &result["all_work"];
+    out.push(format!("All work  {} min", all["minutes"]));
+    out.extend(
+        rows(&all["goals"])
+            .iter()
+            .map(|g| format!("    {}", goal_line(g))),
+    );
+    out.join("\n")
+}
+
+fn colour_counts(c: &Value) -> String {
+    format!(
+        "green {} (over {}) · yellow {} · red {} · none {} · excused {}",
+        c["green"], c["over"], c["yellow"], c["red"], c["none"], c["excused"]
+    )
+}
+
+/// `report.week`: day colours, then each horizon project's week.
+pub fn report_week(result: &Value) -> String {
+    let mut out = vec![format!(
+        "Week {} – {}{}",
+        text(&result["week"]),
+        text(&result["to"]),
+        if result["available"] == true {
+            ""
+        } else {
+            "  (the week report appears after the horizon's first week)"
+        }
+    )];
+    out.push(format!("Days: {}", colour_counts(&result["colours"])));
+    for p in rows(&result["projects"]) {
+        out.push(format!(
+            "{}  ({})  {} / {} min planned · distractions {}",
+            text(&p["project"]["name"]),
+            text(&p["kind"]),
+            p["minutes"],
+            p["planned_minutes"],
+            rate(&p["distractions_per_hour"])
+        ));
+        out.push(format!("    days: {}", colour_counts(&p["colours"])));
+        out.extend(
+            rows(&p["goals"])
+                .iter()
+                .map(|g| format!("    {}", goal_line(g))),
+        );
+    }
+    let all = &result["all_work"];
+    out.push(format!("All work  {} min", all["minutes"]));
+    out.extend(
+        rows(&all["goals"])
+            .iter()
+            .map(|g| format!("    {}", goal_line(g))),
+    );
+    out.join("\n")
 }
 
 #[cfg(test)]

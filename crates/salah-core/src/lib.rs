@@ -19,6 +19,7 @@ pub mod metrics;
 pub mod notes;
 pub mod projects;
 pub mod quick;
+pub mod reports;
 pub mod resources;
 pub mod reviews;
 pub mod routines;

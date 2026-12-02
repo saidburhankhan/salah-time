@@ -38,6 +38,10 @@ struct Summary {
     by_project: Vec<Minutes>,
     by_epic: Vec<Minutes>,
     goals_met: Vec<GoalView>,
+    /// Every goal live in the week with the state of each of its periods
+    /// there (through today) and their counts.
+    goals: Vec<goals::GoalPeriods>,
+    goals_count: usize,
     by_project_count: usize,
     by_epic_count: usize,
     goals_met_count: usize,
@@ -85,6 +89,8 @@ pub fn get(store: &Store, week: NaiveDate, today: NaiveDate) -> Result<Review, E
         let mut by_project = store.assignment_minutes(&scope, AssignmentGroup::Project)?;
         let mut by_epic = store.assignment_minutes(&scope, AssignmentGroup::Epic)?;
         let mut goals_met = goals::reached_between(store, week, end.min(today))?;
+        let mut goal_periods = goals::periods_between(store, week, end, today)?;
+        let goals_count = goal_periods.len();
         let excluded = store.excluded_from_all_work()?;
         let all_work_minutes = by_project
             .iter()
@@ -97,6 +103,7 @@ pub fn get(store: &Store, week: NaiveDate, today: NaiveDate) -> Result<Review, E
         truncate_to_bytes(&mut by_project, GROUP_BYTES)?;
         truncate_to_bytes(&mut by_epic, GROUP_BYTES)?;
         truncate_to_bytes(&mut goals_met, GROUP_BYTES)?;
+        truncate_to_bytes(&mut goal_periods, GROUP_BYTES)?;
         let sessions_with_notes_count = store.noted_session_count(&scope)?;
         let sessions_with_notes = noted_sessions(store, &scope)?;
         let previous = week - Duration::weeks(1);
@@ -117,6 +124,8 @@ pub fn get(store: &Store, week: NaiveDate, today: NaiveDate) -> Result<Review, E
                 by_project,
                 by_epic,
                 goals_met,
+                goals: goal_periods,
+                goals_count,
                 by_project_count,
                 by_epic_count,
                 goals_met_count,

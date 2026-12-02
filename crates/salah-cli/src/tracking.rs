@@ -419,9 +419,46 @@ pub struct PrayerArgs {
 }
 
 #[derive(Args)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct DayArgs {
+    #[command(subcommand)]
+    command: Option<DayCommand>,
     #[arg(long, value_name = "YYYY-MM-DD")]
     date: Option<String>,
+    #[command(flatten)]
+    output: Output,
+}
+
+#[derive(Subcommand)]
+pub enum DayCommand {
+    /// Excuse a day (sick, travel, other): neutral for day goals and the streak
+    Excuse(ExcuseArgs),
+    /// Remove a day's excuse
+    Unexcuse(UnexcuseArgs),
+}
+
+#[derive(Args)]
+pub struct ExcuseArgs {
+    /// The day (default today)
+    #[arg(value_name = "YYYY-MM-DD")]
+    day: Option<String>,
+    #[arg(long, value_parser = ["sick", "travel", "other"])]
+    reason: String,
+    #[arg(long)]
+    note: Option<String>,
+    #[arg(long)]
+    expected_version: Option<i64>,
+    #[command(flatten)]
+    output: Output,
+}
+
+#[derive(Args)]
+pub struct UnexcuseArgs {
+    /// The day (default today)
+    #[arg(value_name = "YYYY-MM-DD")]
+    day: Option<String>,
+    #[arg(long)]
+    expected_version: Option<i64>,
     #[command(flatten)]
     output: Output,
 }
@@ -782,8 +819,28 @@ pub fn prayer(local: &mut Local<'_>, command: PrayerCommand) -> Result<(), Strin
 }
 
 pub fn day(local: &mut Local<'_>, args: DayArgs) -> Result<(), String> {
-    let result = local.call("day.get", Params::default().opt("date", args.date).done())?;
-    print(&args.output, &result, render::day)
+    match args.command {
+        None => {
+            let result = local.call("day.get", Params::default().opt("date", args.date).done())?;
+            print(&args.output, &result, render::day)
+        }
+        Some(DayCommand::Excuse(a)) => {
+            let params = Params::default()
+                .opt("day", a.day)
+                .set("reason", a.reason)
+                .opt("note", a.note)
+                .opt("expected_version", a.expected_version);
+            let result = local.mutate("day.excuse", params.done())?;
+            print(&a.output, &result, render::mutation)
+        }
+        Some(DayCommand::Unexcuse(a)) => {
+            let params = Params::default()
+                .opt("day", a.day)
+                .opt("expected_version", a.expected_version);
+            let result = local.mutate("day.unexcuse", params.done())?;
+            print(&a.output, &result, render::mutation)
+        }
+    }
 }
 
 pub fn stats(local: &mut Local<'_>, args: StatsArgs) -> Result<(), String> {

@@ -9,7 +9,9 @@ use salah_core::{
     day,
     goals::parse_day,
     horizon::{self, MemberTarget, MembershipChanges, NewMembership, Written},
+    reports,
 };
+use salah_domain::horizon::Reason;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -131,5 +133,103 @@ pub(crate) fn leave(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcE
             now,
             today,
         )?))
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportDay {
+    #[serde(default)]
+    day: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportWeek {
+    #[serde(default)]
+    week: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Excuse {
+    op_id: String,
+    #[serde(default)]
+    day: Option<String>,
+    reason: Reason,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    expected_version: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Unexcuse {
+    op_id: String,
+    #[serde(default)]
+    day: Option<String>,
+    #[serde(default)]
+    expected_version: Option<i64>,
+}
+
+fn day_or(
+    field: &'static str,
+    value: Option<&str>,
+    today: chrono::NaiveDate,
+) -> Result<chrono::NaiveDate, RpcError> {
+    Ok(value
+        .map(|s| parse_day(field, s))
+        .transpose()?
+        .unwrap_or(today))
+}
+
+pub(crate) fn report_day(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: ReportDay = parse(call.params)?;
+    let config = ctx.config.load()?;
+    let today = day::current(&config, ctx.now())?;
+    let date = day_or("day", p.day.as_deref(), today)?;
+    to_value(reports::day(ctx.store, &config, date, today)?)
+}
+
+pub(crate) fn report_week(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: ReportWeek = parse(call.params)?;
+    let config = ctx.config.load()?;
+    let today = day::current(&config, ctx.now())?;
+    let date = day_or("week", p.week.as_deref(), today)?;
+    to_value(reports::week(ctx.store, &config, date, today)?)
+}
+
+pub(crate) fn excuse(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: Excuse = parse(call.params)?;
+    let (now, ids) = (ctx.now(), ctx.ids);
+    let today = day::current(&ctx.config.load()?, now)?;
+    let date = day_or("day", p.day.as_deref(), today)?;
+    mutate(ctx.store, call.method, &p.op_id, |tx| {
+        Ok(Changed {
+            excused_days: vec![horizon::excuse(
+                tx,
+                date,
+                p.reason,
+                p.note.clone(),
+                p.expected_version,
+                now,
+                ids,
+            )?],
+            ..Changed::default()
+        })
+    })
+}
+
+pub(crate) fn unexcuse(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: Unexcuse = parse(call.params)?;
+    let now = ctx.now();
+    let today = day::current(&ctx.config.load()?, now)?;
+    let date = day_or("day", p.day.as_deref(), today)?;
+    mutate(ctx.store, call.method, &p.op_id, |tx| {
+        Ok(Changed {
+            deleted: vec![horizon::unexcuse(tx, date, p.expected_version, now)?],
+            ..Changed::default()
+        })
     })
 }

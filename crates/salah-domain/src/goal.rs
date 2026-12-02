@@ -150,7 +150,8 @@ pub fn tier_for(tiers: &[Tier], first: NaiveDate) -> Option<&Tier> {
 }
 
 /// A period's computed state. `none`: a metric goal without a value;
-/// `paused`: the scope's project is paused in the period.
+/// `paused`: the scope's project is paused in the period, or every day of
+/// the period is excused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
@@ -220,6 +221,9 @@ pub struct GoalPause {
 pub struct GoalView {
     pub paused: bool,
     pub paused_project: Option<PauseProject>,
+    /// Excused days in the period: a day goal's excused day reads `paused`;
+    /// a week or month goal's tiers scale by the non-excused share.
+    pub excused_days: u32,
     #[serde(flatten)]
     pub goal: Goal,
     pub floor: Option<f64>,
@@ -234,6 +238,8 @@ pub struct GoalView {
 pub struct HistoryRow {
     #[serde(skip)]
     pub paused_project: Option<PauseProject>,
+    /// Excused days in the period (the tiers are already scaled).
+    pub excused_days: u32,
     #[serde(flatten)]
     pub progress: Progress,
     pub floor: Option<f64>,
