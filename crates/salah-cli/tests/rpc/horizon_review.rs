@@ -704,3 +704,61 @@ fn month_block_and_horizon_reports_match_fixtures_and_stats_table() {
         true
     );
 }
+
+#[test]
+fn a_horizon_shorter_than_its_block_has_one_block_of_its_length() {
+    let h = Harness::new();
+    let mut rpc = Session::open(&h, "2027-01-01T12:00:00+05:00");
+    let short = add_horizon(&mut rpc, "h1", "Career season", "2027-01-01", Some(40));
+    let long = add_horizon(&mut rpc, "h2", "Quran 1000", "2027-01-01", Some(1000));
+    let open = add_horizon(&mut rpc, "h3", "Open", "2027-01-01", None);
+    drop(rpc);
+    // Day 40 (2027-02-09): still block 1; the Block report is not yet available.
+    let mut rpc = Session::open(&h, "2027-02-09T12:00:00+05:00");
+    let block = |rpc: &mut Session, id: &str| good(rpc, "report.block", json!({"horizon_id":id}));
+    let r = block(&mut rpc, &short);
+    assert_eq!(
+        (&r["block"], &r["from"], &r["to"], &r["available"]),
+        (
+            &json!(1),
+            &json!("2027-01-01"),
+            &json!("2027-02-09"),
+            &json!(false)
+        )
+    );
+    assert_eq!(r["horizon"]["block_days"], 100);
+    assert_eq!(r["horizon"]["effective_block_days"], 40);
+    assert_eq!(r["horizon"]["block"], 1);
+    let horizon = good(&mut rpc, "report.horizon", json!({"horizon_id":short}));
+    let blocks = horizon["adherence"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(
+        (&blocks[0]["from"], &blocks[0]["to"]),
+        (&json!("2027-01-01"), &json!("2027-02-09"))
+    );
+    drop(rpc);
+    // Day 41: the Block report of the 40-day horizon is available; the others unchanged.
+    let mut rpc = Session::open(&h, "2027-02-10T12:00:00+05:00");
+    let r = good(
+        &mut rpc,
+        "report.block",
+        json!({"horizon_id":short,"block":1}),
+    );
+    assert_eq!(
+        (&r["to"], &r["available"]),
+        (&json!("2027-02-09"), &json!(true))
+    );
+    for id in [&long, &open] {
+        let r = block(&mut rpc, id);
+        assert_eq!(
+            (&r["block"], &r["from"], &r["to"], &r["available"]),
+            (
+                &json!(1),
+                &json!("2027-01-01"),
+                &json!("2027-04-10"),
+                &json!(false)
+            )
+        );
+        assert_eq!(r["horizon"]["effective_block_days"], 100);
+    }
+}

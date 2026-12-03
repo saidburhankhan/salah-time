@@ -63,8 +63,9 @@ ScrollView {
         }
         var h = selected || {}
         if (kind === "block") {
-            // As the server: block 1 is Days 1 … block_days, even past the end.
-            var after = addDays(String(h.start_day || start), Number(h.block_days || 100))
+            // As the server: block 1 is Days 1 … effective_block_days (the
+            // length when shorter than block_days), even past the end.
+            var after = addDays(String(h.start_day || start), Number(h.effective_block_days || h.block_days || 100))
             return qsTr("Available after block 1 of %1 ends: from %2.").arg(String(h.name || "")).arg(win.dateLabel(after))
         }
         return qsTr("Available from Day 1 of %1: %2.").arg(String(h.name || "")).arg(win.dateLabel(String(h.start_day || start)))

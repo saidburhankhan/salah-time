@@ -81,7 +81,8 @@ CREATE TABLE horizons (
 - **Several horizons run at once** ("Quran 1000", "Health", "Career season 100"); no
   one-active index. Each is listed in `position` order.
 - Day N of day `d` = `d − start_day + 1`. Block k = Day N `block_days·(k−1)+1 ..
-  block_days·k`; blocks feed that horizon's Block report. A horizon may start in the
+  block_days·k`; blocks feed that horizon's Block report. When a horizon is shorter than its block size, its Block report covers its whole length. (Effective
+  block size = min(`block_days`, `length_days`), computed at read time.) A horizon may start in the
   future ("starts in N days").
 - A horizon **runs** on `d` when `start_day ≤ d` and (`ended_on` is NULL or `d ≤
   ended_on`) and it is live.

@@ -479,7 +479,8 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   editable: moving `start_day` moves the spans that joined on the old start; checkpoints
   are recomputed and past reviews stay as history. `horizon.remove` soft-deletes the
   horizon, its spans and its reviews; sessions, projects, tasks and goals are untouched.
-  `HorizonView` = `Horizon` + `day`, `block` (null unless it runs today), `starts_in`
+  `HorizonView` = `Horizon` + `day`, `block` (null unless it runs today),
+  `effective_block_days` (`block_days`, or `length_days` when that is shorter), `starts_in`
   (days to Day 1, null from Day 1), `ends_on` (date of Day L, null when open-ended),
   `next_checkpoint: {checkpoint, date, days_left, final} | null` (the first on or after
   today; null once ended or past L) and `checkpoints_due`. CLI: `salah horizon [list
@@ -575,8 +576,8 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   - `BlockReport {horizon: HorizonView, block, from, to, available, adherence: Adherence
     (the horizon's colour each running day: the day goals of its attached projects plus
     all-work goals), projects: [ProjectBlock], all_work_minutes}`. Block k covers Days
-    `block_days·(k−1)+1 … block_days·k` of that horizon; `available` once its block 1 has
-    ended (today > its last day). `ProjectBlock {membership_id, project, kind, minutes, sessions, hours
+    `effective_block_days·(k−1)+1 … effective_block_days·k` of that horizon; `available`
+    once its block 1 has ended (today > its last day). When a horizon is shorter than its block size, its Block report covers its whole length. `ProjectBlock {membership_id, project, kind, minutes, sessions, hours
     (minutes/60, one decimal), adherence, tests: [OutcomeTest]}`.
   - `OutcomeTest {day, session_id, item_id, title, project_id, minutes, values: [{metric_id,
     name, unit, value}]}`: a finished live session on a task marked `outcome_test`, stored

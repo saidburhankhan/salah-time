@@ -67,8 +67,37 @@ A horizon is an object the user creates, like a project:
    table (drop it in migration 009). A day with no work is simply red. Update
    plan.md (stage 1.3 / 2.3 marked removed), data-model.md, protocol-v1.md, fixtures
    and tests.
-7. **Unchanged:** tiered goals, day colour, streak, session→project link, settle
-   days, `in_all_work`, outcome-test flag.
+7. **Goals choose what they count: include and exclude lists (user asked for this on
+   2026-12-02; it was wrongly built as only the global `in_all_work` flag).**
+   - Replace the single `project_id` / `epic_id` / `item_id` on `goals` with a scope
+     list, e.g. `goal_scope (goal_id, from_day, mode IN ('include','exclude'),
+     project_id | epic_id | item_id)`, exactly one target per row.
+   - **Include rows** (any number of projects, epics, routines): the goal sums their
+     sessions, each session counted once even if it matches two rows. Example:
+     "Spiritual" = Quran + Literature, day 45 / 90 / 180.
+   - **No include rows = all work.** Exclude rows remove projects/epics/routines from
+     it. Example: "All work except Work and KillingTime". A new all-work goal is
+     prefilled with the projects whose `in_all_work = 0`; the user edits the list per
+     goal. `in_all_work` stays only for the all-work totals in Statistics/Review.
+   - Exclude rows may also be used with include rows (include project Career,
+     exclude epic X).
+   - The list is fully editable (add, remove) at any time. Like tiers, scope changes
+     apply from the current period's first day (`from_day`); past periods keep the
+     scope they had.
+   - Single-scope goals become a one-row include list (migration 010; 009 is
+     already live).
+   - "One active goal per rule" becomes: no two active goals with the same scope
+     set, period and measure.
+   - Routine planned minutes: keep the current rule only for a goal whose scope is
+     exactly one routine.
+   - Horizons: a goal appears in every horizon that has any of its included projects
+     attached; an all-work goal appears in all of them. Day colour counts each goal
+     once.
+   - CLI: `salah goal add --include project:Quran --include project:Literature
+     --exclude project:KillingTime …`, `salah goal edit … --include/--exclude/--remove`.
+     App goal editor: two simple pick lists, "Counts" and "Except".
+8. **Unchanged:** tiered goals, day colour, streak, session→project link, settle
+   days, outcome-test flag.
 
 ## Done when
 

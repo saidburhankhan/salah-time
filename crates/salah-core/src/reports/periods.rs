@@ -190,7 +190,7 @@ pub fn block_bounds(h: &Horizon, k: i64) -> Result<(NaiveDate, NaiveDate), Error
         .ok()
         .filter(|k| *k >= 1)
         .ok_or_else(error)?;
-    let size = u64::from(h.block_days);
+    let size = u64::from(h.effective_block_days());
     let from = h
         .start_day
         .checked_add_days(Days::new((k - 1) * size))

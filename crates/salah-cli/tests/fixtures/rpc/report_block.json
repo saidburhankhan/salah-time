@@ -25,6 +25,7 @@
       "created_at": "2031-03-01T07:00:00Z",
       "day": 75,
       "deleted_at": null,
+      "effective_block_days": 30,
       "ended_on": null,
       "ends_on": "2031-06-08",
       "id": "<id:1>",

@@ -64,7 +64,10 @@ Pane {
         parts.push(h.length_days && h.length_days <= h.checkpoint_every
             ? qsTr("checkpoints halfway and at the end")
             : qsTr("checkpoint every %1 d").arg(h.checkpoint_every))
-        parts.push(qsTr("blocks of %1 d").arg(h.block_days))
+        var size = Number(h.effective_block_days || h.block_days)
+        parts.push(h.length_days && size >= h.length_days
+            ? qsTr("1 block of %1 d").arg(size)
+            : qsTr("blocks of %1 d").arg(size))
         return parts.join("  ·  ")
     }
     Connections {

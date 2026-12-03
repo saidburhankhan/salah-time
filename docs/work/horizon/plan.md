@@ -153,7 +153,7 @@ challenge, a 10-year direction (3650 days).
 | Horizon (one horizon) | Day N / length (or ∞), outcome, checkpoints; per project: type, adherence per block, test values | from the horizon's day 1 (grows) |
 
 Day, Week and Month are global (all attached projects, once each); Block and Horizon
-take a horizon.
+take a horizon. When a horizon is shorter than its block size, its Block report covers its whole length.
 
 - **Checkpoint review** per horizon when one of its checkpoints is due: outcome-test
   values vs the previous checkpoint, adherence since it, a note, a decision per attached

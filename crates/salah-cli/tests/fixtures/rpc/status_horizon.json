@@ -153,6 +153,7 @@
         "created_at": "2031-05-14T04:30:00Z",
         "day": 14,
         "deleted_at": null,
+        "effective_block_days": 100,
         "ended_on": null,
         "ends_on": "2032-01-05",
         "id": "<id:1>",

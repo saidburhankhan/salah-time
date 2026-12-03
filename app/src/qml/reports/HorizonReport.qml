@@ -61,7 +61,7 @@ ColumnLayout {
             }
             Label {
                 visible: !!view.horizon.block
-                text: qsTr("Block %1 of %2 days").arg(view.horizon.block || 0).arg(view.horizon.block_days || 100)
+                text: qsTr("Block %1 of %2 days").arg(view.horizon.block || 0).arg(view.horizon.effective_block_days || view.horizon.block_days || 100)
                 textFormat: Text.PlainText
                 color: view.win.muted
                 font.pixelSize: 14

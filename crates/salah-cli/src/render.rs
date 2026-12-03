@@ -246,7 +246,7 @@ pub fn horizon(result: &Value) -> String {
     lines.push(format!(
         "  {}  {}-day blocks",
         every(&h["checkpoint_every"]),
-        h["block_days"]
+        h.get("effective_block_days").unwrap_or(&h["block_days"])
     ));
     if let Some(outcome) = h["outcome"].as_str() {
         lines.push(format!("  outcome: {outcome}"));

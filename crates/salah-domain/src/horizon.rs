@@ -50,10 +50,17 @@ impl Horizon {
         (day - self.start_day).num_days() + 1
     }
 
+    /// The block size in use: `block_days`, or the length when a fixed
+    /// horizon is shorter than its block (its block covers its whole length).
+    pub fn effective_block_days(&self) -> u32 {
+        self.length_days
+            .map_or(self.block_days, |l| self.block_days.min(l.max(1)))
+    }
+
     /// The 1-based block containing `day`, or `None` before Day 1.
     pub fn block(&self, day: NaiveDate) -> Option<i64> {
         let n = self.day_number(day);
-        (n >= 1).then(|| (n - 1) / i64::from(self.block_days) + 1)
+        (n >= 1).then(|| (n - 1) / i64::from(self.effective_block_days()) + 1)
     }
 
     /// Days until Day 1, when it is still ahead.
@@ -462,6 +469,14 @@ mod tests {
             .map(|c| career.date_of(c).unwrap().to_string())
             .collect();
         assert_eq!(dates, ["2027-02-03", "2027-02-23"]);
+        assert_eq!(career.effective_block_days(), 40);
+        assert_eq!(career.block(d("2027-02-23")), Some(1));
+        assert_eq!(h.effective_block_days(), 100);
+        let open = Horizon {
+            length_days: None,
+            ..h.clone()
+        };
+        assert_eq!(open.effective_block_days(), 100);
         let week = Horizon { block_days: 7, ..h };
         assert_eq!(week.block(d("2027-01-08")), Some(2));
         assert!(Horizon::validate_block_days(6).is_err());

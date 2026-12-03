@@ -57,6 +57,8 @@ pub struct HorizonView {
     pub horizon: Horizon,
     pub day: Option<i64>,
     pub block: Option<i64>,
+    /// The block size in use: `block_days`, or the length when shorter.
+    pub effective_block_days: u32,
     pub starts_in: Option<i64>,
     /// The date of Day L for a fixed length.
     pub ends_on: Option<NaiveDate>,
@@ -115,6 +117,7 @@ pub fn horizon_view(store: &Store, h: Horizon, today: NaiveDate) -> Result<Horiz
     Ok(HorizonView {
         day: runs.then(|| h.day_number(today)),
         block: if runs { h.block(today) } else { None },
+        effective_block_days: h.effective_block_days(),
         starts_in: h.starts_in(today),
         ends_on: h.last_day()?,
         next_checkpoint: next_checkpoint(&h, today)?,
