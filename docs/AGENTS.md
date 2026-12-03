@@ -35,6 +35,8 @@ daily timetable when selected.
   overwrite or delete unrelated user files.
 - UI work (app and widget popup) follows the action and colour rules in
   `docs/design.md`.
+- Code layering (what each crate, the app and the widget may do; one implementation
+  per rule): `docs/architecture.md`. Read it before writing code.
 
 ## Source precedence
 
