@@ -81,3 +81,9 @@ counts, lines removed) to the planning session. Never merge to main.
   text from the server in app and widget; nested form has one accent button. ./scripts/test green
   (app 108, plugin 12); 20 files, +397/−714; HorizonReportView 1052 → 850 lines.
 - Phase 2 running: 2a mid-period ends + DST/timezone + QML 86400000 sites; 2b medium test gaps.
+- Phase 2 done (see the commit after b4f6812): 16 tests (356 total, 0 ignored). The goal-end rule
+  moved to domain (Period::end_with). Bug fixed: horizon.remove left its reviews. Known limit: one
+  UTC offset per day, so by_hour on DST change days is an hour off for pre-switch sessions (pinned).
+  Lead decision for phase 4: a fixed horizon past its last day (before its final review) stops
+  counting goals after day L; Day N shows "final review due" instead of colouring days red.
+- Phase 3 running: upgrade safety.
