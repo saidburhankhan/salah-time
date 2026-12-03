@@ -178,12 +178,11 @@ fn mutations_are_exactly_the_writing_methods() {
         || *m == "item.backlog"
         || *m == "goal.end"
         || *m == "review.save"
-        || *m == "horizon.set"
+        || *m == "horizon.end"
         || *m == "project.join"
         || *m == "project.leave"
         || *m == "project.membership_edit"
-        || *m == "day.excuse"
-        || *m == "day.unexcuse"
+        || *m == "project.membership_remove"
         || *m == "checkpoint.review"
         || m.starts_with("session.")
         || m.starts_with("prayer.")
@@ -199,11 +198,15 @@ fn mutations_are_exactly_the_writing_methods() {
         "checkpoint.pending",
         "checkpoint.reviews",
         "horizon.colours",
+        "horizon.list",
     ] {
         assert!(!Dispatcher::is_mutation(read), "{read}");
     }
     assert!(Dispatcher::is_mutation("checkpoint.review"));
     for removed in [
+        "horizon.set",
+        "day.excuse",
+        "day.unexcuse",
         "entry.done",
         "entry.undo",
         "entry.log",

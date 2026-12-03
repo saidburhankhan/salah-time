@@ -1,14 +1,44 @@
-//! Horizon slice 1.1b: the horizon clock, project membership with computed
-//! checkpoints, the day colour and the streak.
+//! Horizons: create, list, show, edit, end and delete; projects attached to
+//! them; status with every horizon's Day N and the nearest checkpoint; the
+//! day colour and the streak.
 use super::{
     Fixtures, Harness, NOW, Session,
     phase2::{added, bad, good},
-    sqlite,
 };
-use serde_json::json;
+use serde_json::{Value, json};
+
+/// Adds a horizon and returns its id (`length`: `None` is open-ended).
+pub(super) fn add_horizon(
+    rpc: &mut Session,
+    op: &str,
+    name: &str,
+    start: &str,
+    length: Option<u32>,
+) -> String {
+    added(
+        rpc,
+        "horizon.add",
+        "horizons",
+        json!({"op_id":op,"name":name,"start_day":start,"length_days":length}),
+    )
+}
+
+fn dates(checkpoints: &Value) -> Vec<(u64, String)> {
+    checkpoints
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["checkpoint"].as_u64().unwrap(),
+                c["date"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
 
 #[test]
-fn horizon_membership_and_status_match_fixtures() {
+fn horizon_crud_attachments_and_status_match_fixtures() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, NOW);
     let mut fixtures = Fixtures::default();
@@ -16,28 +46,56 @@ fn horizon_membership_and_status_match_fixtures() {
         let response = rpc.request(method, params);
         fixtures.check(name, response)
     };
-    check(&mut rpc, "horizon_get_empty", "horizon.get", json!({}));
-    bad(
+    check(&mut rpc, "horizon_list_empty", "horizon.list", json!({}));
+    let empty = good(&mut rpc, "status.get", json!({}));
+    assert_eq!(empty["horizons"], json!([]));
+    assert!(empty["next_checkpoint"].is_null());
+    let added = check(
         &mut rpc,
-        "project.join",
-        json!({"op_id":"early","project_id":"x","kind":"growth"}),
-        "validation",
-        Some("horizon"),
+        "horizon_add",
+        "horizon.add",
+        json!({"op_id":"h1","name":"Quran 1000","start_day":"2031-06-01","length_days":40,
+               "outcome":"Read a juz a week"}),
     );
-    let set = check(
-        &mut rpc,
-        "horizon_set",
-        "horizon.set",
-        json!({"op_id":"h1","start_day":"2031-06-01"}),
-    );
-    assert_eq!(set["changed"]["horizons"][0]["version"], 1);
-    let quran = added(
+    let quran_h = added["changed"]["horizons"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(added["changed"]["horizons"][0]["checkpoint_every"], 100);
+    for (op, params, field) in [
+        ("b1", json!({"name":"","start_day":"2031-06-01"}), "name"),
+        (
+            "b2",
+            json!({"name":"X","start_day":"2031-06-01","checkpoint_every":3}),
+            "checkpoint_every",
+        ),
+        (
+            "b3",
+            json!({"name":"X","start_day":"2031-06-01","length_days":0}),
+            "length_days",
+        ),
+        (
+            "b4",
+            json!({"name":"X","start_day":"2031-06-01","length_days":10,"open":true}),
+            "length_days",
+        ),
+        (
+            "b5",
+            json!({"name":"X","start_day":"2031-06-01","block_days":400}),
+            "block_days",
+        ),
+    ] {
+        let mut params = params;
+        params["op_id"] = json!(op);
+        bad(&mut rpc, "horizon.add", params, "validation", Some(field));
+    }
+    let quran = super::phase2::added(
         &mut rpc,
         "project.add",
         "projects",
         json!({"op_id":"q","name":"Quran"}),
     );
-    let work = added(
+    let work = super::phase2::added(
         &mut rpc,
         "project.add",
         "projects",
@@ -47,65 +105,60 @@ fn horizon_membership_and_status_match_fixtures() {
         &mut rpc,
         "project_join",
         "project.join",
-        json!({"op_id":"j1","project_id":quran,"kind":"growth","length_days":40,
-               "outcome":"Read a juz a week"}),
+        json!({"op_id":"j1","horizon_id":quran_h,"project_id":quran,"kind":"growth"}),
     );
     assert_eq!(
         joined["changed"]["memberships"][0]["joined_on"],
         "2031-06-01"
     );
-    // Before Day 1 the start may move; members that joined on it move along.
-    let moved = check(
-        &mut rpc,
-        "horizon_set_moved",
-        "horizon.set",
-        json!({"op_id":"h2","start_day":"2031-05-01","expected_version":1}),
-    );
-    assert_eq!(
-        moved["changed"]["memberships"][0]["joined_on"],
-        "2031-05-01"
-    );
-    bad(
-        &mut rpc,
-        "horizon.set",
-        json!({"op_id":"h3","start_day":"2031-05-02"}),
-        "validation",
-        Some("start_day"),
-    );
-    bad(
-        &mut rpc,
-        "horizon.set",
-        json!({"op_id":"h4","block_days":7}),
-        "validation",
-        Some("block_days"),
-    );
     bad(
         &mut rpc,
         "project.join",
-        json!({"op_id":"j2","project_id":quran,"kind":"growth"}),
+        json!({"op_id":"j2","horizon_id":quran_h,"project_id":quran,"kind":"growth"}),
         "validation",
         Some("project_id"),
     );
     bad(
         &mut rpc,
         "project.join",
-        json!({"op_id":"j3","project_id":work,"kind":"growth","checkpoint_every":3}),
+        json!({"op_id":"j3","horizon_id":quran_h,"project_id":work,"kind":"growth",
+               "joined_on":"2031-05-01"}),
         "validation",
-        Some("checkpoint_every"),
+        Some("joined_on"),
     );
     bad(
         &mut rpc,
         "project.join",
-        json!({"op_id":"j4","project_id":work,"kind":"growth","length_days":0}),
-        "validation",
-        Some("length_days"),
+        json!({"op_id":"j4","horizon_id":"nope","project_id":work,"kind":"growth"}),
+        "not_found",
+        None,
+    );
+    // Every field stays editable; spans that joined on Day 1 move with it.
+    let edited = check(
+        &mut rpc,
+        "horizon_edit",
+        "horizon.edit",
+        json!({"op_id":"e1","id":quran_h,"start_day":"2031-05-01","length_days":250,
+               "outcome":null,"name":"Quran","expected_version":1}),
+    );
+    assert_eq!(
+        edited["changed"]["memberships"][0]["joined_on"],
+        "2031-05-01"
+    );
+    assert_eq!(edited["changed"]["horizons"][0]["version"], 2);
+    bad(
+        &mut rpc,
+        "horizon.edit",
+        json!({"op_id":"e2","id":quran_h,"name":"Q","expected_version":1}),
+        "conflict",
+        None,
     );
     check(
         &mut rpc,
         "project_membership_edit",
         "project.membership_edit",
-        json!({"op_id":"e1","project_id":quran,"length_days":250,"kind":"maintenance",
-               "outcome":null,"expected_version":2}),
+        json!({"op_id":"m1","horizon_id":quran_h,"project_id":quran,"kind":"maintenance",
+               "expected_version":2}),
     );
     good(
         &mut rpc,
@@ -122,55 +175,144 @@ fn horizon_membership_and_status_match_fixtures() {
         "session.log",
         json!({"op_id":"s1","project_id":quran,"minutes":30}),
     );
-    let overview = check(&mut rpc, "horizon_get", "horizon.get", json!({}));
+    let overview = check(
+        &mut rpc,
+        "horizon_get",
+        "horizon.get",
+        json!({"id":quran_h}),
+    );
     assert_eq!(overview["horizon"]["day"], 14);
-    let member = &overview["members"][0];
-    assert_eq!(member["goal_day"], 14);
-    let days: Vec<_> = member["checkpoints"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| (c["goal_day"].as_u64().unwrap(), c["date"].as_str().unwrap()))
-        .collect();
+    assert_eq!(overview["horizon"]["ends_on"], "2032-01-05");
     assert_eq!(
-        days,
+        dates(&overview["checkpoints"]),
         [
-            (100, "2031-08-08"),
-            (200, "2031-11-16"),
-            (250, "2032-01-05")
+            (100, "2031-08-08".into()),
+            (200, "2031-11-16".into()),
+            (250, "2032-01-05".into())
         ]
     );
+    let list = check(&mut rpc, "horizon_list", "horizon.list", json!({}));
+    assert_eq!(list[0]["next_checkpoint"]["days_left"], 86);
     let status = check(&mut rpc, "status_horizon", "status.get", json!({}));
     assert_eq!(status["day_colour"], "yellow");
-    assert_eq!(status["horizon"]["next_checkpoint"]["days_left"], 86);
+    assert_eq!(status["horizons"][0]["day"], 14);
+    assert_eq!(status["next_checkpoint"]["horizon_name"], "Quran");
+    assert_eq!(status["next_checkpoint"]["days_left"], 86);
     check(
         &mut rpc,
         "project_leave",
         "project.leave",
-        json!({"op_id":"l1","project_id":quran}),
+        json!({"op_id":"l1","horizon_id":quran_h,"project_id":quran}),
     );
     let status = good(&mut rpc, "status.get", json!({}));
-    // Work never joined: its red day goal does not colour the day.
+    // Work was never attached: its red day goal does not colour the day.
     assert!(status["day_colour"].is_null());
-    assert!(status["horizon"]["next_checkpoint"].is_null());
-    let left = good(&mut rpc, "horizon.get", json!({"include_left":true}));
+    let left = good(
+        &mut rpc,
+        "horizon.get",
+        json!({"id":quran_h,"include_left":true}),
+    );
     assert_eq!(left["members"][0]["left_on"], "2031-05-13");
-    assert!(
-        good(&mut rpc, "horizon.get", json!({}))["members"]
+    // An attachment's dates stay editable, and it can be reopened or deleted.
+    let reopened = good(
+        &mut rpc,
+        "project.membership_edit",
+        json!({"op_id":"m2","horizon_id":quran_h,"project_id":quran,"left_on":null,
+               "joined_on":"2031-05-02"}),
+    );
+    assert!(reopened["changed"]["memberships"][0]["left_on"].is_null());
+    bad(
+        &mut rpc,
+        "project.membership_edit",
+        json!({"op_id":"m3","horizon_id":quran_h,"project_id":quran,"left_on":"2031-05-01"}),
+        "validation",
+        Some("left_on"),
+    );
+    check(
+        &mut rpc,
+        "project_membership_remove",
+        "project.membership_remove",
+        json!({"op_id":"r1","horizon_id":quran_h,"project_id":quran}),
+    );
+    assert_eq!(
+        good(
+            &mut rpc,
+            "horizon.get",
+            json!({"id":quran_h,"include_left":true})
+        )["members"],
+        json!([])
+    );
+    good(
+        &mut rpc,
+        "project.join",
+        json!({"op_id":"j5","horizon_id":quran_h,"project_id":quran,"kind":"growth",
+               "joined_on":"2031-05-02"}),
+    );
+    let ended = check(
+        &mut rpc,
+        "horizon_end",
+        "horizon.end",
+        json!({"op_id":"x1","id":quran_h}),
+    );
+    assert_eq!(ended["changed"]["horizons"][0]["ended_on"], "2031-05-13");
+    assert_eq!(ended["changed"]["memberships"][0]["left_on"], "2031-05-13");
+    bad(
+        &mut rpc,
+        "horizon.end",
+        json!({"op_id":"x2","id":quran_h}),
+        "validation",
+        Some("id"),
+    );
+    assert_eq!(good(&mut rpc, "horizon.list", json!({})), json!([]));
+    assert_eq!(
+        good(&mut rpc, "horizon.list", json!({"include_ended":true}))[0]["id"],
+        quran_h
+    );
+    let removed = check(
+        &mut rpc,
+        "horizon_remove",
+        "horizon.remove",
+        json!({"op_id":"d1","id":quran_h}),
+    );
+    assert_eq!(removed["changed"]["deleted"][0], quran_h);
+    bad(
+        &mut rpc,
+        "horizon.get",
+        json!({"id":quran_h}),
+        "not_found",
+        None,
+    );
+    // Sessions, projects and goals are untouched.
+    assert_eq!(
+        good(&mut rpc, "goals.list", json!({}))
             .as_array()
             .unwrap()
-            .is_empty()
+            .len(),
+        2
     );
+    assert_eq!(
+        good(&mut rpc, "projects.list", json!({}))
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    // The single-horizon and excuse methods are gone.
+    for method in ["horizon.set", "day.excuse", "day.unexcuse"] {
+        let response = rpc.request(method, json!({"op_id":"gone"}));
+        assert_eq!(response["error"]["code"], -32601, "{method}: {response}");
+    }
 }
 
 #[test]
 fn a_span_that_has_not_begun_is_removed_when_it_leaves() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, NOW);
-    good(
+    let hz = added(
         &mut rpc,
-        "horizon.set",
-        json!({"op_id":"h","start_day":"2031-06-01","block_days":7}),
+        "horizon.add",
+        "horizons",
+        json!({"op_id":"h","name":"Health","start_day":"2031-06-01","block_days":7}),
     );
     let p = added(
         &mut rpc,
@@ -181,57 +323,46 @@ fn a_span_that_has_not_begun_is_removed_when_it_leaves() {
     let span = good(
         &mut rpc,
         "project.join",
-        json!({"op_id":"j","project_id":p,"kind":"maintenance"}),
+        json!({"op_id":"j","horizon_id":hz,"project_id":p,"kind":"maintenance"}),
     )["changed"]["memberships"][0]["id"]
         .clone();
     let status = good(&mut rpc, "status.get", json!({}));
-    assert_eq!(status["horizon"]["starts_in"], 18);
-    assert!(status["horizon"]["day"].is_null());
-    assert_eq!(status["horizon"]["next_checkpoint"]["date"], "2031-09-08");
+    assert_eq!(status["horizons"][0]["starts_in"], 18);
+    assert!(status["horizons"][0]["day"].is_null());
+    assert_eq!(status["next_checkpoint"]["date"], "2031-09-08");
     let left = good(&mut rpc, "project.leave", json!({"op_id":"l","id":span}));
     assert_eq!(left["changed"]["deleted"][0], span);
     good(
         &mut rpc,
         "project.join",
-        json!({"op_id":"j2","project_id":p,"kind":"maintenance"}),
+        json!({"op_id":"j2","horizon_id":hz,"project_id":p,"kind":"maintenance"}),
     );
 }
 
 #[test]
-fn red_breaks_the_streak_and_an_excused_day_skips_it() {
+fn red_breaks_the_streak_and_today_never_does() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, "2031-05-10T12:00:00+05:00");
-    good(
-        &mut rpc,
-        "horizon.set",
-        json!({"op_id":"h","start_day":"2031-05-10"}),
-    );
+    let long = add_horizon(&mut rpc, "h", "Quran 1000", "2031-05-10", Some(1000));
+    let sprint = add_horizon(&mut rpc, "h2", "Challenge", "2031-05-10", Some(4));
     let quran = added(
         &mut rpc,
         "project.add",
         "projects",
         json!({"op_id":"q","name":"Quran"}),
     );
-    good(
-        &mut rpc,
-        "project.join",
-        json!({"op_id":"j","project_id":quran,"kind":"growth","length_days":1000}),
-    );
+    // One project in two horizons counts once.
+    for (op, hz) in [("j", &long), ("j2", &sprint)] {
+        good(
+            &mut rpc,
+            "project.join",
+            json!({"op_id":op,"horizon_id":hz,"project_id":quran,"kind":"growth"}),
+        );
+    }
     good(
         &mut rpc,
         "goal.add",
         json!({"op_id":"g","project_id":quran,"period":"day","floor":15,"target":60,"ceiling":150}),
-    );
-    let sprint = added(
-        &mut rpc,
-        "project.add",
-        "projects",
-        json!({"op_id":"c","name":"Challenge"}),
-    );
-    good(
-        &mut rpc,
-        "project.join",
-        json!({"op_id":"j2","project_id":sprint,"kind":"growth","length_days":4}),
     );
     // 05-10 green, 05-11 red, 05-12 yellow, 05-13 green; today 05-14 has nothing yet.
     for (day, minutes) in [
@@ -251,8 +382,9 @@ fn red_breaks_the_streak_and_an_excused_day_skips_it() {
     let status = good(&mut rpc, "status.get", json!({}));
     assert_eq!(status["day_colour"], "red");
     assert_eq!(status["streak"], 2, "today's red does not break it yet");
-    // Both checkpoints of the 4-day goal (halfway and final) wait for review.
-    let due: Vec<_> = good(&mut rpc, "horizon.get", json!({}))["due"]
+    // Both checkpoints of the 4-day horizon (halfway and final) wait for review.
+    let detail = good(&mut rpc, "horizon.get", json!({"id":sprint}));
+    let due: Vec<_> = detail["due"]
         .as_array()
         .unwrap()
         .iter()
@@ -271,21 +403,11 @@ fn red_breaks_the_streak_and_an_excused_day_skips_it() {
             (json!(4), json!("2031-05-13"), json!(true))
         ]
     );
+    assert_eq!(status["checkpoints_due"], 2);
     let day = good(&mut rpc, "day.get", json!({"date":"2031-05-11"}));
     assert_eq!(day["horizon"]["colour"], "red");
-    assert_eq!(day["horizon"]["day"], 2);
-    drop(rpc);
-    sqlite(
-        &h,
-        "INSERT INTO excused_days (id, day, reason, created_at, updated_at, version)
-         VALUES ('x', '2031-05-11', 'sick', 't', 't', 1);",
-    );
-    let mut rpc = Session::open(&h, NOW);
-    let status = good(&mut rpc, "status.get", json!({}));
-    assert_eq!(
-        status["streak"], 3,
-        "the excused day neither counts nor breaks"
-    );
+    assert_eq!(day["horizon"]["horizons"][0]["day"], 2);
+    assert_eq!(day["horizon"]["horizons"][1]["name"], "Challenge");
     good(
         &mut rpc,
         "session.log",
@@ -298,6 +420,6 @@ fn red_breaks_the_streak_and_an_excused_day_skips_it() {
             &status["day_over"],
             &status["streak"]
         ),
-        (&json!("green"), &json!(true), &json!(4))
+        (&json!("green"), &json!(true), &json!(3))
     );
 }

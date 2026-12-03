@@ -331,19 +331,16 @@ pub fn notes(local: &mut Local<'_>, command: NotesCommand) -> Result<(), String>
 
 #[derive(Subcommand)]
 pub enum ReportCommand {
-    /// Each horizon project's day: minutes against its day goals, planned vs done
+    /// Each attached project's day: minutes against its day goals, planned vs done
     Day(ReportArgs),
-    /// Each horizon project's week: planned vs done, week goals, day colours
+    /// Each attached project's week: planned vs done, week goals, day colours
     Week(ReportArgs),
-    /// Each horizon project's month: totals, trend, month goals, day colours
+    /// Each attached project's month: totals, trend, month goals, day colours
     Month(MonthArgs),
-    /// One block of the horizon: % green/yellow/red days, hours, outcome tests
+    /// One block of a horizon: % green/yellow/red days, hours, outcome tests
     Block(BlockArgs),
-    /// The whole horizon: every goal's day, checkpoints, adherence per block, tests
-    Horizon {
-        #[command(flatten)]
-        output: crate::tracking::Output,
-    },
+    /// One whole horizon: checkpoints, adherence per block, projects and tests
+    Horizon(HorizonReportArgs),
 }
 
 #[derive(Args)]
@@ -356,10 +353,22 @@ pub struct MonthArgs {
 }
 
 #[derive(Args)]
+pub struct HorizonReportArgs {
+    /// Horizon id, unique id prefix or exact name
+    #[arg(long, value_name = "HORIZON")]
+    horizon: String,
+    #[command(flatten)]
+    output: crate::tracking::Output,
+}
+
+#[derive(Args)]
 pub struct BlockArgs {
     /// The block number (default the current block)
     #[arg(value_name = "N")]
     block: Option<i64>,
+    /// Horizon id, unique id prefix or exact name
+    #[arg(long, value_name = "HORIZON")]
+    horizon: String,
     #[command(flatten)]
     output: crate::tracking::Output,
 }
@@ -396,12 +405,17 @@ pub fn report(local: &mut Local<'_>, command: ReportCommand) -> Result<(), Strin
             crate::tracking::print(&a.output, &result, crate::render::report_month)
         }
         ReportCommand::Block(a) => {
-            let result = local.call("report.block", json!({"block": a.block}))?;
+            let horizon = crate::horizon::horizon_id(local, &a.horizon)?;
+            let result = local.call(
+                "report.block",
+                json!({"horizon_id": horizon, "block": a.block}),
+            )?;
             crate::tracking::print(&a.output, &result, crate::render::report_block)
         }
-        ReportCommand::Horizon { output } => {
-            let result = local.call("report.horizon", json!({}))?;
-            crate::tracking::print(&output, &result, crate::render::report_horizon)
+        ReportCommand::Horizon(a) => {
+            let horizon = crate::horizon::horizon_id(local, &a.horizon)?;
+            let result = local.call("report.horizon", json!({"horizon_id": horizon}))?;
+            crate::tracking::print(&a.output, &result, crate::render::report_horizon)
         }
     }
 }

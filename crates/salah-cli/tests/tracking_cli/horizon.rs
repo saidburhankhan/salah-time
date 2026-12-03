@@ -45,8 +45,20 @@ impl Fixture {
 fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
     let f = Fixture::new();
     let now = noon(14);
-    let set = f.json_at(&now, &["horizon", "set", "--start", "2031-06-01", "--json"]);
-    assert_eq!(set["changed"]["horizons"][0]["block_days"], 100);
+    for (name, length) in [
+        ("Quran 1000", Some("1000")),
+        ("Health", None),
+        ("Career season", Some("100")),
+        ("Family", Some("3650")),
+    ] {
+        let mut args = vec!["horizon", "add", name, "--start", "2031-06-01", "--json"];
+        match length {
+            Some(days) => args.extend(["--length", days]),
+            None => args.push("--open"),
+        }
+        let added = f.json_at(&now, &args);
+        assert_eq!(added["changed"]["horizons"][0]["block_days"], 100);
+    }
     let mut ids = std::collections::HashMap::new();
     for name in [
         "Quran",
@@ -73,20 +85,28 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
             "--json",
         ],
     );
-    for (name, kind, length) in [
-        ("Quran", "growth", Some("1000")),
-        ("Literature", "maintenance", None),
-        ("Health", "maintenance", None),
-        ("Career", "growth", Some("100")),
-        ("Family", "process", Some("3650")),
-        ("KillingTime", "limit", None),
+    for (name, horizon, kind) in [
+        ("Quran", "Quran 1000", "growth"),
+        ("Literature", "Quran 1000", "maintenance"),
+        ("Health", "Health", "maintenance"),
+        ("Career", "Career season", "growth"),
+        ("Family", "Family", "process"),
+        ("KillingTime", "Health", "limit"),
+        ("Health", "Family", "maintenance"),
     ] {
-        let mut args = vec!["project", "join", name, "--type", kind, "--json"];
-        match length {
-            Some(days) => args.extend(["--length", days]),
-            None => args.push("--open"),
-        }
-        let joined = f.json_at(&now, &args);
+        let joined = f.json_at(
+            &now,
+            &[
+                "project",
+                "attach",
+                name,
+                "--horizon",
+                horizon,
+                "--type",
+                kind,
+                "--json",
+            ],
+        );
         assert_eq!(
             joined["changed"]["memberships"][0]["joined_on"],
             "2031-06-01"
@@ -95,9 +115,9 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
     f.json_at(
         &now,
         &[
-            "project",
-            "membership-edit",
-            "Quran",
+            "horizon",
+            "edit",
+            "Quran 1000",
             "--outcome",
             "Read classical Arabic",
             "--json",
@@ -154,10 +174,33 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
         "--ceiling",
         "60",
     ]);
-    let overview = f.json_at(&now, &["horizon", "--json"]);
-    assert_eq!(overview["horizon"]["starts_in"], 18);
-    let members = overview["members"].as_array().unwrap();
-    let summary: Vec<_> = members
+    let list = f.json_at(&now, &["horizon", "--json"]);
+    let summary: Vec<_> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| {
+            (
+                h["name"].as_str().unwrap(),
+                h["starts_in"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("Quran 1000", 18),
+            ("Health", 18),
+            ("Career season", 18),
+            ("Family", 18)
+        ]
+    );
+    let quran = f.json_at(&now, &["horizon", "show", "Quran 1000", "--json"]);
+    assert_eq!(quran["horizon"]["outcome"], "Read classical Arabic");
+    assert_eq!(quran["checkpoints"].as_array().unwrap().len(), 10);
+    let members: Vec<_> = quran["members"]
+        .as_array()
+        .unwrap()
         .iter()
         .map(|m| {
             (
@@ -167,50 +210,130 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
         })
         .collect();
     assert_eq!(
-        summary,
-        [
-            ("Quran", "growth"),
-            ("Literature", "maintenance"),
-            ("Health", "maintenance"),
-            ("Career", "growth"),
-            ("Family", "process"),
-            ("KillingTime", "limit")
-        ]
+        members,
+        [("Quran", "growth"), ("Literature", "maintenance")]
     );
-    assert_eq!(members[0]["outcome"], "Read classical Arabic");
-    assert_eq!(members[0]["checkpoints"].as_array().unwrap().len(), 10);
-    assert_eq!(members[3]["checkpoints"][0]["goal_day"], 50);
-    assert_eq!(members[4]["ends_on"], "2041-05-28");
-    assert!(members[1]["length_days"].is_null());
-    let text = f.run_at(&now, &["horizon"]);
-    let text = String::from_utf8(text.stdout).unwrap();
-    assert!(text.contains("starts in 18 days"), "{text}");
-    assert!(text.contains("Quran  growth  starts 2031-06-01"), "{text}");
-    let status = f.run_at(&now, &["status"]);
-    let status = String::from_utf8(status.stdout).unwrap();
+    let career = f.json_at(&now, &["horizon", "show", "Career season", "--json"]);
+    assert_eq!(career["checkpoints"][0]["checkpoint"], 50);
+    let family = f.json_at(&now, &["horizon", "show", "Family", "--json"]);
+    assert_eq!(family["horizon"]["ends_on"], "2041-05-28");
+    let text = String::from_utf8(f.run_at(&now, &["horizon"]).stdout).unwrap();
     assert!(
-        status.contains("next checkpoint: Career day 50 on 2031-07-20 (in 67 days)"),
+        text.contains("Quran 1000  from 2031-06-01  starts in 18 days"),
+        "{text}"
+    );
+    let status = String::from_utf8(f.run_at(&now, &["status"]).stdout).unwrap();
+    assert!(
+        status.contains("next checkpoint: Career season day 50 on 2031-07-20 (in 67 days)"),
         "{status}"
     );
-    // Membership is edited in place and left; an unknown project fails.
+    // Every field and attachment stays editable; deletes leave projects alone.
     let edit = f.json_at(
         &now,
+        &["horizon", "edit", "Health", "--length", "50", "--json"],
+    );
+    assert_eq!(edit["changed"]["horizons"][0]["length_days"], 50);
+    let moved = f.json_at(
+        &now,
         &[
-            "project",
-            "membership-edit",
+            "horizon",
+            "edit",
             "Health",
-            "--length",
-            "50",
+            "--start",
+            "2031-06-05",
             "--json",
         ],
     );
-    assert_eq!(edit["changed"]["memberships"][0]["length_days"], 50);
-    let leave = f.json_at(&now, &["project", "leave", "Health", "--json"]);
+    assert_eq!(
+        moved["changed"]["memberships"][0]["joined_on"],
+        "2031-06-05"
+    );
+    let kind = f.json_at(
+        &now,
+        &[
+            "project",
+            "attachment-edit",
+            "KillingTime",
+            "--horizon",
+            "Health",
+            "--type",
+            "process",
+            "--json",
+        ],
+    );
+    assert_eq!(kind["changed"]["memberships"][0]["kind"], "process");
+    let leave = f.json_at(
+        &now,
+        &[
+            "project",
+            "detach",
+            "Health",
+            "--horizon",
+            "Health",
+            "--json",
+        ],
+    );
     assert_eq!(leave["changed"]["deleted"].as_array().unwrap().len(), 1);
-    let missing = f.run_at(&now, &["project", "join", "Nope", "--type", "growth"]);
+    let removed = f.json_at(
+        &now,
+        &[
+            "project",
+            "attachment-remove",
+            "KillingTime",
+            "--horizon",
+            "Health",
+            "--json",
+        ],
+    );
+    assert_eq!(removed["changed"]["deleted"].as_array().unwrap().len(), 1);
+    let deleted = f.json_at(&now, &["horizon", "delete", "Health", "--json"]);
+    assert_eq!(deleted["changed"]["deleted"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        f.json_at(&now, &["horizon", "list", "--json"])
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        f.json_at(&now, &["project", "list", "--json"])
+            .as_array()
+            .unwrap()
+            .len(),
+        7
+    );
+    let missing = f.run_at(
+        &now,
+        &[
+            "project",
+            "join",
+            "Nope",
+            "--horizon",
+            "Family",
+            "--type",
+            "growth",
+        ],
+    );
     assert!(!missing.status.success());
     assert!(
         stderr(&missing).contains("no project"),
+        "{}",
+        stderr(&missing)
+    );
+    let missing = f.run_at(
+        &now,
+        &[
+            "project",
+            "join",
+            "Quran",
+            "--horizon",
+            "Nope",
+            "--type",
+            "growth",
+        ],
+    );
+    assert!(
+        stderr(&missing).contains("no horizon"),
         "{}",
         stderr(&missing)
     );
@@ -220,7 +343,19 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
 fn day_colours_follow_horizon_goals_only_and_red_breaks_the_streak() {
     let f = Fixture::new();
     let now = noon(14);
-    f.json_at(&now, &["horizon", "set", "--start", "2031-05-15", "--json"]);
+    f.json_at(
+        &now,
+        &[
+            "horizon",
+            "add",
+            "Main",
+            "--start",
+            "2031-05-15",
+            "--length",
+            "1000",
+            "--json",
+        ],
+    );
     let quran = f.id_at(&now, "projects", &["project", "add", "Quran", "--json"]);
     let limit = f.id_at(
         &now,
@@ -231,13 +366,27 @@ fn day_colours_follow_horizon_goals_only_and_red_breaks_the_streak() {
     f.json_at(
         &now,
         &[
-            "project", "join", &quran, "--type", "growth", "--length", "1000", "--json",
+            "project",
+            "join",
+            &quran,
+            "--horizon",
+            "Main",
+            "--type",
+            "growth",
+            "--json",
         ],
     );
     f.json_at(
         &now,
         &[
-            "project", "join", &limit, "--type", "limit", "--open", "--json",
+            "project",
+            "join",
+            &limit,
+            "--horizon",
+            "Main",
+            "--type",
+            "limit",
+            "--json",
         ],
     );
     for args in [
@@ -307,7 +456,7 @@ fn day_colours_follow_horizon_goals_only_and_red_breaks_the_streak() {
     let status = f.json_at(&at, &["status", "--json"]);
     assert_eq!(status["day_colour"], "red");
     assert_eq!(status["streak"], 0, "05-20 was red; today is not over yet");
-    assert_eq!(status["horizon"]["day"], 7);
+    assert_eq!(status["horizons"][0]["day"], 7);
     f.json_at(
         &at,
         &[
@@ -326,104 +475,91 @@ fn day_colours_follow_horizon_goals_only_and_red_breaks_the_streak() {
         (&Value::from("yellow"), &Value::from(1))
     );
     let line = String::from_utf8(f.run_at(&at, &["status"]).stdout).unwrap();
-    assert!(
-        line.contains("Day 7 · block 1 · yellow · streak 1"),
-        "{line}"
-    );
+    assert!(line.contains("Main Day 7 · yellow · streak 1"), "{line}");
     let day = String::from_utf8(f.run_at(&at, &["day", "--date", "2031-05-18"]).stdout).unwrap();
     assert!(
-        day.contains("Day 4 · block 1 · green (over) · streak 3"),
+        day.contains("Main Day 4 · green (over) · streak 3"),
         "{day}"
     );
 
-    // Excusing the red 05-20 keeps the streak through it; the work still counts.
-    let excused = f.json_at(
-        &at,
-        &[
-            "day",
-            "excuse",
-            "2031-05-20",
-            "--reason",
-            "sick",
-            "--note",
-            "Flu",
-            "--json",
-        ],
-    );
-    assert_eq!(excused["changed"]["excused_days"][0]["day"], "2031-05-20");
-    let status = f.json_at(&at, &["status", "--json"]);
-    assert_eq!(status["streak"], 5);
     let text = String::from_utf8(f.run_at(&at, &["report", "day", "2031-05-20"]).stdout).unwrap();
-    assert!(text.contains("excused (sick)"), "{text}");
-    assert!(
-        text.contains("KillingTime  (limit, goal day 6)  70 min"),
-        "{text}"
-    );
-    let report = f.json_at(&at, &["report", "day", "2031-05-20", "--json"]);
-    assert_eq!(report["horizon"]["excused"], true);
+    assert!(text.contains("KillingTime  (Main limit)  70 min"), "{text}");
     let week = f.json_at(&at, &["report", "week", "2031-05-20", "--json"]);
     assert_eq!(week["week"], "2031-05-19");
     assert_eq!(
         week["available"], false,
         "Day 7: the first week is not over"
     );
-    assert_eq!(week["colours"]["excused"], 1);
+    assert_eq!(week["colours"]["red"], 1);
     let text = String::from_utf8(f.run_at(&at, &["report", "week"]).stdout).unwrap();
     assert!(text.starts_with("Week 2031-05-19 – 2031-05-25"), "{text}");
-    f.json_at(&at, &["day", "unexcuse", "2031-05-20", "--json"]);
-    assert_eq!(f.json_at(&at, &["status", "--json"])["streak"], 1);
+    let gone = f.run_at(&at, &["day", "excuse", "--reason", "sick"]);
+    assert!(!gone.status.success(), "excuses are removed");
 }
 
 #[test]
 fn checkpoints_are_reviewed_and_long_reports_read_through_the_cli() {
     let f = Fixture::new();
     let start = noon(1);
-    f.json_at(
-        &start,
-        &[
-            "horizon",
-            "set",
-            "--start",
-            "2031-05-01",
-            "--block-days",
-            "7",
-            "--json",
-        ],
-    );
+    for (name, length, every) in [("Sprint", "4", "100"), ("Health 20", "20", "7")] {
+        f.json_at(
+            &start,
+            &[
+                "horizon",
+                "add",
+                name,
+                "--start",
+                "2031-05-01",
+                "--length",
+                length,
+                "--every",
+                every,
+                "--block-days",
+                "7",
+                "--json",
+            ],
+        );
+    }
     for name in ["Quran", "Health"] {
         f.json_at(&start, &["project", "add", name, "--json"]);
     }
-    f.json_at(
-        &start,
-        &[
-            "project", "join", "Quran", "--type", "growth", "--length", "4", "--json",
-        ],
-    );
-    f.json_at(
-        &start,
-        &[
-            "project",
-            "join",
-            "Health",
-            "--type",
-            "maintenance",
-            "--length",
-            "20",
-            "--every",
-            "7",
-            "--json",
-        ],
-    );
+    for (project, horizon) in [("Quran", "Sprint"), ("Health", "Health 20")] {
+        f.json_at(
+            &start,
+            &[
+                "project",
+                "join",
+                project,
+                "--horizon",
+                horizon,
+                "--type",
+                "growth",
+                "--json",
+            ],
+        );
+    }
     let now = noon(10);
     let pending = f.json_at(&now, &["checkpoint", "--json"]);
-    assert_eq!(pending["goals"].as_array().unwrap().len(), 2);
+    assert_eq!(pending["horizons"].as_array().unwrap().len(), 2);
+    let only = f.json_at(&now, &["checkpoint", "--horizon", "Sprint", "--json"]);
+    assert_eq!(only["horizons"].as_array().unwrap().len(), 1);
     let text = f.run_at(&now, &["checkpoint"]);
     let text = String::from_utf8_lossy(&text.stdout).into_owned();
     assert!(
-        text.contains("Quran  checkpoint day 4 (2031-05-04), final  decide: renew/end/replace"),
+        text.contains("Sprint  checkpoint day 4 (2031-05-04), final  horizon: renew/end"),
         "{text}"
     );
-    let wrong = f.run_at(&now, &["checkpoint", "review", "--decide", "Quran=keep"]);
+    let wrong = f.run_at(
+        &now,
+        &[
+            "checkpoint",
+            "review",
+            "--horizon",
+            "Sprint",
+            "--decide",
+            "Quran=keep",
+        ],
+    );
     assert!(!wrong.status.success());
     assert!(
         stderr(&wrong).contains("final checkpoint"),
@@ -435,33 +571,64 @@ fn checkpoints_are_reviewed_and_long_reports_read_through_the_cli() {
         &[
             "checkpoint",
             "review",
+            "--horizon",
+            "Sprint",
             "--decide",
-            "Quran=renew:again",
-            "--decide",
-            "Health=keep",
+            "Quran=keep:again",
+            "--horizon-decision",
+            "renew",
             "--renew-length",
             "20",
             "--focus",
-            "Health",
+            "Quran",
             "--note",
             "First stop",
             "--json",
         ],
     );
     let review = &saved["changed"]["checkpoint_reviews"][0];
-    assert_eq!(review["decisions"].as_array().unwrap().len(), 2);
     assert_eq!(review["decisions"][0]["note"], "again");
-    assert_eq!(review["focus_project"]["name"], "Health");
-    // The final checkpoint keeps goal day 4 (2031-05-04) as the last day,
-    // however late the review; the renewal starts the day after.
-    assert_eq!(saved["changed"]["memberships"][0]["left_on"], "2031-05-04");
-    let renewed = &saved["changed"]["memberships"][1];
+    assert_eq!(review["focus_project"]["name"], "Quran");
+    // The final checkpoint keeps Day 4 (2031-05-04) as the last day, however
+    // late the review; the successor starts the day after.
+    let horizons = saved["changed"]["horizons"].as_array().unwrap();
+    assert_eq!(horizons[0]["ended_on"], "2031-05-04");
     assert_eq!(
-        (&renewed["joined_on"], &renewed["length_days"]),
+        (&horizons[1]["start_day"], &horizons[1]["length_days"]),
         (&json!("2031-05-05"), &json!(20))
     );
+    let health = f.json_at(
+        &now,
+        &["checkpoint", "review", "--horizon", "Health 20", "--json"],
+    );
+    assert_eq!(health["changed"]["checkpoint_reviews"][0]["checkpoint"], 7);
+    // The renewed "Sprint" is the running one; its predecessor holds the review.
+    assert_eq!(
+        f.json_at(
+            &now,
+            &["checkpoint", "reviews", "--horizon", "Sprint", "--json"]
+        ),
+        json!([])
+    );
     let reviews = f.json_at(&now, &["checkpoint", "reviews", "--json"]);
-    assert_eq!(reviews[0]["note"], "First stop");
+    assert_eq!(reviews[1]["note"], "First stop");
+    let id = reviews[1]["id"].as_str().unwrap();
+    let edited = f.json_at(
+        &now,
+        &[
+            "checkpoint",
+            "edit",
+            &id[..8],
+            "--note",
+            "Edited",
+            "--clear-focus",
+            "--json",
+        ],
+    );
+    assert_eq!(edited["changed"]["checkpoint_reviews"][0]["note"], "Edited");
+    assert!(edited["changed"]["checkpoint_reviews"][0]["focus_project_id"].is_null());
+    let removed = f.json_at(&now, &["checkpoint", "remove", id, "--json"]);
+    assert_eq!(removed["changed"]["deleted"][0], id);
     assert_eq!(
         f.json_at(&now, &["checkpoint", "--json"])["available"],
         false
@@ -469,17 +636,25 @@ fn checkpoints_are_reviewed_and_long_reports_read_through_the_cli() {
 
     let month = f.json_at(&now, &["report", "month", "2031-05", "--json"]);
     assert_eq!(month["month"], "2031-05");
-    let block = f.json_at(&now, &["report", "block", "1", "--json"]);
+    let block = f.json_at(
+        &now,
+        &["report", "block", "1", "--horizon", "Health 20", "--json"],
+    );
     assert_eq!(
         (&block["to"], &block["available"]),
         (&json!("2031-05-07"), &json!(true))
     );
-    let horizon = f.json_at(&now, &["report", "horizon", "--json"]);
+    let horizon = f.json_at(
+        &now,
+        &["report", "horizon", "--horizon", "Health 20", "--json"],
+    );
     assert_eq!(horizon["horizon"]["day"], 10);
     for args in [
         &["report", "month"][..],
-        &["report", "block"],
-        &["report", "horizon"],
+        &["report", "block", "--horizon", "Health 20"],
+        &["report", "horizon", "--horizon", "Health 20"],
+        &["horizon", "show", "Health 20"],
+        &["checkpoint", "reviews"],
     ] {
         let out = f.run_at(&now, args);
         assert!(out.status.success(), "{args:?}: {}", stderr(&out));

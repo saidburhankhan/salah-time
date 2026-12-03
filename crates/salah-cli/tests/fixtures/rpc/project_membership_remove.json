@@ -1,14 +1,13 @@
 {
-  "id": 23,
+  "id": 30,
   "jsonrpc": "2.0",
   "result": {
     "changed": {
       "checkpoint_reviews": [],
       "deleted": [
-        "<id:4>"
+        "<id:2>"
       ],
       "epics": [],
-      "excused_days": [],
       "goals": [],
       "horizons": [],
       "items": [],
@@ -21,7 +20,7 @@
       "sessions": [],
       "tags": []
     },
-    "op_id": "u1",
-    "revision": 19
+    "op_id": "r1",
+    "revision": 12
   }
 }

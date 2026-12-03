@@ -42,8 +42,33 @@ A horizon is an object the user creates, like a project:
 4. **App / widget:** Settings → Horizons becomes a list with add/edit; project editor
    picks horizon(s); Reports → Horizon and Checkpoint pages get a horizon selector;
    bar shows the nearest checkpoint (and Day N of the first/pinned horizon).
-5. **Unchanged:** tiered goals, day colour, streak, session→project link, settle
-   days, excused days, `in_all_work`, outcome-test flag.
+5. **Full CRUD everywhere (user, 2026-12-03): whatever the user creates, they can
+   edit and delete, in the CLI and in the app.**
+   - **Horizon:** create; list; view; edit every field (name, start, length or
+     open-ended, checkpoint interval, outcome, position); end; **delete** (with a
+     confirm dialog in the app). Delete removes the horizon, its project attachments
+     and its checkpoint reviews; sessions, projects, tasks and goals are never touched.
+   - **Attachment (project in a horizon):** attach; edit (type, joined-on, left-on);
+     detach; delete.
+   - **Checkpoint review:** edit note and decisions; delete.
+   - **Goals** keep their existing edit and delete.
+   - Edits are always allowed. Do not reject an edit because a checkpoint was already
+     decided: past reviews stay as history and checkpoints are recomputed from the
+     new values. Remove the current "length edit rejected at/below a decided
+     checkpoint" rule.
+   - CLI: `salah horizon add|list|show|edit|end|delete`, `salah project
+     join|edit-membership|leave` (or similar names), `salah checkpoint
+     edit|delete`. The app has the same actions on the Horizons list, the project
+     editor and the Checkpoint page.
+6. **Remove excused days completely (user, 2026-12-03: "there is no excuse").**
+   Remove "Excuse today" from the widget popup and the app (Today card, calendar,
+   anywhere else), the `excuse` CLI commands and RPC methods, the excused state in day
+   colour and streak, the week/month target scaling by non-excused days, and the
+   table (drop it in migration 009). A day with no work is simply red. Update
+   plan.md (stage 1.3 / 2.3 marked removed), data-model.md, protocol-v1.md, fixtures
+   and tests.
+7. **Unchanged:** tiered goals, day colour, streak, session→project link, settle
+   days, `in_all_work`, outcome-test flag.
 
 ## Done when
 

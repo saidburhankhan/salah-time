@@ -392,12 +392,11 @@ pub struct SessionEditParams {
 pub struct Changed {
     pub reviews: Vec<salah_domain::review::Reflection>,
     pub goals: Vec<salah_domain::goal::GoalView>,
-    /// The horizon a write created or edited.
+    /// Horizons a write created, edited or ended (a removed one is in
+    /// `deleted`).
     pub horizons: Vec<salah_domain::horizon::Horizon>,
     /// Project membership spans a write created, edited or closed.
     pub memberships: Vec<salah_domain::horizon::Membership>,
-    /// Excused days a write created or edited (a removed one is in `deleted`).
-    pub excused_days: Vec<salah_domain::horizon::ExcusedDay>,
     /// Checkpoint reviews a write saved, with their decisions.
     pub checkpoint_reviews: Vec<salah_core::checkpoints::ReviewView>,
     pub items: Vec<ItemView>,

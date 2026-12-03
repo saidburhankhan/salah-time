@@ -112,10 +112,9 @@ pub struct DayPlan {
     /// Planned items not done yet.
     pub open: usize,
     pub fulfilment: Fulfilment,
-    /// Day N, block, colour and streak in the active horizon, or null.
+    /// Each horizon's Day N and block, the day colour and streak, or null
+    /// without any horizon.
     pub horizon: Option<crate::horizon::DaySummary>,
-    /// The day's excuse (reason and note), or null.
-    pub excused: Option<salah_domain::horizon::ExcusedDay>,
 }
 
 /// The widget's view of the day in progress.
@@ -214,7 +213,6 @@ pub fn day_plan(
         blocks,
         open,
         fulfilment: ledger.fulfilment(),
-        excused: store.excused_day(day)?,
         horizon: crate::horizon::day_summary(
             store,
             day,

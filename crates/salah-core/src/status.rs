@@ -85,17 +85,20 @@ pub struct Status {
     pub goals: Vec<salah_domain::goal::GoalView>,
     /// Open reminders due at or before the request instant, oldest first.
     pub reminders: Vec<DueReminder>,
-    /// The active horizon's clock and nearest goal checkpoint, or null.
-    pub horizon: Option<crate::horizon::StatusHorizon>,
-    /// Today's colour so far: the worst state of its horizon day goals, or
-    /// null (no horizon, before Day 1, no scoring goal, excused day).
+    /// Every horizon not ended, in position order: Day N (or the countdown),
+    /// next checkpoint and checkpoints due.
+    pub horizons: Vec<crate::horizon::HorizonView>,
+    /// The nearest checkpoint across every horizon, or null.
+    pub next_checkpoint: Option<crate::horizon::StatusCheckpoint>,
+    /// Checkpoints due for review over every horizon.
+    pub checkpoints_due: usize,
+    /// Today's colour so far: the worst state of the day goals of every
+    /// attached project, or null (no running horizon, no scoring goal).
     pub day_colour: Option<salah_domain::horizon::Colour>,
     /// Some day goal is `over` (above its ceiling) today.
     pub day_over: bool,
     /// Consecutive non-red days through today.
     pub streak: u32,
-    /// Today's excuse (reason and note), or null.
-    pub excused: Option<salah_domain::horizon::ExcusedDay>,
 }
 
 impl Status {
@@ -145,11 +148,12 @@ impl Status {
         }
         match crate::horizon::status(store, today, crate::horizon::Settle::new(config, today)) {
             Ok(parts) => {
-                self.horizon = parts.horizon;
+                self.horizons = parts.horizons;
+                self.next_checkpoint = parts.next_checkpoint;
+                self.checkpoints_due = parts.checkpoints_due;
                 self.day_colour = parts.summary.colour;
                 self.day_over = parts.summary.over;
                 self.streak = parts.summary.streak;
-                self.excused = parts.summary.excuse;
             }
             Err(error) => errors.push(error.to_string()),
         }
@@ -223,11 +227,12 @@ pub fn build(config: &Config, utc_now: DateTime<Utc>) -> Result<Status, Error> {
         prompt: Vec::new(),
         goals: Vec::new(),
         reminders: Vec::new(),
-        horizon: None,
+        horizons: Vec::new(),
+        next_checkpoint: None,
+        checkpoints_due: 0,
         day_colour: None,
         day_over: false,
         streak: 0,
-        excused: None,
     })
 }
 

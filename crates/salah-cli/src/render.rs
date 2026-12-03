@@ -69,44 +69,34 @@ pub fn mutation(result: &Value) -> String {
         }
     }
     for h in rows(&changed["horizons"]) {
+        let ended = h["ended_on"]
+            .as_str()
+            .map(|e| format!("  ended {e}"))
+            .unwrap_or_default();
         lines.push(format!(
-            "horizon {}  Day 1 {}  {}-day blocks",
+            "horizon {}  {}  Day 1 {}  {}  {}{ended}",
             short(&h["id"]),
+            text(&h["name"]),
             text(&h["start_day"]),
-            h["block_days"]
+            length(&h["length_days"]),
+            every(&h["checkpoint_every"]),
         ));
     }
     for m in rows(&changed["memberships"]) {
         let state = if m["left_on"].is_null() {
             format!("from {}", text(&m["joined_on"]))
         } else {
-            format!("left after {}", text(&m["left_on"]))
+            format!("{} – {}", text(&m["joined_on"]), text(&m["left_on"]))
         };
         lines.push(format!(
-            "member {}  {}  {}  {}  {state}",
+            "attached {}  horizon {}  {}  {state}",
             short(&m["id"]),
+            short(&m["horizon_id"]),
             text(&m["kind"]),
-            length(&m["length_days"]),
-            every(&m["checkpoint_every"]),
-        ));
-    }
-    for x in rows(&changed["excused_days"]) {
-        let note = x["note"]
-            .as_str()
-            .map(|n| format!("  {n}"))
-            .unwrap_or_default();
-        lines.push(format!(
-            "excused {}  {}{note}",
-            text(&x["day"]),
-            text(&x["reason"])
         ));
     }
     for r in rows(&changed["checkpoint_reviews"]) {
-        lines.push(format!(
-            "checkpoint review {}  {}",
-            short(&r["id"]),
-            text(&r["day"])
-        ));
+        lines.push(review_head(r));
         lines.extend(rows(&r["decisions"]).iter().map(decision_line));
         if let Some(name) = r["focus_project"]["name"].as_str() {
             lines.push(format!("  focus: {name}"));
@@ -145,15 +135,22 @@ fn every(value: &Value) -> String {
     format!("checkpoint every {value}")
 }
 
-/// The horizon clock: "Day N · block k", or "starts in N days".
+/// A horizon's clock: "Day N/L · block k", "starts in N days" or "ended".
 fn clock(h: &Value) -> String {
+    let of = h["length_days"]
+        .as_u64()
+        .map_or_else(|| "open".into(), |l| l.to_string());
     match h["day"].as_i64() {
-        Some(day) => format!("Day {day} · block {}", h["block"]),
-        None => format!(
+        Some(day) => format!("Day {day}/{of} · block {}", h["block"]),
+        None if h["starts_in"].is_i64() => format!(
             "starts in {} days ({})",
             h["starts_in"],
             text(&h["start_day"])
         ),
+        None => match h["ended_on"].as_str() {
+            Some(end) => format!("ended {end}"),
+            None => "not running".into(),
+        },
     }
 }
 
@@ -165,81 +162,137 @@ fn colour(value: &Value, over: bool) -> String {
     }
 }
 
-/// The second line of `salah status`: Day N, colour, streak, next checkpoint.
+/// Each horizon briefly: "Quran 1000 Day 12/1000 · Health starts in 3 days".
+fn horizon_days(list: &Value) -> String {
+    rows(list)
+        .iter()
+        .map(|h| match h["day"].as_i64() {
+            Some(day) => format!("{} Day {day}", text(&h["name"])),
+            None => format!("{} starts in {} days", text(&h["name"]), h["starts_in"]),
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// The second line of `salah status`: each horizon's Day N, colour, streak,
+/// the nearest checkpoint and the number due.
 pub fn status_horizon(status: &Value) -> Option<String> {
-    let h = status.get("horizon").filter(|h| h.is_object())?;
-    let mut line = clock(h);
-    if h["day"].is_i64() {
+    let list = rows(&status["horizons"]);
+    if list.is_empty() {
+        return None;
+    }
+    let mut line = horizon_days(&status["horizons"]);
+    if list.iter().any(|h| h["day"].is_i64()) {
         line.push_str(&format!(
             " · {} · streak {}",
             colour(&status["day_colour"], status["day_over"] == true),
             status["streak"]
         ));
     }
-    let next = &h["next_checkpoint"];
+    let next = &status["next_checkpoint"];
     if next.is_object() {
         line.push_str(&format!(
             " · next checkpoint: {} day {} on {} (in {} days)",
-            text(&next["project"]["name"]),
-            next["goal_day"],
+            text(&next["horizon_name"]),
+            next["checkpoint"],
             text(&next["date"]),
             next["days_left"]
         ));
     }
+    if let Some(due) = status["checkpoints_due"].as_u64().filter(|d| *d > 0) {
+        line.push_str(&format!(" · {due} due"));
+    }
     Some(line)
 }
 
-/// `horizon.get`: the clock, one line per member goal, then due checkpoints.
+fn horizon_line(h: &Value) -> String {
+    let next = &h["next_checkpoint"];
+    let next = if next.is_object() {
+        format!(
+            "  next checkpoint day {} on {} (in {} days)",
+            next["checkpoint"],
+            text(&next["date"]),
+            next["days_left"]
+        )
+    } else {
+        String::new()
+    };
+    let due = match h["checkpoints_due"].as_u64() {
+        Some(n) if n > 0 => format!("  {n} due"),
+        _ => String::new(),
+    };
+    format!(
+        "{}  {}  from {}  {}{next}{due}",
+        short(&h["id"]),
+        text(&h["name"]),
+        text(&h["start_day"]),
+        clock(h)
+    )
+}
+
+/// `horizon.list`: one line per horizon.
+pub fn horizons(result: &Value) -> String {
+    let list = rows(result);
+    if list.is_empty() {
+        return "no horizons; add one with `salah horizon add NAME --start YYYY-MM-DD`".into();
+    }
+    list.iter().map(horizon_line).collect::<Vec<_>>().join("\n")
+}
+
+/// `horizon.get`: the horizon, its checkpoints, the due ones and its projects.
 pub fn horizon(result: &Value) -> String {
     let h = &result["horizon"];
-    if !h.is_object() {
-        return "no horizon; set one with `salah horizon set --start YYYY-MM-DD`".into();
-    }
-    let mut lines = vec![format!(
-        "Horizon from {}  {}  ({}-day blocks)",
-        text(&h["start_day"]),
-        clock(h),
+    let mut lines = vec![horizon_line(h)];
+    lines.push(format!(
+        "  {}  {}-day blocks",
+        every(&h["checkpoint_every"]),
         h["block_days"]
-    )];
+    ));
+    if let Some(outcome) = h["outcome"].as_str() {
+        lines.push(format!("  outcome: {outcome}"));
+    }
     for m in rows(&result["members"]) {
-        let day = m["goal_day"].as_i64().unwrap_or(0);
-        let progress = match (day, m["length_days"].as_u64()) {
-            (d, _) if d < 1 => format!("starts {}", text(&m["joined_on"])),
-            (d, Some(l)) => format!("goal day {d}/{l}"),
-            (d, None) => format!("goal day {d}/open"),
-        };
-        let next = &m["next_checkpoint"];
-        let next = if next.is_object() {
-            format!(
-                "next checkpoint day {} on {} (in {} days)",
-                next["goal_day"],
-                text(&next["date"]),
-                next["days_left"]
-            )
-        } else if m["left_on"].is_null() {
-            "no checkpoint ahead".into()
-        } else {
-            format!("left after {}", text(&m["left_on"]))
+        let state = match m["left_on"].as_str() {
+            Some(left) => format!("{} – {left}", text(&m["joined_on"])),
+            None => format!("from {}", text(&m["joined_on"])),
         };
         lines.push(format!(
-            "{}  {}  {progress}  {next}",
+            "  {}  {}  {state}",
             text(&m["project"]["name"]),
             text(&m["kind"]),
         ));
-        if let Some(outcome) = m["outcome"].as_str() {
-            lines.push(format!("  outcome: {outcome}"));
-        }
+    }
+    for c in rows(&result["checkpoints"]) {
+        lines.push(checkpoint_line(c));
     }
     for d in rows(&result["due"]) {
         lines.push(format!(
-            "due: {} checkpoint day {} ({}){}",
-            text(&d["project"]["name"]),
+            "  due: checkpoint day {} ({}){}",
             d["checkpoint"],
             text(&d["date"]),
             if d["final"] == true { ", final" } else { "" }
         ));
     }
     lines.join("\n")
+}
+
+fn checkpoint_line(c: &Value) -> String {
+    let reviewed = match (c["review_id"].as_str(), c["horizon_decision"].as_str()) {
+        (Some(_), Some(d)) => format!("reviewed ({d})"),
+        (Some(_), None) => "reviewed".into(),
+        _ => "—".into(),
+    };
+    format!(
+        "  checkpoint day {} ({}){}{}: {reviewed}",
+        c["checkpoint"],
+        text(&c["date"]),
+        if c["final"] == true { ", final" } else { "" },
+        if c["scheduled"] == false {
+            ", off schedule"
+        } else {
+            ""
+        },
+    )
 }
 
 pub fn goals(result: &Value) -> String {
@@ -645,17 +698,8 @@ pub fn day(plan: &Value) -> String {
         fulfilment["planned_minutes"],
     )];
     let h = &plan["horizon"];
-    if let Some(day) = h["day"].as_i64() {
-        lines.push(format!(
-            "Day {day} · block {} · {} · streak {}",
-            h["block"],
-            if h["excused"] == true {
-                "excused".into()
-            } else {
-                colour(&h["colour"], h["over"] == true)
-            },
-            h["streak"]
-        ));
+    if rows(&h["horizons"]).iter().any(|h| h["day"].is_i64()) {
+        lines.push(day_line(h));
     }
     for block in rows(&plan["blocks"]) {
         lines.push(format!(
@@ -703,15 +747,20 @@ pub fn stats(stats: &Value) -> String {
 }
 
 fn day_line(h: &Value) -> String {
-    let state = if h["excused"] == true {
-        format!("excused ({})", text(&h["excuse"]["reason"]))
-    } else {
-        colour(&h["colour"], h["over"] == true)
-    };
     format!(
-        "Day {} · block {} · {state} · streak {}",
-        h["day"], h["block"], h["streak"]
+        "{} · {} · streak {}",
+        horizon_days(&h["horizons"]),
+        colour(&h["colour"], h["over"] == true),
+        h["streak"]
     )
+}
+
+fn attached(p: &Value) -> String {
+    rows(&p["horizons"])
+        .iter()
+        .map(|a| format!("{} {}", text(&a["horizon_name"]), text(&a["kind"])))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn plan_line(kind: &str, row: &Value) -> String {
@@ -733,16 +782,15 @@ pub fn report_day(result: &Value) -> String {
     if result["available"] == true {
         out.push(day_line(h));
     } else if h.is_null() {
-        out.push("no horizon; set one with `salah horizon set --start YYYY-MM-DD`".into());
+        out.push("no horizons; add one with `salah horizon add NAME --start YYYY-MM-DD`".into());
     } else {
-        out.push("before Day 1".into());
+        out.push("no horizon runs that day".into());
     }
     for p in rows(&result["projects"]) {
         out.push(format!(
-            "{}  ({}, goal day {})  {} min · planned {} min · {}",
+            "{}  ({})  {} min · planned {} min · {}",
             text(&p["project"]["name"]),
-            text(&p["kind"]),
-            p["goal_day"],
+            attached(p),
             p["minutes"],
             p["planned_minutes"],
             colour(&p["colour"], p["over"] == true)
@@ -767,8 +815,8 @@ pub fn report_day(result: &Value) -> String {
 
 fn colour_counts(c: &Value) -> String {
     format!(
-        "green {} (over {}) · yellow {} · red {} · none {} · excused {}",
-        c["green"], c["over"], c["yellow"], c["red"], c["none"], c["excused"]
+        "green {} (over {}) · yellow {} · red {} · none {}",
+        c["green"], c["over"], c["yellow"], c["red"], c["none"]
     )
 }
 
@@ -789,7 +837,7 @@ pub fn report_week(result: &Value) -> String {
         out.push(format!(
             "{}  ({})  {} / {} min planned · distractions {}",
             text(&p["project"]["name"]),
-            text(&p["kind"]),
+            attached(p),
             p["minutes"],
             p["planned_minutes"],
             rate(&p["distractions_per_hour"])
@@ -817,12 +865,29 @@ fn decision_line(d: &Value) -> String {
         .map(|n| format!("  {n}"))
         .unwrap_or_default();
     format!(
-        "  {} checkpoint day {} ({}){}: {}{note}",
+        "  {}: {}{note}",
         text(&d["project"]["name"]),
-        d["checkpoint"],
-        text(&d["date"]),
-        if d["final"] == true { ", final" } else { "" },
         text(&d["decision"]),
+    )
+}
+
+fn review_head(r: &Value) -> String {
+    let decision = r["horizon_decision"]
+        .as_str()
+        .map(|d| match r["renew_length_days"].as_u64() {
+            Some(l) if d == "renew" => format!("  renew ({l} days)"),
+            None if d == "renew" => "  renew (open-ended)".into(),
+            _ => format!("  {d}"),
+        })
+        .unwrap_or_default();
+    format!(
+        "checkpoint review {}  {}  checkpoint day {} ({}){}  held {}{decision}",
+        short(&r["id"]),
+        text(&r["horizon_name"]),
+        r["checkpoint"],
+        text(&r["date"]),
+        if r["final"] == true { ", final" } else { "" },
+        text(&r["day"]),
     )
 }
 
@@ -835,13 +900,12 @@ fn percent(value: &Value) -> String {
 
 fn adherence(a: &Value) -> String {
     format!(
-        "green {} · yellow {} · red {} of {} scored days (none {}, excused {})",
+        "green {} · yellow {} · red {} of {} scored days (none {})",
         percent(&a["green_percent"]),
         percent(&a["yellow_percent"]),
         percent(&a["red_percent"]),
         a["scored"],
-        a["none"],
-        a["excused"]
+        a["none"]
     )
 }
 
@@ -884,7 +948,7 @@ pub fn report_month(result: &Value) -> String {
         out.push(format!(
             "{}  ({})  {} min ({:+} vs {} last month) · distractions {}",
             text(&p["project"]["name"]),
-            text(&p["kind"]),
+            attached(p),
             p["minutes"],
             p["change_minutes"].as_i64().unwrap_or(0),
             p["previous_minutes"],
@@ -914,11 +978,9 @@ pub fn report_month(result: &Value) -> String {
 
 /// `report.block`: adherence, hours and outcome tests per horizon project.
 pub fn report_block(result: &Value) -> String {
-    if result["from"].is_null() {
-        return "no horizon; set one with `salah horizon set --start YYYY-MM-DD`".into();
-    }
     let mut out = vec![format!(
-        "Block {}  {} – {}{}",
+        "{}  Block {}  {} – {}{}",
+        text(&result["horizon"]["name"]),
         result["block"],
         text(&result["from"]),
         text(&result["to"]),
@@ -943,96 +1005,87 @@ pub fn report_block(result: &Value) -> String {
     out.join("\n")
 }
 
-/// `report.horizon`: every goal with its checkpoints, adherence and tests.
+/// `report.horizon`: the horizon with its checkpoints, adherence per block
+/// and every project's span, adherence and tests.
 pub fn report_horizon(result: &Value) -> String {
     let h = &result["horizon"];
-    if !h.is_object() {
-        return "no horizon; set one with `salah horizon set --start YYYY-MM-DD`".into();
+    let mut out = vec![horizon_line(h)];
+    if let Some(outcome) = h["outcome"].as_str() {
+        out.push(format!("  outcome: {outcome}"));
     }
-    let mut out = vec![format!(
-        "Horizon from {}  {}",
-        text(&h["start_day"]),
-        clock(h)
-    )];
-    for g in rows(&result["goals"]) {
-        let length = g["length_days"]
-            .as_u64()
-            .map_or_else(|| "open".into(), |l| l.to_string());
-        let left = g["left_on"]
+    for c in rows(&result["checkpoints"]) {
+        out.push(checkpoint_line(c));
+    }
+    for b in rows(&result["adherence"]) {
+        out.push(format!("  block {}: {}", b["block"], adherence(b)));
+    }
+    for p in rows(&result["projects"]) {
+        let left = p["left_on"]
             .as_str()
             .map(|l| format!("  left after {l}"))
             .unwrap_or_default();
         out.push(format!(
-            "{}  {}  goal day {}/{length}{left}",
-            text(&g["project"]["name"]),
-            text(&g["kind"]),
-            g["goal_day"]
+            "{}  {}  from {}{left}",
+            text(&p["project"]["name"]),
+            text(&p["kind"]),
+            text(&p["joined_on"])
         ));
-        if let Some(outcome) = g["outcome"].as_str() {
-            out.push(format!("  outcome: {outcome}"));
-        }
-        for c in rows(&g["checkpoints"]) {
-            out.push(format!(
-                "  checkpoint day {} ({}){}: {}",
-                c["goal_day"],
-                text(&c["date"]),
-                if c["final"] == true { ", final" } else { "" },
-                c["decision"].as_str().unwrap_or("—")
-            ));
-        }
-        for b in rows(&g["adherence"]) {
+        for b in rows(&p["adherence"]) {
             out.push(format!("  block {}: {}", b["block"], adherence(b)));
         }
-        out.extend(test_lines(&g["tests"], "  "));
+        out.extend(test_lines(&p["tests"], "  "));
     }
     out.join("\n")
 }
 
-/// `checkpoint.pending`: each goal due for review with its window.
+/// `checkpoint.pending`: each horizon due for review with its window.
 pub fn checkpoint_pending(result: &Value) -> String {
-    if !result["horizon"].is_object() {
-        return "no horizon; set one with `salah horizon set --start YYYY-MM-DD`".into();
+    if result["available"] != true {
+        return "No checkpoint is due for review.".into();
     }
     let mut out = Vec::new();
-    if let Some(focus) = result["focus"]["name"].as_str() {
-        out.push(format!("Focus: {focus}"));
-    }
-    if result["available"] != true {
-        out.push("No checkpoint is due for review.".into());
-        return out.join("\n");
-    }
-    for g in rows(&result["goals"]) {
-        let allowed = rows(&g["decisions"])
+    for h in rows(&result["horizons"]) {
+        let horizon_decisions = rows(&h["horizon_decisions"])
             .iter()
             .map(text)
             .collect::<Vec<_>>()
             .join("/");
         out.push(format!(
-            "{}  checkpoint day {} ({}){}  decide: {allowed}",
-            text(&g["project"]["name"]),
-            g["checkpoint"],
-            text(&g["date"]),
-            if g["final"] == true { ", final" } else { "" },
+            "{}  checkpoint day {} ({}){}{}",
+            text(&h["horizon"]["name"]),
+            h["checkpoint"],
+            text(&h["date"]),
+            if h["final"] == true { ", final" } else { "" },
+            if horizon_decisions.is_empty() {
+                String::new()
+            } else {
+                format!("  horizon: {horizon_decisions}")
+            }
         ));
-        if let Some(outcome) = g["outcome"].as_str() {
+        if let Some(outcome) = h["horizon"]["outcome"].as_str() {
             out.push(format!("  outcome: {outcome}"));
         }
+        if let Some(focus) = h["focus"]["name"].as_str() {
+            out.push(format!("  focus: {focus}"));
+        }
         out.push(format!(
-            "  since {}: {} min · {}",
-            text(&g["since"]),
-            g["minutes"],
-            adherence(&g["adherence"])
+            "  since {}: {}",
+            text(&h["since"]),
+            adherence(&h["adherence"])
         ));
-        out.extend(test_lines(&g["tests"], "  "));
-        let prev = &g["previous"];
-        if prev.is_object() {
+        for p in rows(&h["projects"]) {
             out.push(format!(
-                "  previous checkpoint day {} ({}): {}",
-                prev["goal_day"],
-                text(&prev["date"]),
-                prev["decision"].as_str().unwrap_or("—")
+                "  {}  ({})  {} min · {}",
+                text(&p["project"]["name"]),
+                text(&p["kind"]),
+                p["minutes"],
+                adherence(&p["adherence"])
             ));
-            out.extend(test_lines(&prev["tests"], "    "));
+            out.extend(test_lines(&p["tests"], "    "));
+            if !rows(&p["previous_tests"]).is_empty() {
+                out.push("    previous window:".into());
+                out.extend(test_lines(&p["previous_tests"], "      "));
+            }
         }
     }
     out.join("\n")
@@ -1046,7 +1099,7 @@ pub fn checkpoint_reviews(result: &Value) -> String {
     }
     let mut out = Vec::new();
     for r in list {
-        out.push(format!("Review {}  {}", text(&r["day"]), short(&r["id"])));
+        out.push(review_head(r));
         out.extend(rows(&r["decisions"]).iter().map(decision_line));
         if let Some(name) = r["focus_project"]["name"].as_str() {
             out.push(format!("  focus: {name}"));

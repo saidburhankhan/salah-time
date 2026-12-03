@@ -1,19 +1,17 @@
 {
-  "id": 7,
+  "id": 12,
   "jsonrpc": "2.0",
   "result": {
     "changed": {
       "checkpoint_reviews": [],
       "deleted": [],
       "epics": [],
-      "excused_days": [],
       "goals": [],
       "horizons": [],
       "items": [],
       "marks": [],
       "memberships": [
         {
-          "checkpoint_every": 100,
           "created_at": "2031-05-14T04:30:00Z",
           "deleted_at": null,
           "horizon_id": "<id:1>",
@@ -21,8 +19,6 @@
           "joined_on": "2031-06-01",
           "kind": "growth",
           "left_on": null,
-          "length_days": 40,
-          "outcome": "Read a juz a week",
           "position": 0,
           "project_id": "<id:3>",
           "updated_at": "2031-05-14T04:30:00Z",

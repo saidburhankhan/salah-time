@@ -108,9 +108,9 @@ enum Command {
         #[command(subcommand)]
         command: goals::GoalCommand,
     },
-    /// Show the horizon (Day N, member goals, checkpoints) or set it
+    /// List, show, add, edit, end or delete horizons
     Horizon(horizon::HorizonArgs),
-    /// Show the checkpoints due for review, or save the review
+    /// Show the checkpoints due for review; save, edit or delete reviews
     Checkpoint(horizon::CheckpointArgs),
     /// Explore time, focus, distractions and adherence to planned blocks
     Insights(reports::InsightsArgs),
@@ -119,7 +119,7 @@ enum Command {
         #[command(subcommand)]
         command: reviews::ReviewCommand,
     },
-    /// Horizon reports: a day, week, month or block per project, or the whole horizon
+    /// Reports: a day, week or month per attached project; a block or a whole horizon
     Report {
         #[command(subcommand)]
         command: reports::ReportCommand,

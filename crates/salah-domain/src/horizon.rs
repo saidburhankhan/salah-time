@@ -1,23 +1,34 @@
-//! The horizon: a shared clock (Day N and fixed blocks) that projects join as
-//! long-term goals, each with its own length and computed checkpoints, plus
-//! the day colour and streak read from day-goal states.
+//! Horizons: many user-created long-term goals, each with its own Day N,
+//! length (or open-ended), computed checkpoints and blocks; projects attach to
+//! them. Plus the day colour and streak read from day-goal states.
 use crate::error::Error;
 use crate::goal::State;
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
-/// Longest goal length: 100 years.
+/// Longest horizon length: 100 years.
 pub const MAX_LENGTH_DAYS: u32 = 36_500;
-/// Default checkpoint interval in goal days.
+/// Default checkpoint interval in horizon days.
 pub const DEFAULT_CHECKPOINT_EVERY: u32 = 100;
+/// The shortest checkpoint interval: a week.
+pub const MIN_CHECKPOINT_EVERY: u32 = 7;
+pub const DEFAULT_BLOCK_DAYS: u32 = 100;
 pub const BLOCK_DAYS: std::ops::RangeInclusive<u32> = 7..=365;
+pub const NAME_MAX: usize = 80;
+pub const OUTCOME_MAX: usize = 200;
 
-/// The active horizon: Day 1 and the block length of the shared clock.
+/// A horizon: name, Day 1, length (`None`: open-ended), checkpoint interval,
+/// block length and optional outcome. Several run at the same time.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Horizon {
     pub id: String,
+    pub name: String,
     pub start_day: NaiveDate,
+    pub length_days: Option<u32>,
+    pub checkpoint_every: u32,
     pub block_days: u32,
+    pub outcome: Option<String>,
+    pub position: i64,
     pub ended_on: Option<NaiveDate>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -50,32 +61,30 @@ impl Horizon {
         let n = self.day_number(day);
         (n < 1).then_some(1 - n)
     }
-}
 
-/// Why a day is excused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Reason {
-    Sick,
-    Travel,
-    Other,
-}
+    /// Whether the horizon runs on `day`: live, begun and not ended.
+    pub fn runs(&self, day: NaiveDate) -> bool {
+        self.deleted_at.is_none()
+            && self.start_day <= day
+            && self.ended_on.is_none_or(|end| day <= end)
+    }
 
-/// The longest note on an excused day.
-pub const EXCUSE_NOTE_MAX: usize = 500;
+    pub fn checkpoints(&self) -> Checkpoints {
+        Checkpoints {
+            length: self.length_days,
+            every: self.checkpoint_every,
+        }
+    }
 
-/// A day excused from day goals and the streak; week and month goals scale
-/// their tiers by the period's non-excused days. One live row per day.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct ExcusedDay {
-    pub id: String,
-    pub day: NaiveDate,
-    pub reason: Reason,
-    pub note: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
-    pub version: i64,
+    /// The calendar day of Day `n`.
+    pub fn date_of(&self, n: u32) -> Result<NaiveDate, Error> {
+        date_of(self.start_day, n)
+    }
+
+    /// The day of Day L for a fixed length.
+    pub fn last_day(&self) -> Result<Option<NaiveDate>, Error> {
+        self.length_days.map(|l| self.date_of(l)).transpose()
+    }
 }
 
 /// How a project takes part in the horizon.
@@ -88,19 +97,15 @@ pub enum Kind {
     Limit,
 }
 
-/// One span of a project's membership: a goal with its own length (`None`:
-/// open-ended) and checkpoint interval, counted from `joined_on` through
-/// `left_on` (inclusive) or open.
+/// One span of a project attached to a horizon, from `joined_on` through
+/// `left_on` (inclusive) or open. Its days count only while the horizon runs.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Membership {
     pub id: String,
     pub horizon_id: String,
     pub project_id: String,
     pub kind: Kind,
-    pub outcome: Option<String>,
     pub joined_on: NaiveDate,
-    pub length_days: Option<u32>,
-    pub checkpoint_every: u32,
     pub left_on: Option<NaiveDate>,
     pub position: i64,
     pub created_at: DateTime<Utc>,
@@ -110,32 +115,16 @@ pub struct Membership {
 }
 
 impl Membership {
-    /// Goal day n of `day` (`joined_on` is goal day 1); 0 or less before it.
-    pub fn goal_day(&self, day: NaiveDate) -> i64 {
-        goal_day(self.joined_on, day)
-    }
-
-    /// Whether `day` lies inside this span.
+    /// Whether `day` lies inside this span (the horizon's running days are
+    /// checked separately).
     pub fn covers(&self, day: NaiveDate) -> bool {
         self.deleted_at.is_none()
             && self.joined_on <= day
             && self.left_on.is_none_or(|left| day <= left)
     }
-
-    pub fn checkpoints(&self) -> Checkpoints {
-        Checkpoints {
-            length: self.length_days,
-            every: self.checkpoint_every,
-        }
-    }
-
-    /// The calendar day of goal day `n`.
-    pub fn date_of(&self, n: u32) -> Result<NaiveDate, Error> {
-        date_of(self.joined_on, n)
-    }
 }
 
-/// Goal day n of `day` for a goal whose day 1 is `joined_on`.
+/// Day n of `day` for a count whose day 1 is `joined_on`.
 pub fn goal_day(joined_on: NaiveDate, day: NaiveDate) -> i64 {
     (day - joined_on).num_days() + 1
 }
@@ -151,24 +140,24 @@ pub fn validate_length(length: Option<u32>) -> Result<(), Error> {
     match length {
         Some(l) if !(1..=MAX_LENGTH_DAYS).contains(&l) => Err(Error::validation(
             "length_days",
-            "a goal lasts 1 to 36500 days, or is open-ended",
+            "a horizon lasts 1 to 36500 days, or is open-ended",
         )),
         _ => Ok(()),
     }
 }
 
 pub fn validate_every(every: u32) -> Result<(), Error> {
-    if (1..=MAX_LENGTH_DAYS).contains(&every) {
+    if (MIN_CHECKPOINT_EVERY..=MAX_LENGTH_DAYS).contains(&every) {
         Ok(())
     } else {
         Err(Error::validation(
             "checkpoint_every",
-            "checkpoints come every 1 to 36500 goal days",
+            "checkpoints come every 7 to 36500 days",
         ))
     }
 }
 
-/// A goal's checkpoints in goal days, computed from its length `L` and
+/// A horizon's checkpoints in horizon days, computed from its length `L` and
 /// interval `I`: every multiple of `I` below `L` (all multiples when
 /// open-ended) plus `L`; when `L ≤ I`, halfway `ceil(L / 2)` and `L`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,7 +196,7 @@ impl Checkpoints {
     }
 }
 
-/// What a checkpoint review decided for one goal.
+/// What a checkpoint review decided for one attached project.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Decision {
@@ -215,53 +204,50 @@ pub enum Decision {
     Adjust,
     End,
     Replace,
-    Renew,
 }
 
 impl Decision {
-    /// Intermediate checkpoints allow keep / adjust / end / replace; a final
-    /// checkpoint allows renew / end / replace.
-    pub fn allowed(is_final: bool) -> &'static [Decision] {
-        if is_final {
-            &[Decision::Renew, Decision::End, Decision::Replace]
-        } else {
-            &[
-                Decision::Keep,
-                Decision::Adjust,
-                Decision::End,
-                Decision::Replace,
-            ]
-        }
-    }
-
-    /// `end`, `replace` and `renew` close the goal's span.
+    /// `end` and `replace` close the project's span.
     pub fn closes(self) -> bool {
-        matches!(self, Decision::End | Decision::Replace | Decision::Renew)
+        matches!(self, Decision::End | Decision::Replace)
     }
+}
+
+/// What the final checkpoint decides for the horizon itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HorizonDecision {
+    /// A successor horizon starts the day after the final day.
+    Renew,
+    End,
 }
 
 /// The longest note on a checkpoint review.
 pub const REVIEW_NOTE_MAX: usize = 5000;
 
-/// One goal's decision at one of its checkpoints (goal-day number).
+/// One project's decision in a review.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CheckpointDecision {
     pub membership_id: String,
-    pub checkpoint: u32,
     pub decision: Decision,
     pub note: Option<String>,
 }
 
-/// One checkpoint review: every due checkpoint decided together, a note and
+/// One review of one horizon checkpoint (horizon day number): a decision per
+/// listed project, the horizon decision at the final checkpoint, a note and
 /// the focus project until the next review.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CheckpointReview {
     pub id: String,
     pub horizon_id: String,
+    pub checkpoint: u32,
     /// The day the review was held.
     pub day: NaiveDate,
     pub note: Option<String>,
     pub focus_project_id: Option<String>,
+    pub horizon_decision: Option<HorizonDecision>,
+    /// The successor's length chosen with `renew` (`None`: open-ended).
+    pub renew_length_days: Option<u32>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
@@ -322,29 +308,18 @@ pub fn day_colour(states: impl IntoIterator<Item = State>) -> (Option<Colour>, b
     (colour, over)
 }
 
-/// One day as the streak reads it.
-#[derive(Clone, Copy, Debug)]
-pub struct StreakDay {
-    pub colour: Option<Colour>,
-    pub excused: bool,
-}
-
 /// Consecutive closed non-red days back from the day before `today`
-/// (`closed`, newest first, already limited to Day 1 onward); excused days
-/// are skipped. Today adds one once it is not red; it never breaks the
-/// streak before it ends.
-pub fn streak(today: StreakDay, closed: impl IntoIterator<Item = StreakDay>) -> u32 {
+/// (`closed` colours, newest first, already limited to running days). Today
+/// adds one once it is not red; it never breaks the streak before it ends.
+pub fn streak(today: Option<Colour>, closed: impl IntoIterator<Item = Option<Colour>>) -> u32 {
     let mut count = 0;
-    for day in closed {
-        if day.excused {
-            continue;
-        }
-        if day.colour == Some(Colour::Red) {
+    for colour in closed {
+        if colour == Some(Colour::Red) {
             break;
         }
         count += 1;
     }
-    if !today.excused && today.colour != Some(Colour::Red) {
+    if today != Some(Colour::Red) {
         count += 1;
     }
     count
@@ -445,8 +420,13 @@ mod tests {
     fn horizon_days_and_blocks_from_2027_01_01() {
         let h = Horizon {
             id: "h".into(),
+            name: "Quran 1000".into(),
             start_day: d("2027-01-01"),
+            length_days: Some(1000),
+            checkpoint_every: 100,
             block_days: 100,
+            outcome: None,
+            position: 0,
             ended_on: None,
             created_at: DateTime::UNIX_EPOCH,
             updated_at: DateTime::UNIX_EPOCH,
@@ -464,6 +444,24 @@ mod tests {
         assert_eq!(h.block(d("2026-12-31")), None);
         assert_eq!(h.starts_in(d("2026-12-02")), Some(30));
         assert_eq!(h.starts_in(d("2027-01-01")), None);
+        assert_eq!(h.last_day().unwrap(), Some(d("2029-09-26")));
+        assert!(h.runs(d("2027-01-01")) && !h.runs(d("2026-12-31")));
+        let ended = Horizon {
+            ended_on: Some(d("2027-02-01")),
+            ..h.clone()
+        };
+        assert!(ended.runs(d("2027-02-01")) && !ended.runs(d("2027-02-02")));
+        let career = Horizon {
+            start_day: d("2027-01-15"),
+            length_days: Some(40),
+            ..h.clone()
+        };
+        let dates: Vec<_> = career
+            .checkpoints()
+            .iter()
+            .map(|c| career.date_of(c).unwrap().to_string())
+            .collect();
+        assert_eq!(dates, ["2027-02-03", "2027-02-23"]);
         let week = Horizon { block_days: 7, ..h };
         assert_eq!(week.block(d("2027-01-08")), Some(2));
         assert!(Horizon::validate_block_days(6).is_err());
@@ -481,21 +479,10 @@ mod tests {
     }
 
     #[test]
-    fn red_breaks_the_streak_excused_days_skip_and_today_never_breaks_it() {
-        let day = |colour, excused| StreakDay { colour, excused };
+    fn red_breaks_the_streak_and_today_never_breaks_it() {
         let (r, y, g) = (Some(Colour::Red), Some(Colour::Yellow), Some(Colour::Green));
-        assert_eq!(
-            streak(
-                day(r, false),
-                [day(g, false), day(y, false), day(r, false), day(g, false)]
-            ),
-            2
-        );
-        assert_eq!(
-            streak(day(g, false), [day(g, false), day(r, true), day(g, false)]),
-            3
-        );
-        assert_eq!(streak(day(y, false), []), 1);
-        assert_eq!(streak(day(g, true), [day(None, false)]), 1);
+        assert_eq!(streak(r, [g, y, r, g]), 2);
+        assert_eq!(streak(g, [g, None, g]), 4);
+        assert_eq!(streak(y, []), 1);
     }
 }

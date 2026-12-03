@@ -60,6 +60,7 @@
         "time": "23:00"
       }
     ],
+    "checkpoints_due": 0,
     "current_block": {
       "block": {
         "day": "2031-05-14",
@@ -85,7 +86,6 @@
     "day": "2031-05-14",
     "day_colour": null,
     "day_over": false,
-    "excused": null,
     "goals": [
       {
         "ceiling": null,
@@ -94,7 +94,6 @@
         "direction": "at_least",
         "ends_on": null,
         "epic_id": null,
-        "excused_days": 0,
         "floor": null,
         "id": "<id:1>",
         "item_id": null,
@@ -123,7 +122,6 @@
         "direction": "at_least",
         "ends_on": null,
         "epic_id": null,
-        "excused_days": 0,
         "floor": null,
         "id": "<id:2>",
         "item_id": null,
@@ -152,7 +150,6 @@
         "direction": "at_least",
         "ends_on": null,
         "epic_id": "<id:4>",
-        "excused_days": 0,
         "floor": null,
         "id": "<id:5>",
         "item_id": null,
@@ -181,7 +178,6 @@
         "direction": "at_least",
         "ends_on": null,
         "epic_id": null,
-        "excused_days": 0,
         "floor": null,
         "id": "<id:6>",
         "item_id": "<id:7>",
@@ -210,7 +206,6 @@
         "direction": "at_least",
         "ends_on": null,
         "epic_id": null,
-        "excused_days": 0,
         "floor": null,
         "id": "<id:8>",
         "item_id": null,
@@ -239,7 +234,6 @@
         "direction": "at_most",
         "ends_on": null,
         "epic_id": null,
-        "excused_days": 0,
         "floor": null,
         "id": "<id:9>",
         "item_id": null,
@@ -262,7 +256,7 @@
         "version": 1
       }
     ],
-    "horizon": null,
+    "horizons": [],
     "label": "☾ Dhuhr 2h 39m",
     "location": "Tashkent",
     "method": "mwl",
@@ -278,6 +272,7 @@
       "remaining_short": "2h 39m",
       "time": "12:19"
     },
+    "next_checkpoint": null,
     "planner": {
       "block": "fajr",
       "current": [

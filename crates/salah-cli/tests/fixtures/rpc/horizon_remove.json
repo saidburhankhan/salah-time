@@ -1,0 +1,27 @@
+{
+  "id": 37,
+  "jsonrpc": "2.0",
+  "result": {
+    "changed": {
+      "checkpoint_reviews": [],
+      "deleted": [
+        "<id:1>",
+        "<id:7>"
+      ],
+      "epics": [],
+      "goals": [],
+      "horizons": [],
+      "items": [],
+      "marks": [],
+      "memberships": [],
+      "metrics": [],
+      "projects": [],
+      "resources": [],
+      "reviews": [],
+      "sessions": [],
+      "tags": []
+    },
+    "op_id": "d1",
+    "revision": 15
+  }
+}

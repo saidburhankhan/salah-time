@@ -80,7 +80,10 @@ pub(crate) fn get_name<T: DeserializeOwned>(row: &Row, column: &str) -> rusqlite
     serde_json::from_value(serde_json::Value::String(text)).map_err(invalid)
 }
 
-fn get_optional_name<T: DeserializeOwned>(row: &Row, column: &str) -> rusqlite::Result<Option<T>> {
+pub(crate) fn get_optional_name<T: DeserializeOwned>(
+    row: &Row,
+    column: &str,
+) -> rusqlite::Result<Option<T>> {
     let text: Option<String> = row.get(column)?;
     text.map(|text| serde_json::from_value(serde_json::Value::String(text)).map_err(invalid))
         .transpose()

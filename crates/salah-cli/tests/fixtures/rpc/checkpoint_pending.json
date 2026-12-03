@@ -3,142 +3,118 @@
   "jsonrpc": "2.0",
   "result": {
     "available": true,
-    "day": "2031-05-14",
-    "focus": null,
-    "goals": [
+    "day": "2027-02-24",
+    "horizons": [
       {
         "adherence": {
-          "excused": 0,
-          "green": 1,
-          "green_percent": 10.0,
+          "green": 0,
+          "green_percent": 0.0,
           "none": 0,
           "over": 0,
-          "red": 6,
-          "red_percent": 60.0,
-          "scored": 10,
-          "yellow": 3,
-          "yellow_percent": 30.0
+          "red": 20,
+          "red_percent": 100.0,
+          "scored": 20,
+          "yellow": 0,
+          "yellow_percent": 0.0
         },
-        "checkpoint": 10,
-        "date": "2031-05-10",
+        "checkpoint": 40,
+        "date": "2027-02-23",
         "decisions": [
           "keep",
           "adjust",
           "end",
           "replace"
         ],
-        "final": false,
-        "goal_day": 14,
-        "joined_on": "2031-05-01",
-        "kind": "growth",
-        "length_days": 20,
-        "membership_id": "<id:3>",
-        "minutes": 130,
-        "outcome": "Read a juz unaided",
-        "passed": [],
-        "previous": null,
-        "project": {
-          "color": "#4c8bf5",
-          "id": "<id:1>",
-          "name": "Quran"
-        },
-        "sessions": 4,
-        "since": "2031-05-01",
-        "tests": [
-          {
-            "day": "2031-05-03",
-            "item_id": "<id:6>",
-            "minutes": 20,
-            "project_id": "<id:1>",
-            "session_id": "<id:7>",
-            "title": "Day 3 test",
-            "values": [
-              {
-                "metric_id": "<id:5>",
-                "name": "Score",
-                "unit": "",
-                "value": 4.0
-              }
-            ]
-          },
-          {
-            "day": "2031-05-09",
-            "item_id": "<id:8>",
-            "minutes": 20,
-            "project_id": "<id:1>",
-            "session_id": "<id:9>",
-            "title": "Day 9 test",
-            "values": [
-              {
-                "metric_id": "<id:5>",
-                "name": "Score",
-                "unit": "",
-                "value": 7.0
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "adherence": {
-          "excused": 0,
-          "green": 0,
-          "green_percent": null,
-          "none": 3,
-          "over": 0,
-          "red": 0,
-          "red_percent": null,
-          "scored": 0,
-          "yellow": 0,
-          "yellow_percent": null
-        },
-        "checkpoint": 10,
-        "date": "2031-05-10",
-        "decisions": [
-          "renew",
-          "end",
-          "replace"
-        ],
         "final": true,
-        "goal_day": 14,
-        "joined_on": "2031-05-01",
-        "kind": "maintenance",
-        "length_days": 10,
-        "membership_id": "<id:4>",
-        "minutes": 0,
-        "outcome": null,
+        "focus": null,
+        "horizon": {
+          "block": 1,
+          "block_days": 100,
+          "checkpoint_every": 100,
+          "checkpoints_due": 2,
+          "created_at": "2027-01-01T07:00:00Z",
+          "day": 41,
+          "deleted_at": null,
+          "ended_on": null,
+          "ends_on": "2027-02-23",
+          "id": "<id:2>",
+          "length_days": 40,
+          "name": "Career season",
+          "next_checkpoint": null,
+          "outcome": null,
+          "position": 1,
+          "start_day": "2027-01-15",
+          "starts_in": null,
+          "updated_at": "2027-01-01T07:00:00Z",
+          "version": 1
+        },
+        "horizon_decisions": [
+          "renew",
+          "end"
+        ],
+        "last_review": null,
         "passed": [
-          7
+          20
         ],
         "previous": {
-          "date": "2031-05-07",
-          "decision": null,
-          "goal_day": 7,
-          "tests": []
+          "checkpoint": 20,
+          "date": "2027-02-03",
+          "review_id": null
         },
-        "project": {
-          "color": "#2e7d32",
-          "id": "<id:2>",
-          "name": "Health"
-        },
-        "sessions": 0,
-        "since": "2031-05-08",
-        "tests": []
+        "projects": [
+          {
+            "adherence": {
+              "green": 0,
+              "green_percent": null,
+              "none": 20,
+              "over": 0,
+              "red": 0,
+              "red_percent": null,
+              "scored": 0,
+              "yellow": 0,
+              "yellow_percent": null
+            },
+            "joined_on": "2027-01-15",
+            "kind": "growth",
+            "membership_id": "<id:6>",
+            "minutes": 0,
+            "previous_tests": [],
+            "project": {
+              "color": "#4c8bf5",
+              "id": "<id:4>",
+              "name": "Career"
+            },
+            "sessions": 0,
+            "tests": []
+          },
+          {
+            "adherence": {
+              "green": 0,
+              "green_percent": 0.0,
+              "none": 0,
+              "over": 0,
+              "red": 20,
+              "red_percent": 100.0,
+              "scored": 20,
+              "yellow": 0,
+              "yellow_percent": 0.0
+            },
+            "joined_on": "2027-01-15",
+            "kind": "growth",
+            "membership_id": "<id:7>",
+            "minutes": 0,
+            "previous_tests": [],
+            "project": {
+              "color": "#4c8bf5",
+              "id": "<id:5>",
+              "name": "Health"
+            },
+            "sessions": 0,
+            "tests": []
+          }
+        ],
+        "since": "2027-02-04"
       }
-    ],
-    "horizon": {
-      "block": 1,
-      "block_days": 100,
-      "created_at": "2031-05-01T07:00:00Z",
-      "day": 14,
-      "deleted_at": null,
-      "ended_on": null,
-      "id": "<id:10>",
-      "start_day": "2031-05-01",
-      "starts_in": null,
-      "updated_at": "2031-05-01T07:00:00Z",
-      "version": 1
-    },
-    "last_review": null
+    ]
   }
 }

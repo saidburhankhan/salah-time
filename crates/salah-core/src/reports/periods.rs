@@ -1,10 +1,12 @@
 //! The Month, Block and Horizon reports. Minutes come from `stats.table`
 //! over the same range; day colours from the same day goals as the bar.
-use super::{ColourCounts, DayColours, Minutes, goals_by_project, projects_between};
+use super::{
+    Attachment, ColourCounts, DayColours, Minutes, first_day, goals_by_project, projects_between,
+};
 use crate::{
     Store,
     config::Config,
-    horizon::{CheckpointView, HorizonView, NextCheckpoint, ProjectRef, Settle, member_view},
+    horizon::{self, CheckpointView, HorizonView, ProjectRef, Settle, checkpoint_views},
     stats::Range,
 };
 use chrono::{Datelike, Days, Months, NaiveDate};
@@ -16,8 +18,8 @@ use salah_domain::{
 use serde::Serialize;
 
 /// Day colours with each colour's share of the scored (red, yellow or green)
-/// days. Excused days and days without a scoring goal stay out of the
-/// denominator and are counted on their own.
+/// days. Days without a scoring goal stay out of the denominator and are
+/// counted on their own.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Adherence {
     #[serde(flatten)]
@@ -44,13 +46,14 @@ impl From<ColourCounts> for Adherence {
     }
 }
 
-/// A horizon project over one calendar month.
+/// An attached project over one calendar month.
 #[derive(Clone, Debug, Serialize)]
 pub struct ProjectMonth {
-    /// The project's latest span in the month.
+    /// The project's latest span in the month (first horizon).
     pub membership_id: String,
     pub project: ProjectRef,
     pub kind: Kind,
+    pub horizons: Vec<Attachment>,
     /// Every session stored on the project in the month (`stats.table`).
     pub minutes: i64,
     pub sessions: i64,
@@ -79,10 +82,10 @@ pub struct MonthReport {
     pub month: String,
     pub from: NaiveDate,
     pub to: NaiveDate,
-    /// The horizon has completed its first month (today is on or after Day 1
-    /// plus one calendar month).
+    /// The earliest horizon has completed its first month (today is on or
+    /// after its Day 1 plus one calendar month).
     pub available: bool,
-    /// Day colours from Day 1 through today within the month.
+    /// Day colours of the running days through today within the month.
     pub colours: ColourCounts,
     pub projects: Vec<ProjectMonth>,
     pub all_work: MonthAllWork,
@@ -105,10 +108,10 @@ fn previous_month(first: NaiveDate) -> Result<(NaiveDate, NaiveDate), Error> {
     Period::Month.bounds(prev)
 }
 
-/// Whether the horizon's first month is complete: today is on or after Day 1
-/// plus one calendar month.
-fn after_first_month(h: &Horizon, today: NaiveDate) -> bool {
-    h.start_day
+/// Whether the first month is complete: today is on or after `first` plus
+/// one calendar month.
+fn after_first_month(first: NaiveDate, today: NaiveDate) -> bool {
+    first
         .checked_add_months(Months::new(1))
         .is_some_and(|day| today >= day)
 }
@@ -135,7 +138,9 @@ pub fn month(
             goals: goals.remove(&None).unwrap_or_default(),
         };
         let label = format!("{:04}-{:02}", first.year(), first.month());
-        let Some(h) = store.active_horizon()? else {
+        let seen = last.min(today);
+        let colouring = DayColours::load(store, first, seen, settle)?;
+        let Some(day1) = first_day(&colouring.coverage) else {
             return Ok(MonthReport {
                 month: label,
                 from: first,
@@ -146,16 +151,15 @@ pub fn month(
                 all_work,
             });
         };
-        let seen = last.min(today);
-        let colouring = DayColours::load(store, &h, first, seen, settle)?;
         let mut projects = Vec::new();
-        for (m, spans) in projects_between(store, &h, first, last)? {
+        for (m, _, horizons) in projects_between(&colouring.coverage, None, first, last) {
             let (total, count, rate) = minutes.of(&m.project_id);
             let (before, _, _) = previous.of(&m.project_id);
             projects.push(ProjectMonth {
                 membership_id: m.id.clone(),
                 project: crate::horizon::project_ref(store, &m.project_id)?,
                 kind: m.kind,
+                horizons,
                 minutes: total,
                 sessions: count,
                 distractions_per_hour: rate,
@@ -164,14 +168,14 @@ pub fn month(
                 goals: goals
                     .remove(&Some(m.project_id.clone()))
                     .unwrap_or_default(),
-                colours: colouring.project(&spans, first, seen),
+                colours: colouring.project(&m.project_id, None, first, seen),
             });
         }
         Ok(MonthReport {
             month: label,
             from: first,
             to: last,
-            available: after_first_month(&h, today),
+            available: after_first_month(day1, today),
             colours: colouring.overall(first, seen),
             projects,
             all_work,
@@ -197,7 +201,7 @@ pub fn block_bounds(h: &Horizon, k: i64) -> Result<(NaiveDate, NaiveDate), Error
     Ok((from, to))
 }
 
-/// A horizon project over one block.
+/// An attached project of the horizon over one block.
 #[derive(Clone, Debug, Serialize)]
 pub struct ProjectBlock {
     pub membership_id: String,
@@ -208,21 +212,23 @@ pub struct ProjectBlock {
     pub sessions: i64,
     /// `minutes / 60`, to one decimal.
     pub hours: f64,
-    /// The project's day colours over its member days so far.
+    /// The project's day colours over its attached days so far.
     pub adherence: Adherence,
     /// Outcome-test sessions stored on the project in the block, by day.
     pub tests: Vec<OutcomeTest>,
 }
 
-/// `report.block`.
+/// `report.block`: one block of one horizon.
 #[derive(Clone, Debug, Serialize)]
 pub struct BlockReport {
+    pub horizon: HorizonView,
     pub block: i64,
-    pub from: Option<NaiveDate>,
-    pub to: Option<NaiveDate>,
-    /// The first block has ended (today is past its last day).
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    /// The horizon's first block has ended (today is past its last day).
     pub available: bool,
-    /// Day colours from the block's first day through today.
+    /// The horizon's day colours (its projects and all work) from the
+    /// block's first day through today.
     pub adherence: Adherence,
     pub projects: Vec<ProjectBlock>,
     /// Minutes without projects excluded from all work.
@@ -236,29 +242,20 @@ fn hours(minutes: i64) -> f64 {
 pub fn block(
     store: &Store,
     config: &Config,
+    horizon_id: &str,
     block: Option<i64>,
     today: NaiveDate,
 ) -> Result<BlockReport, Error> {
     let settle = Settle::new(config, today);
-    let Some(h) = store.active_horizon()? else {
-        return Ok(BlockReport {
-            block: block.unwrap_or(1),
-            from: None,
-            to: None,
-            available: false,
-            adherence: Adherence::default(),
-            projects: vec![],
-            all_work_minutes: 0,
-        });
-    };
+    let h = horizon::find(store, horizon_id)?;
     let k = block.unwrap_or_else(|| h.block(today).unwrap_or(1));
     let (from, to) = block_bounds(&h, k)?;
     let minutes = Minutes::load(store, config, today, Range { from, to })?;
     store.read_snapshot(|store| {
         let seen = to.min(today);
-        let colouring = DayColours::load(store, &h, from, seen, settle)?;
+        let colouring = DayColours::load(store, from, seen, settle)?;
         let mut projects = Vec::new();
-        for (m, spans) in projects_between(store, &h, from, to)? {
+        for (m, _, _) in projects_between(&colouring.coverage, Some(&h.id), from, to) {
             let (total, count, _) = minutes.of(&m.project_id);
             projects.push(ProjectBlock {
                 membership_id: m.id.clone(),
@@ -267,24 +264,27 @@ pub fn block(
                 minutes: total,
                 sessions: count,
                 hours: hours(total),
-                adherence: colouring.project(&spans, from, seen).into(),
+                adherence: colouring
+                    .project(&m.project_id, Some(&h.id), from, seen)
+                    .into(),
                 tests: store.outcome_tests(from, to, Some(&m.project_id))?,
             });
         }
         let (_, first_end) = block_bounds(&h, 1)?;
         Ok(BlockReport {
             block: k,
-            from: Some(from),
-            to: Some(to),
+            from,
+            to,
             available: today > first_end,
-            adherence: colouring.overall(from, seen).into(),
+            adherence: colouring.in_horizon(&h.id, from, seen).into(),
             projects,
             all_work_minutes: minutes.all_work,
+            horizon: horizon::horizon_view(store, h.clone(), today)?,
         })
     })
 }
 
-/// One block of a goal's span with the goal's day colours in it.
+/// One block of a span with the project's day colours in it.
 #[derive(Clone, Debug, Serialize)]
 pub struct BlockAdherence {
     pub block: i64,
@@ -294,101 +294,109 @@ pub struct BlockAdherence {
     pub adherence: Adherence,
 }
 
-/// A member goal (one span) over the whole horizon.
+/// An attached project's span over the whole horizon.
 #[derive(Clone, Debug, Serialize)]
-pub struct HorizonGoal {
+pub struct HorizonProject {
     pub membership_id: String,
     pub project: ProjectRef,
     pub kind: Kind,
-    pub outcome: Option<String>,
     pub joined_on: NaiveDate,
     pub left_on: Option<NaiveDate>,
-    /// Goal day n of today (of `left_on` for a closed span).
-    pub goal_day: i64,
-    /// `None`: open-ended.
-    pub length_days: Option<u32>,
-    pub ends_on: Option<NaiveDate>,
-    pub checkpoint_every: u32,
-    pub checkpoints: Vec<CheckpointView>,
-    pub next_checkpoint: Option<NextCheckpoint>,
-    /// The goal's day colours per block it has lived in so far.
+    /// The project's day colours per block it has been attached in so far.
     pub adherence: Vec<BlockAdherence>,
     /// Outcome-test sessions stored on the project during the span, by day.
     pub tests: Vec<OutcomeTest>,
 }
 
-/// `report.horizon`.
+/// `report.horizon`: one horizon with its checkpoints and every span.
 #[derive(Clone, Debug, Serialize)]
 pub struct HorizonReport {
-    /// From Day 1 on.
+    /// From the horizon's Day 1 on.
     pub available: bool,
-    pub horizon: Option<HorizonView>,
+    pub horizon: HorizonView,
+    pub checkpoints: Vec<CheckpointView>,
+    /// The horizon's day colours per block so far.
+    pub adherence: Vec<BlockAdherence>,
     /// Every span, open ones first, each in position order.
-    pub goals: Vec<HorizonGoal>,
+    pub projects: Vec<HorizonProject>,
 }
 
-pub fn horizon(store: &Store, config: &Config, today: NaiveDate) -> Result<HorizonReport, Error> {
+/// Blocks `k` of `h` overlapping `from..=to`, each with the counts `f`
+/// returns for the overlap.
+fn per_block(
+    h: &Horizon,
+    from: NaiveDate,
+    to: NaiveDate,
+    f: impl Fn(NaiveDate, NaiveDate) -> ColourCounts,
+) -> Result<Vec<BlockAdherence>, Error> {
+    let mut out = Vec::new();
+    let from = from.max(h.start_day);
+    if from > to {
+        return Ok(out);
+    }
+    let mut k = h.block(from).unwrap_or(1);
+    loop {
+        let (a, b) = block_bounds(h, k)?;
+        if a > to {
+            break;
+        }
+        out.push(BlockAdherence {
+            block: k,
+            from: a,
+            to: b,
+            adherence: f(a.max(from), b.min(to)).into(),
+        });
+        k += 1;
+    }
+    Ok(out)
+}
+
+pub fn horizon(
+    store: &Store,
+    config: &Config,
+    horizon_id: &str,
+    today: NaiveDate,
+) -> Result<HorizonReport, Error> {
     let settle = Settle::new(config, today);
     store.read_snapshot(|store| {
-        let Some(h) = store.active_horizon()? else {
-            return Ok(HorizonReport {
-                available: false,
-                horizon: None,
-                goals: vec![],
-            });
-        };
-        let colouring = DayColours::load(store, &h, h.start_day, today, settle)?;
+        let h = horizon::find(store, horizon_id)?;
+        let end = h.ended_on.unwrap_or(today).min(today);
+        let colouring = DayColours::load(store, h.start_day, end, settle)?;
         let mut spans = store.memberships(&h.id, true)?;
         spans.sort_by_key(|m| m.left_on.is_some());
-        let mut goals = Vec::new();
+        let mut projects = Vec::new();
         for m in spans {
-            let last = m.left_on.unwrap_or(today).min(today);
-            let mut adherence = Vec::new();
-            if m.joined_on <= last {
-                let mut k = h.block(m.joined_on).unwrap_or(1);
-                loop {
-                    let (from, to) = block_bounds(&h, k)?;
-                    if from > last {
-                        break;
-                    }
-                    let (a, b) = (from.max(m.joined_on), to.min(last));
-                    adherence.push(BlockAdherence {
-                        block: k,
-                        from,
-                        to,
-                        adherence: colouring.project(std::slice::from_ref(&m), a, b).into(),
-                    });
-                    k += 1;
-                }
-            }
+            let last = m.left_on.unwrap_or(end).min(end);
+            let first = m.joined_on.max(h.start_day);
+            let project = m.project_id.clone();
+            let horizon_id = h.id.clone();
+            let adherence = per_block(&h, first, last, |a, b| {
+                colouring.project(&project, Some(&horizon_id), a, b)
+            })?;
             let tests = if m.joined_on <= last {
                 store.outcome_tests(m.joined_on, last, Some(&m.project_id))?
             } else {
                 vec![]
             };
-            let view = member_view(store, m, today)?;
-            let m = view.membership;
-            goals.push(HorizonGoal {
+            projects.push(HorizonProject {
                 membership_id: m.id.clone(),
-                project: view.project,
+                project: crate::horizon::project_ref(store, &m.project_id)?,
                 kind: m.kind,
-                outcome: m.outcome.clone(),
                 joined_on: m.joined_on,
                 left_on: m.left_on,
-                goal_day: m.goal_day(last),
-                length_days: m.length_days,
-                ends_on: view.ends_on,
-                checkpoint_every: m.checkpoint_every,
-                checkpoints: view.checkpoints,
-                next_checkpoint: view.next_checkpoint,
                 adherence,
                 tests,
             });
         }
+        let adherence = per_block(&h, h.start_day, end, |a, b| {
+            colouring.in_horizon(&h.id, a, b)
+        })?;
         Ok(HorizonReport {
             available: today >= h.start_day,
-            horizon: Some(HorizonView::new(h, today)),
-            goals,
+            checkpoints: checkpoint_views(store, &h, today)?,
+            adherence,
+            projects,
+            horizon: horizon::horizon_view(store, h, today)?,
         })
     })
 }

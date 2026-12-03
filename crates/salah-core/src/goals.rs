@@ -164,24 +164,6 @@ impl Schedule {
     }
 }
 
-/// The tier of a period with `excused` of its `days` excused: a summed measure
-/// (minutes, or a `sum` metric) scales each standard by the share of
-/// non-excused days. An average is never scaled. A fully excused period keeps
-/// its tier (it reads `paused`).
-fn scaled(tier: &Tier, rollup: Rollup, excused: u32, days: u32) -> Tier {
-    if rollup == Rollup::Avg || excused == 0 || excused >= days {
-        return *tier;
-    }
-    let share = f64::from(days - excused) / f64::from(days);
-    let scale = |v: f64| v * share;
-    Tier {
-        from_day: tier.from_day,
-        floor: tier.floor.map(scale),
-        target: scale(tier.target),
-        ceiling: tier.ceiling.map(scale),
-    }
-}
-
 /// A period row and whether the goal scores it (a routine's day goal scores
 /// only the routine's scheduled days).
 struct Row {
@@ -223,7 +205,6 @@ fn periods(store: &Store, g: &Goal, first: NaiveDate, last: NaiveDate) -> Result
         }
     }
     let pauses = store.goal_pauses(&g.scope, from, through)?;
-    let excused = store.excused_days(from, through)?;
     let schedule = Schedule::load(store, g)?;
     let mut rows = Vec::new();
     loop {
@@ -234,25 +215,21 @@ fn periods(store: &Store, g: &Goal, first: NaiveDate, last: NaiveDate) -> Result
             .iter()
             .find(|p| p.from <= to && p.to >= from)
             .map(|p| p.project.clone());
-        let excused_days = excused.range(from..=to).count() as u32;
-        let days = (to - from).num_days() as u32 + 1;
-        let tier = scaled(tier, rollup, excused_days, days);
         let mut progress = progress(
             g,
-            &tier,
+            tier,
             from,
             to,
             rollup,
             groups.get(&from).map(Vec::as_slice).unwrap_or_default(),
         );
-        if paused_project.is_some() || excused_days >= days {
+        if paused_project.is_some() {
             progress.state = State::Paused;
         }
         rows.push(Row {
             scored: schedule.as_ref().is_none_or(|s| s.scheduled(from)),
             row: HistoryRow {
                 paused_project,
-                excused_days,
                 progress,
                 floor: tier.floor,
                 target: tier.target,
@@ -298,7 +275,6 @@ pub(crate) fn day_states(
 fn goal_view(g: Goal, label: Option<String>, row: HistoryRow) -> GoalView {
     GoalView {
         paused: row.paused_project.is_some(),
-        excused_days: row.excused_days,
         paused_project: row.paused_project,
         floor: row.floor,
         target: row.target,

@@ -1,5 +1,7 @@
-//! Horizon reports: the Day and Week reports per project in the horizon
-//! (Month, Block and Horizon in `periods`). Minutes and rates come from
+//! Horizon reports: the Day and Week reports per attached project (Month,
+//! Block and Horizon in `periods`). Day, Week and Month are global (every
+//! project attached to any running horizon, once); Block and Horizon read one
+//! horizon. Minutes and rates come from
 //! `stats.table` over the same range, so every report figure equals the
 //! Statistics figure for that range.
 mod periods;
@@ -10,7 +12,7 @@ use crate::{
     config::Config,
     day::{Snapshot, snapshot, total_minutes},
     goals,
-    horizon::{self, DaySummary, ProjectRef, ScopeProject, Settle, project_ref},
+    horizon::{self, Coverage, DaySummary, ProjectRef, ScopeProject, Settle, project_ref},
     stats::{
         Calendar, Filter, NONE, Range,
         table::{self, DISTRACTIONS_PER_HOUR, Group},
@@ -20,12 +22,12 @@ use chrono::{Days, NaiveDate};
 use salah_domain::{
     error::Error,
     goal::{GoalView, Period, Scope},
-    horizon::{Colour, Horizon, Kind, Membership, day_colour},
+    horizon::{Colour, Kind, Membership, day_colour},
     item::Repeat,
     tracking::Session,
 };
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// One planned routine or task of the day: planned minutes (the day's plan
 /// or frozen snapshot), minutes logged on it that day and whether it has a
@@ -39,13 +41,24 @@ pub struct PlanRow {
     pub done: bool,
 }
 
-/// A horizon project on one day.
+/// One horizon a project is attached to in a report's range.
+#[derive(Clone, Debug, Serialize)]
+pub struct Attachment {
+    pub membership_id: String,
+    pub horizon_id: String,
+    pub horizon_name: String,
+    pub kind: Kind,
+}
+
+/// An attached project on one day.
 #[derive(Clone, Debug, Serialize)]
 pub struct ProjectDay {
+    /// The span in its first horizon (by position) and that span's kind.
     pub membership_id: String,
     pub project: ProjectRef,
     pub kind: Kind,
-    pub goal_day: i64,
+    /// Every horizon the project is attached to that day.
+    pub horizons: Vec<Attachment>,
     /// Every session stored on the project that day (`stats.table`).
     pub minutes: i64,
     pub sessions: i64,
@@ -72,9 +85,9 @@ pub struct AllWork {
 #[derive(Clone, Debug, Serialize)]
 pub struct DayReport {
     pub day: NaiveDate,
-    /// A horizon is active and the day is Day 1 or later.
+    /// Some horizon runs that day.
     pub available: bool,
-    /// Day N, block, colour, over, excused (with its excuse) and streak.
+    /// Each horizon's Day N and block, the colour, over and streak.
     pub horizon: Option<DaySummary>,
     pub projects: Vec<ProjectDay>,
     pub all_work: AllWork,
@@ -90,15 +103,10 @@ pub struct ColourCounts {
     pub over: u32,
     /// Days without a scoring goal.
     pub none: u32,
-    pub excused: u32,
 }
 
 impl ColourCounts {
-    pub(crate) fn add(&mut self, colour: Option<Colour>, over: bool, excused: bool) {
-        if excused {
-            self.excused += 1;
-            return;
-        }
+    pub(crate) fn add(&mut self, colour: Option<Colour>, over: bool) {
         *match colour {
             Some(Colour::Red) => &mut self.red,
             Some(Colour::Yellow) => &mut self.yellow,
@@ -111,21 +119,21 @@ impl ColourCounts {
     }
 }
 
+/// The colour of one running day.
 #[derive(Clone, Debug, Serialize)]
 pub struct WeekDay {
     pub date: NaiveDate,
-    pub day: i64,
     pub colour: Option<Colour>,
     pub over: bool,
-    pub excused: bool,
 }
 
-/// A horizon project over one week.
+/// An attached project over one week.
 #[derive(Clone, Debug, Serialize)]
 pub struct ProjectWeek {
     pub membership_id: String,
     pub project: ProjectRef,
     pub kind: Kind,
+    pub horizons: Vec<Attachment>,
     /// Planned minutes of its routines and tasks over the week's days.
     pub planned_minutes: i64,
     /// Every session stored on the project in the week (`stats.table`).
@@ -145,10 +153,10 @@ pub struct WeekReport {
     /// The Monday.
     pub week: NaiveDate,
     pub to: NaiveDate,
-    /// The horizon has completed its first week (today ≥ Day 8); the week
-    /// report appears from then on.
+    /// The earliest horizon has completed its first week (today ≥ its Day
+    /// 8); the week report appears from then on.
     pub available: bool,
-    /// The week's days from Day 1 through today with their colours.
+    /// The week's running days through today with their colours.
     pub days: Vec<WeekDay>,
     pub colours: ColourCounts,
     pub projects: Vec<ProjectWeek>,
@@ -246,25 +254,25 @@ impl Minutes {
     }
 }
 
-/// The day colours of a range, each day's states tagged with the member
-/// project they count for, and the range's excused days.
+/// The day colours of a range, each running day's states tagged with the
+/// attached project they count for, and which projects are attached.
 pub(crate) struct DayColours {
     states: BTreeMap<NaiveDate, Vec<(horizon::Colouring, salah_domain::goal::State)>>,
-    excused: BTreeSet<NaiveDate>,
+    pub(crate) coverage: Coverage,
 }
 
 impl DayColours {
-    /// Days `from..=to` from Day 1 on; callers stop `to` at today.
+    /// Running days in `from..=to`; callers stop `to` at today.
     pub(crate) fn load(
         store: &Store,
-        h: &Horizon,
         from: NaiveDate,
         to: NaiveDate,
         settle: Settle,
     ) -> Result<Self, Error> {
+        let coverage = Coverage::load(store)?;
         Ok(Self {
-            states: horizon::colouring_states(store, h, from, to, settle)?,
-            excused: store.excused_days(from, to)?,
+            states: horizon::colouring_states(store, &coverage, from, to, settle)?,
+            coverage,
         })
     }
 
@@ -278,44 +286,79 @@ impl DayColours {
             &Vec<(horizon::Colouring, salah_domain::goal::State)>,
         ),
     > {
-        self.states.range(from..=to.max(from))
+        let range = if from <= to {
+            Some(self.states.range(from..=to))
+        } else {
+            None
+        };
+        range.into_iter().flatten()
     }
 
-    /// The day colours of every day in `from..=to`.
+    /// Each running day of `from..=to` with its colour.
+    pub(crate) fn listed(&self, from: NaiveDate, to: NaiveDate) -> Vec<WeekDay> {
+        self.days(from, to)
+            .map(|(date, list)| {
+                let (colour, over) = day_colour(list.iter().map(|(_, s)| *s));
+                WeekDay {
+                    date: *date,
+                    colour,
+                    over,
+                }
+            })
+            .collect()
+    }
+
+    /// The day colours of every running day in `from..=to`.
     pub(crate) fn overall(&self, from: NaiveDate, to: NaiveDate) -> ColourCounts {
         let mut counts = ColourCounts::default();
-        if from > to {
-            return counts;
-        }
-        for (date, list) in self.days(from, to) {
-            let excused = self.excused.contains(date);
-            let (colour, over) = if excused {
-                (None, false)
-            } else {
-                day_colour(list.iter().map(|(_, s)| *s))
-            };
-            counts.add(colour, over, excused);
+        for day in self.listed(from, to) {
+            counts.add(day.colour, day.over);
         }
         counts
     }
 
-    /// A project's own colours over the days in `from..=to` that one of its
-    /// spans covers.
-    pub(crate) fn project(
+    /// One horizon's colours over its running days in `from..=to`: the day
+    /// goals of its attached projects plus all-work goals.
+    pub(crate) fn in_horizon(
         &self,
-        spans: &[Membership],
+        horizon_id: &str,
         from: NaiveDate,
         to: NaiveDate,
     ) -> ColourCounts {
         let mut counts = ColourCounts::default();
-        let Some(project) = spans.first().map(|m| m.project_id.as_str()) else {
+        let Some(h) = self.coverage.horizon(horizon_id) else {
             return counts;
         };
-        if from > to {
-            return counts;
-        }
         for (date, list) in self.days(from, to) {
-            if !spans.iter().any(|m| m.covers(*date)) {
+            if !h.runs(*date) {
+                continue;
+            }
+            let (colour, over) = day_colour(
+                list.iter()
+                    .filter(|(owner, _)| {
+                        owner
+                            .as_deref()
+                            .is_none_or(|p| self.coverage.attached(p, Some(horizon_id), *date))
+                    })
+                    .map(|(_, s)| *s),
+            );
+            counts.add(colour, over);
+        }
+        counts
+    }
+
+    /// A project's own colours over the days in `from..=to` it is attached
+    /// (through `horizon`, or any horizon).
+    pub(crate) fn project(
+        &self,
+        project: &str,
+        horizon: Option<&str>,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> ColourCounts {
+        let mut counts = ColourCounts::default();
+        for (date, list) in self.days(from, to) {
+            if !self.coverage.attached(project, horizon, *date) {
                 continue;
             }
             let (colour, over) = day_colour(
@@ -323,50 +366,53 @@ impl DayColours {
                     .filter(|(owner, _)| owner.as_deref() == Some(project))
                     .map(|(_, s)| *s),
             );
-            counts.add(colour, over, self.excused.contains(date));
+            counts.add(colour, over);
         }
         counts
     }
 }
 
-/// Member spans that overlap `from..=to`, one entry per project in position
-/// order: its latest span and all of its spans there (a renewed goal has
-/// two).
+/// One row per project attached in `from..=to` (through `horizon`, or any
+/// horizon), in horizon and span order: its latest span in the first horizon,
+/// all of its spans there and the horizons it is attached to.
 pub(crate) fn projects_between(
-    store: &Store,
-    h: &Horizon,
+    coverage: &Coverage,
+    horizon: Option<&str>,
     from: NaiveDate,
     to: NaiveDate,
-) -> Result<Vec<(Membership, Vec<Membership>)>, Error> {
-    let mut out: Vec<(Membership, Vec<Membership>)> = Vec::new();
-    for m in members_between(store, h, from, to)? {
+) -> Vec<(Membership, Vec<Membership>, Vec<Attachment>)> {
+    let mut out: Vec<(Membership, Vec<Membership>, Vec<Attachment>)> = Vec::new();
+    for m in coverage.spans_between(horizon, from, to) {
+        let attachment = || Attachment {
+            membership_id: m.id.clone(),
+            horizon_id: m.horizon_id.clone(),
+            horizon_name: coverage
+                .horizon(&m.horizon_id)
+                .map(|h| h.name.clone())
+                .unwrap_or_default(),
+            kind: m.kind,
+        };
         match out
             .iter_mut()
-            .find(|(_, spans)| spans[0].project_id == m.project_id)
+            .find(|(_, spans, _)| spans[0].project_id == m.project_id)
         {
-            Some((latest, spans)) => {
-                if m.joined_on > latest.joined_on {
+            Some((latest, spans, attached)) => {
+                if m.horizon_id == latest.horizon_id && m.joined_on > latest.joined_on {
                     *latest = m.clone();
                 }
-                spans.push(m);
+                match attached.iter_mut().find(|a| a.horizon_id == m.horizon_id) {
+                    Some(a) if m.horizon_id == latest.horizon_id && latest.id == m.id => {
+                        *a = attachment()
+                    }
+                    Some(_) => {}
+                    None => attached.push(attachment()),
+                }
+                spans.push(m.clone());
             }
-            None => out.push((m.clone(), vec![m])),
+            None => out.push((m.clone(), vec![m.clone()], vec![attachment()])),
         }
     }
-    Ok(out)
-}
-
-pub(crate) fn members_between(
-    store: &Store,
-    h: &Horizon,
-    from: NaiveDate,
-    to: NaiveDate,
-) -> Result<Vec<Membership>, Error> {
-    Ok(store
-        .memberships(&h.id, true)?
-        .into_iter()
-        .filter(|m| m.joined_on <= to && m.left_on.is_none_or(|left| left >= from))
-        .collect())
+    out
 }
 
 /// Goals of `period` live on `at`, viewed at `at`, split by the member
@@ -417,7 +463,8 @@ pub fn day(
             minutes: minutes.all_work,
             goals: goals.remove(&None).unwrap_or_default(),
         };
-        let Some(h) = store.active_horizon()? else {
+        let coverage = Coverage::load(store)?;
+        if coverage.horizons().is_empty() {
             return Ok(DayReport {
                 day,
                 available: false,
@@ -425,7 +472,7 @@ pub fn day(
                 projects: vec![],
                 all_work,
             });
-        };
+        }
         let Snapshot { plan, .. } = snapshot(store, config, day, today)?;
         let sessions: Vec<Session> = store
             .sessions_between(day, day)?
@@ -441,16 +488,12 @@ pub fn day(
         .map(|i| (i.id.clone(), i))
         .collect();
         let mut projects = Vec::new();
-        for m in members_between(store, &h, day, day)? {
+        for (m, _, horizons) in projects_between(&coverage, None, day, day) {
             let (total, count, _) = minutes.of(&m.project_id);
             let project_goals = goals
                 .remove(&Some(m.project_id.clone()))
                 .unwrap_or_default();
-            let (colour, over) = if day < h.start_day {
-                (None, false)
-            } else {
-                day_colour(project_goals.iter().map(|g| g.progress.state))
-            };
+            let (colour, over) = day_colour(project_goals.iter().map(|g| g.progress.state));
             let (mut routines, mut tasks) = (Vec::new(), Vec::new());
             for line in plan
                 .iter()
@@ -478,7 +521,7 @@ pub fn day(
                 membership_id: m.id.clone(),
                 project: project_ref(store, &m.project_id)?,
                 kind: m.kind,
-                goal_day: m.goal_day(day),
+                horizons,
                 minutes: total,
                 sessions: count,
                 goals: project_goals,
@@ -495,12 +538,17 @@ pub fn day(
         }
         Ok(DayReport {
             day,
-            available: day >= h.start_day,
-            horizon: Some(horizon::summary(store, &h, day, settle)?),
+            available: coverage.running(day),
+            horizon: Some(horizon::summary(store, &coverage, day, settle)?),
             projects,
             all_work,
         })
     })
+}
+
+/// The earliest Day 1 of a live horizon.
+pub(crate) fn first_day(coverage: &Coverage) -> Option<NaiveDate> {
+    coverage.horizons().iter().map(|h| h.start_day).min()
 }
 
 pub fn week(
@@ -528,7 +576,10 @@ pub fn week(
             minutes: minutes.all_work,
             goals: goals.remove(&None).unwrap_or_default(),
         };
-        let Some(h) = store.active_horizon()? else {
+        let last = sunday.min(today);
+        let colouring = DayColours::load(store, monday, last, settle)?;
+        let coverage = &colouring.coverage;
+        let Some(first) = first_day(coverage) else {
             return Ok(WeekReport {
                 week: monday,
                 to: sunday,
@@ -539,27 +590,6 @@ pub fn week(
                 all_work,
             });
         };
-        let last = sunday.min(today);
-        let excused = store.excused_days(monday, sunday)?;
-        let states = horizon::colouring_states(store, &h, monday, last, settle)?;
-        let mut days = Vec::new();
-        let mut colours = ColourCounts::default();
-        for (date, list) in &states {
-            let excused = excused.contains(date);
-            let (colour, over) = if excused {
-                (None, false)
-            } else {
-                day_colour(list.iter().map(|(_, s)| *s))
-            };
-            colours.add(colour, over, excused);
-            days.push(WeekDay {
-                date: *date,
-                day: h.day_number(*date),
-                colour,
-                over,
-                excused,
-            });
-        }
         let mut planned = BTreeMap::<String, i64>::new();
         for date in monday.iter_days().take(7) {
             for line in snapshot(store, config, date, today)?.plan {
@@ -568,15 +598,14 @@ pub fn week(
                 }
             }
         }
-        let colouring = DayColours::load(store, &h, monday, last, settle)?;
         let mut projects = Vec::new();
-        for (m, spans) in projects_between(store, &h, monday, sunday)? {
+        for (m, _, horizons) in projects_between(coverage, None, monday, sunday) {
             let (total, count, rate) = minutes.of(&m.project_id);
-            let counts = colouring.project(&spans, monday, last);
             projects.push(ProjectWeek {
                 membership_id: m.id.clone(),
                 project: project_ref(store, &m.project_id)?,
                 kind: m.kind,
+                horizons,
                 planned_minutes: planned.get(&m.project_id).copied().unwrap_or(0),
                 minutes: total,
                 sessions: count,
@@ -584,18 +613,17 @@ pub fn week(
                 goals: goals
                     .remove(&Some(m.project_id.clone()))
                     .unwrap_or_default(),
-                colours: counts,
+                colours: colouring.project(&m.project_id, None, monday, last),
             });
         }
         Ok(WeekReport {
             week: monday,
             to: sunday,
-            available: h
-                .start_day
+            available: first
                 .checked_add_days(Days::new(7))
                 .is_some_and(|day8| today >= day8),
-            days,
-            colours,
+            days: colouring.listed(monday, last),
+            colours: colouring.overall(monday, last),
             projects,
             all_work,
         })
@@ -605,10 +633,8 @@ pub fn week(
 /// The longest range `horizon.colours` reads.
 pub const MAX_COLOUR_DAYS: i64 = 400;
 
-/// `horizon.colours`: the colour of each day in `from..=to` from Day 1
-/// through today (the calendar's marks), the same colours `report.week`
-/// lists. Empty without a horizon or when the range lies before Day 1 or
-/// after today.
+/// `horizon.colours`: the colour of each running day in `from..=to` through
+/// today (the calendar's marks), the same colours `report.week` lists.
 pub fn colours(
     store: &Store,
     config: &Config,
@@ -627,30 +653,8 @@ pub fn colours(
     }
     let settle = Settle::new(config, today);
     store.read_snapshot(|store| {
-        let Some(h) = store.active_horizon()? else {
-            return Ok(vec![]);
-        };
         let last = to.min(today);
-        let excused = store.excused_days(from, last)?;
-        let states = horizon::colouring_states(store, &h, from, last, settle)?;
-        Ok(states
-            .iter()
-            .map(|(date, list)| {
-                let excused = excused.contains(date);
-                let (colour, over) = if excused {
-                    (None, false)
-                } else {
-                    day_colour(list.iter().map(|(_, s)| *s))
-                };
-                WeekDay {
-                    date: *date,
-                    day: h.day_number(*date),
-                    colour,
-                    over,
-                    excused,
-                }
-            })
-            .collect())
+        Ok(DayColours::load(store, from, last, settle)?.listed(from, last))
     })
 }
 

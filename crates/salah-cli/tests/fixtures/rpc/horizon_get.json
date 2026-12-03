@@ -1,16 +1,55 @@
 {
-  "id": 18,
+  "id": 22,
   "jsonrpc": "2.0",
   "result": {
+    "checkpoints": [
+      {
+        "checkpoint": 100,
+        "date": "2031-08-08",
+        "final": false,
+        "horizon_decision": null,
+        "review_id": null,
+        "scheduled": true
+      },
+      {
+        "checkpoint": 200,
+        "date": "2031-11-16",
+        "final": false,
+        "horizon_decision": null,
+        "review_id": null,
+        "scheduled": true
+      },
+      {
+        "checkpoint": 250,
+        "date": "2032-01-05",
+        "final": true,
+        "horizon_decision": null,
+        "review_id": null,
+        "scheduled": true
+      }
+    ],
     "due": [],
     "horizon": {
       "block": 1,
       "block_days": 100,
+      "checkpoint_every": 100,
+      "checkpoints_due": 0,
       "created_at": "2031-05-14T04:30:00Z",
       "day": 14,
       "deleted_at": null,
       "ended_on": null,
+      "ends_on": "2032-01-05",
       "id": "<id:1>",
+      "length_days": 250,
+      "name": "Quran",
+      "next_checkpoint": {
+        "checkpoint": 100,
+        "date": "2031-08-08",
+        "days_left": 86,
+        "final": false
+      },
+      "outcome": null,
+      "position": 0,
       "start_day": "2031-05-01",
       "starts_in": null,
       "updated_at": "2031-05-14T04:30:00Z",
@@ -18,44 +57,13 @@
     },
     "members": [
       {
-        "checkpoint_every": 100,
-        "checkpoints": [
-          {
-            "date": "2031-08-08",
-            "decision": null,
-            "final": false,
-            "goal_day": 100
-          },
-          {
-            "date": "2031-11-16",
-            "decision": null,
-            "final": false,
-            "goal_day": 200
-          },
-          {
-            "date": "2032-01-05",
-            "decision": null,
-            "final": true,
-            "goal_day": 250
-          }
-        ],
         "created_at": "2031-05-14T04:30:00Z",
         "deleted_at": null,
-        "ends_on": "2032-01-05",
-        "goal_day": 14,
         "horizon_id": "<id:1>",
         "id": "<id:2>",
         "joined_on": "2031-05-01",
         "kind": "maintenance",
         "left_on": null,
-        "length_days": 250,
-        "next_checkpoint": {
-          "date": "2031-08-08",
-          "days_left": 86,
-          "final": false,
-          "goal_day": 100
-        },
-        "outcome": null,
         "position": 0,
         "project": {
           "color": "#4c8bf5",

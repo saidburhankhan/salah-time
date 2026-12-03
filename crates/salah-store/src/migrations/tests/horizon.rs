@@ -16,7 +16,7 @@ fn opt(value: Option<&str>) -> Value {
 
 const MIGRATION_DAY: &str = "2031-05-15"; // a Thursday; its week ends on 2031-05-18
 
-fn migrate(db: &Database, conn: &mut Connection, steps: usize) -> Result<(), Error> {
+pub(super) fn migrate(db: &Database, conn: &mut Connection, steps: usize) -> Result<(), Error> {
     migrations::run_with_day(conn, Some(&db.path), &STEPS[..steps], &|| {
         Ok(MIGRATION_DAY.parse::<NaiveDate>().unwrap())
     })
@@ -25,7 +25,7 @@ fn migrate(db: &Database, conn: &mut Connection, steps: usize) -> Result<(), Err
 /// A v7 file whose goals cover every v7 → v8 goal case. Columns: id, project, epic,
 /// item, period, metric, direction, target, starts_on, ends_on, replaces_id,
 /// position, deleted_at, version.
-fn populated_v7(db: &Database) -> Connection {
+pub(super) fn populated_v7(db: &Database) -> Connection {
     let mut conn = populated_v4(db);
     migrate(db, &mut conn, 7).unwrap();
     conn.execute_batch(
@@ -268,7 +268,7 @@ fn v8_stores_session_assignment_collapses_goal_chains_and_keeps_a_backup() {
     // A second open finds v8 and writes nothing.
     let backups = db.backups();
     let mut reopened = Connection::open(&db.path).unwrap();
-    migrations::run_with_day(&mut reopened, Some(&db.path), STEPS, &|| {
+    migrations::run_with_day(&mut reopened, Some(&db.path), &STEPS[..8], &|| {
         panic!("already migrated")
     })
     .unwrap();

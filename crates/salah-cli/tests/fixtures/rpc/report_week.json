@@ -11,9 +11,8 @@
           "direction": "at_least",
           "ends_on": null,
           "epic_id": null,
-          "excused_days": 0,
           "floor": null,
-          "id": "<id:13>",
+          "id": "<id:14>",
           "item_id": null,
           "metric_id": null,
           "paused": false,
@@ -38,7 +37,6 @@
     },
     "available": true,
     "colours": {
-      "excused": 0,
       "green": 0,
       "none": 0,
       "over": 0,
@@ -49,29 +47,22 @@
       {
         "colour": "red",
         "date": "2031-05-12",
-        "day": 12,
-        "excused": false,
         "over": false
       },
       {
         "colour": "red",
         "date": "2031-05-13",
-        "day": 13,
-        "excused": false,
         "over": false
       },
       {
         "colour": "yellow",
         "date": "2031-05-14",
-        "day": 14,
-        "excused": false,
         "over": false
       }
     ],
     "projects": [
       {
         "colours": {
-          "excused": 0,
           "green": 0,
           "none": 0,
           "over": 0,
@@ -87,9 +78,8 @@
             "direction": "at_least",
             "ends_on": null,
             "epic_id": null,
-            "excused_days": 0,
             "floor": 210.0,
-            "id": "<id:14>",
+            "id": "<id:15>",
             "item_id": null,
             "metric_id": null,
             "paused": false,
@@ -102,7 +92,7 @@
               "to": "2031-05-18",
               "value": 135.0
             },
-            "project_id": "<id:3>",
+            "project_id": "<id:4>",
             "scope_label": "Quran",
             "starts_on": "2031-05-12",
             "target": 420.0,
@@ -110,20 +100,27 @@
             "version": 1
           }
         ],
+        "horizons": [
+          {
+            "horizon_id": "<id:2>",
+            "horizon_name": "Horizon",
+            "kind": "growth",
+            "membership_id": "<id:7>"
+          }
+        ],
         "kind": "growth",
-        "membership_id": "<id:6>",
+        "membership_id": "<id:7>",
         "minutes": 135,
         "planned_minutes": 170,
         "project": {
           "color": "#4c8bf5",
-          "id": "<id:3>",
+          "id": "<id:4>",
           "name": "Quran"
         },
         "sessions": 5
       },
       {
         "colours": {
-          "excused": 0,
           "green": 0,
           "none": 3,
           "over": 0,
@@ -139,9 +136,8 @@
             "direction": "at_least",
             "ends_on": null,
             "epic_id": null,
-            "excused_days": 0,
             "floor": null,
-            "id": "<id:15>",
+            "id": "<id:16>",
             "item_id": null,
             "metric_id": null,
             "paused": false,
@@ -154,7 +150,7 @@
               "to": "2031-05-18",
               "value": 30.0
             },
-            "project_id": "<id:9>",
+            "project_id": "<id:10>",
             "scope_label": "Health",
             "starts_on": "2031-05-12",
             "target": 210.0,
@@ -162,20 +158,27 @@
             "version": 1
           }
         ],
+        "horizons": [
+          {
+            "horizon_id": "<id:2>",
+            "horizon_name": "Horizon",
+            "kind": "maintenance",
+            "membership_id": "<id:9>"
+          }
+        ],
         "kind": "maintenance",
-        "membership_id": "<id:8>",
+        "membership_id": "<id:9>",
         "minutes": 30,
         "planned_minutes": 0,
         "project": {
           "color": "#2e7d32",
-          "id": "<id:9>",
+          "id": "<id:10>",
           "name": "Health"
         },
         "sessions": 1
       },
       {
         "colours": {
-          "excused": 0,
           "green": 2,
           "none": 0,
           "over": 0,
@@ -184,13 +187,21 @@
         },
         "distractions_per_hour": null,
         "goals": [],
+        "horizons": [
+          {
+            "horizon_id": "<id:2>",
+            "horizon_name": "Horizon",
+            "kind": "limit",
+            "membership_id": "<id:13>"
+          }
+        ],
         "kind": "limit",
-        "membership_id": "<id:12>",
+        "membership_id": "<id:13>",
         "minutes": 45,
         "planned_minutes": 0,
         "project": {
           "color": "#aa3333",
-          "id": "<id:11>",
+          "id": "<id:12>",
           "name": "KillingTime"
         },
         "sessions": 1

@@ -51,86 +51,83 @@ Rules from v8 on:
 Index: `sessions_by_project_day` and `sessions_by_epic_day` now serve task sessions too;
 `sample_query`'s two-branch union becomes one indexed query per scope.
 
-## 2. Horizon
+## 2. Horizons (many; corrected 2026-12-03, schema v9)
+
+v8 had one global horizon (a shared clock) and put length and checkpoints on each
+membership. The user's correction (`multi-horizon-fix.md`): horizons are many objects,
+each with its own length, checkpoints, reports and review. Migration
+`009_many_horizons.sql` (v8 → v9) rebuilds the tables below.
 
 ```sql
 CREATE TABLE horizons (
-    id           TEXT PRIMARY KEY,
-    start_day    TEXT NOT NULL,                          -- Day 1 of the shared clock
-    block_days   INTEGER NOT NULL DEFAULT 100 CHECK (block_days BETWEEN 7 AND 365),
-    ended_on     TEXT,                                   -- NULL = the active horizon
-    created_at   TEXT NOT NULL,
-    updated_at   TEXT NOT NULL,
-    deleted_at   TEXT,
-    version      INTEGER NOT NULL CHECK (version >= 1),
+    id               TEXT PRIMARY KEY,
+    name             TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),  -- not unique
+    start_day        TEXT NOT NULL,                       -- its Day 1
+    length_days      INTEGER CHECK (length_days IS NULL OR length_days BETWEEN 1 AND 36500),
+                                                          -- NULL = open-ended
+    checkpoint_every INTEGER NOT NULL DEFAULT 100 CHECK (checkpoint_every BETWEEN 7 AND 36500),
+    block_days       INTEGER NOT NULL DEFAULT 100 CHECK (block_days BETWEEN 7 AND 365),
+    outcome          TEXT CHECK (outcome IS NULL OR length(outcome) BETWEEN 1 AND 200),
+    position         INTEGER NOT NULL,
+    ended_on         TEXT,                                -- NULL = running or not begun
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    deleted_at       TEXT,
+    version          INTEGER NOT NULL CHECK (version >= 1),
     CHECK (ended_on IS NULL OR ended_on >= start_day)
 );
-CREATE UNIQUE INDEX horizons_active ON horizons ((1))
-    WHERE ended_on IS NULL AND deleted_at IS NULL;
 ```
 
-- **The horizon is only the shared clock**: Day N and blocks. It has **no length and
-  no checkpoints**; every goal has its own length and checkpoints (§3), from 50 days to
-  10 years or open-ended (decided 2026-12-02).
-- Day N of day `d` = `d − start_day + 1`. Block k (1-based) = days
-  `block_days·(k−1)+1 .. block_days·k`. Blocks are derived, never stored, and feed the
-  Block report.
-- `start_day` may be edited only before Day 1 (otherwise numbering and blocks would
-  shift). Before Day 1, status shows "starts in N days".
-- One active horizon; earlier ones remain (ended), for a future second horizon. No
-  feature in this plan reads an ended horizon.
+- **Several horizons run at once** ("Quran 1000", "Health", "Career season 100"); no
+  one-active index. Each is listed in `position` order.
+- Day N of day `d` = `d − start_day + 1`. Block k = Day N `block_days·(k−1)+1 ..
+  block_days·k`; blocks feed that horizon's Block report. A horizon may start in the
+  future ("starts in N days").
+- A horizon **runs** on `d` when `start_day ≤ d` and (`ended_on` is NULL or `d ≤
+  ended_on`) and it is live.
+- **Every field stays editable** (user, 2026-12-03): name, start, length or open,
+  interval, block length, outcome, position, `ended_on`. Moving `start_day` moves the
+  spans that joined on the old start along; Day N, blocks and checkpoints are recomputed.
+  An attachment's days count only while its horizon runs.
+- `horizon.end` sets `ended_on` (default yesterday) and closes its open spans on that
+  day. `horizon.remove` soft-deletes the horizon with its spans and checkpoint reviews;
+  sessions, projects, tasks and goals are never touched.
 
-## 3. Projects in the horizon
+## 3. Projects attached to horizons
 
 ```sql
 CREATE TABLE horizon_projects (
-    id              TEXT PRIMARY KEY,
-    horizon_id      TEXT NOT NULL REFERENCES horizons (id),
-    project_id      TEXT NOT NULL REFERENCES projects (id),
-    kind            TEXT NOT NULL
-                    CHECK (kind IN ('growth', 'maintenance', 'process', 'limit')),
-    outcome         TEXT CHECK (outcome IS NULL OR length(outcome) BETWEEN 1 AND 200),
-    joined_on       TEXT NOT NULL,                      -- the goal's Day 1
-    length_days     INTEGER CHECK (length_days IS NULL OR length_days BETWEEN 1 AND 36500),
-                                                        -- NULL = open-ended
-    checkpoint_every INTEGER NOT NULL DEFAULT 100 CHECK (checkpoint_every >= 1),
-    left_on         TEXT,                               -- NULL = still in the horizon
-    position        INTEGER NOT NULL,
-    created_at      TEXT NOT NULL,
-    updated_at      TEXT NOT NULL,
-    deleted_at      TEXT,
-    version         INTEGER NOT NULL CHECK (version >= 1),
+    id          TEXT PRIMARY KEY,
+    horizon_id  TEXT NOT NULL REFERENCES horizons (id),
+    project_id  TEXT NOT NULL REFERENCES projects (id),
+    kind        TEXT NOT NULL CHECK (kind IN ('growth', 'maintenance', 'process', 'limit')),
+    joined_on   TEXT NOT NULL,
+    left_on     TEXT,                                -- NULL = still attached
+    position    INTEGER NOT NULL,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    deleted_at  TEXT,
+    version     INTEGER NOT NULL CHECK (version >= 1),
     CHECK (left_on IS NULL OR left_on >= joined_on)
 );
 CREATE UNIQUE INDEX horizon_projects_open ON horizon_projects (horizon_id, project_id)
     WHERE left_on IS NULL AND deleted_at IS NULL;
 ```
 
-- **Each goal has its own length and checkpoints.** Goal day `n` of day `d` =
-  `d − joined_on + 1`; a fixed goal ends on goal day `length_days`.
-- **Checkpoints (decided 2026-12-02, one simple rule for every length).** A checkpoint
-  is a rare stop to test the result and decide about the goal; daily, weekly and
-  monthly reports exist for every goal regardless of checkpoints. With interval
-  `I = checkpoint_every` (default 100) and length `L`:
+- A row is one span of a project in one horizon; **a project may be attached to
+  several horizons** (one open span per horizon). Length, interval and outcome belong to
+  the horizon (they left this table in v9).
+- Attach (`project.join`), edit kind / joined-on / left-on / position
+  (`project.membership_edit`), detach (`project.leave`: left on yesterday) and delete
+  (`project.membership_remove`, soft delete).
+- **Checkpoints (one rule for every length)**, in horizon days, from the horizon's
+  length `L` and interval `I = checkpoint_every`:
   - every multiple of `I` below `L` (all multiples when open-ended), plus `L` itself;
   - when `L ≤ I`: halfway `ceil(L / 2)` and `L`.
-  Computed, never stored. Examples (default `I` = 100):
-  - 40 days → 20, 40
-  - 250 days → 100, 200, 250
-  - 1000 days → 100, 200, …, 1000
-  - 3650 days → 100, 200, …, 3600, 3650
-  - open-ended → 100, 200, 300, … (no final checkpoint)
-- A row is one span of membership; its goal days count from its `joined_on`. `kind`,
-  `outcome`, `position`, `length_days` and `checkpoint_every` are edited in place (none
-  of them scores a period). Decisions already recorded keep their checkpoint numbers;
-  `length_days` at or below the span's highest decided checkpoint is rejected
-  (validation), so the final checkpoint always comes after every decision.
-- A checkpoint decision `end` closes the row; `replace` closes it and the user joins
-  another project; `renew` (final checkpoint only) closes it and opens a new span from
-  the next day with a new length, so the goal starts again at goal day 1. A decision on
-  the final checkpoint `L` closes the row with `left_on` = the date of goal day `L` (the
-  goal lasts its full length, however late the review); an intermediate `end` /
-  `replace` closes it with `left_on` = yesterday (as `project.leave`).
+  Computed, never stored. Examples (default `I` = 100): 40 → 20, 40; 250 → 100, 200,
+  250; 1000 → 100 … 1000; 3650 → 100 … 3600, 3650; open-ended → 100, 200, … (no
+  final). "Quran 1000" from 2027-01-01: 2027-04-10 … 2029-09-26; "Career season" (40)
+  from 2027-01-15: day 20 = 2027-02-03, day 40 = 2027-02-23.
 - **Outcome tests** (decided 2026-12-02: a flag on the task):
 
   ```sql
@@ -224,8 +221,7 @@ CREATE TABLE goal_tiers (
 - A routine's day goal is scored only on the routine's scheduled days; other days have
   no period.
 - **States** (computed, never stored): `red`, `yellow`, `green`, `over`, `none` (metric
-  goal without a value), `paused` (project paused/archived, or excused day for a day
-  goal). They replace `met` in the protocol.
+  goal without a value), `paused` (project paused/archived). They replace `met` in the protocol.
 
 Migration from v7: each old goal becomes one new goal with one tier row (`target` from
 the old row, no floor or ceiling); a `replaces_id` chain collapses into its first goal,
@@ -234,89 +230,92 @@ member (a chain whose latest successor was removed inside its first period stays
 and ends where the earlier member ended).
 Old goals on one-time tasks are ended at their current `ends_on` or the migration day.
 
-## 5. Excused days
+## 5. ~~Excused days~~ (removed 2026-12-03)
 
-```sql
-CREATE TABLE excused_days (
-    id          TEXT PRIMARY KEY,
-    day         TEXT NOT NULL,
-    reason      TEXT NOT NULL CHECK (reason IN ('sick', 'travel', 'other')),
-    note        TEXT CHECK (note IS NULL OR length(note) BETWEEN 1 AND 500),
-    created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL,
-    deleted_at  TEXT,
-    version     INTEGER NOT NULL CHECK (version >= 1)
-);
-CREATE UNIQUE INDEX excused_days_by_day ON excused_days (day) WHERE deleted_at IS NULL;
-```
+The user removed excused days ("there is no excuse"): migration 009 drops
+`excused_days`; a day with no work is simply red, the streak never skips a day, and week
+and month tiers are never scaled. The v8 backup keeps the old rows.
 
-- An excused day is neutral for every day goal and skips the streak.
-- A week or month goal's tiers scale by `non-excused days / days in period` when its
-  measure sums (minutes, or a metric with rollup `sum`); an average (rollup `avg`, e.g.
-  focus) is never scaled. A fully excused period is `paused`.
-- Work done on an excused day still counts in totals and statistics.
-
-## 6. Checkpoint reviews
+## 6. Checkpoint reviews (per horizon, v9)
 
 ```sql
 CREATE TABLE checkpoint_reviews (
     id                TEXT PRIMARY KEY,
     horizon_id        TEXT NOT NULL REFERENCES horizons (id),
+    checkpoint        INTEGER NOT NULL CHECK (checkpoint >= 1),  -- horizon day number
     day               TEXT NOT NULL,                 -- the day the review was held
     note              TEXT CHECK (note IS NULL OR length(note) BETWEEN 1 AND 5000),
     focus_project_id  TEXT REFERENCES projects (id), -- focus until the next review
+    horizon_decision  TEXT CHECK (horizon_decision IN ('renew', 'end')),  -- final only
+    renew_length_days INTEGER CHECK (renew_length_days IS NULL
+                                     OR renew_length_days BETWEEN 1 AND 36500),
     created_at        TEXT NOT NULL,
     updated_at        TEXT NOT NULL,
     deleted_at        TEXT,
     version           INTEGER NOT NULL CHECK (version >= 1)
 );
+CREATE UNIQUE INDEX checkpoint_reviews_once ON checkpoint_reviews (horizon_id, checkpoint)
+    WHERE deleted_at IS NULL;
 
 CREATE TABLE checkpoint_decisions (
     review_id           TEXT NOT NULL REFERENCES checkpoint_reviews (id) ON DELETE CASCADE,
     horizon_project_id  TEXT NOT NULL REFERENCES horizon_projects (id),
-    checkpoint          INTEGER NOT NULL CHECK (checkpoint >= 1),   -- goal-day number
-    decision            TEXT NOT NULL
-                        CHECK (decision IN ('keep', 'adjust', 'end', 'replace', 'renew')),
+    decision            TEXT NOT NULL CHECK (decision IN ('keep', 'adjust', 'end', 'replace')),
     note                TEXT CHECK (note IS NULL OR length(note) BETWEEN 1 AND 500),
     PRIMARY KEY (review_id, horizon_project_id)
 );
-CREATE UNIQUE INDEX checkpoint_decisions_once
-    ON checkpoint_decisions (horizon_project_id, checkpoint);
 ```
 
-- A goal's checkpoint is **due** when its goal day ≥ the checkpoint, no decision exists
-  for it and it comes after the span's latest decided checkpoint; the final checkpoint
-  `L` is due whenever it is reached and undecided, even past a higher decision made
-  under an older `checkpoint_every`. Every stored decision of the span counts, whatever
-  interval it was made under; `horizon.get.due`, `checkpoint.pending`,
-  `status.horizon.checkpoints_due` and `checkpoint.review` share this one rule. All due checkpoints of all goals are reviewed together in one review,
-  so the user holds one review, not one per goal.
-- Intermediate checkpoints allow `keep` / `adjust` / `end` / `replace`; a final
-  checkpoint (goal day = `length_days`) allows `renew` / `end` / `replace`.
-- Saving `end` / `replace` / `renew` closes the membership in the same transaction
-  (`renew` also opens the next span); `adjust` only records the decision (tiers are
-  edited with `goal.edit`).
+- **One review per horizon checkpoint**, covering all that horizon's attached projects
+  (a decision per project it lists; an unlisted project is simply kept).
+- A checkpoint `c` is **due** when the horizon has not ended, its Day N ≥ `c`, no live
+  review holds `c`, and `c` comes after the latest reviewed checkpoint; the final
+  checkpoint `L` is due whenever it is reached and unreviewed. Reviewing `c` passes the
+  earlier unreviewed ones. Reviews whose checkpoint is no longer in the recomputed list
+  (after an edit) stay as history and only count as "latest reviewed".
+  `horizon.get.due`, `checkpoint.pending`, `status.horizons[].checkpoints_due` and
+  `checkpoint.review` share this one rule.
+- `horizon_decision` is required at the final checkpoint and refused elsewhere:
+  - `end`: `ended_on` = the date of day `L`; open spans close that day;
+  - `renew`: the horizon ends on day `L` and a **successor horizon** starts the next
+    day with the same name, outcome, interval, block length and position, length
+    `renew_length_days` (or open-ended with `renew_open`; default: the same length),
+    and its open projects re-attached with the same kinds.
+- Per-project `end` / `replace` close that project's span with `left_on` = yesterday
+  (`project.leave`); at the final checkpoint on day `L`. `keep` / `adjust` only record.
+- **Edit and delete** (user, 2026-12-03): `checkpoint.edit` rewrites the note, focus,
+  decisions and horizon decision; `checkpoint.remove` soft-deletes the review. Both
+  change only the record: spans it closed, the horizon it ended and a successor it
+  created stay (deleting a renew review never deletes the successor). A deleted review's
+  checkpoint can be due again if the horizon still runs.
 - Outcome-test values and block adherence are computed for the page, not stored.
+
+Migration from v8: each horizon gets name `Horizon`, open-ended, interval 100, its
+`block_days`. If all its live spans share one fixed length and interval those move to
+the horizon, otherwise it stays open-ended (interval of its first span). Span outcomes
+are dropped except the first one, which becomes the horizon outcome. Each v8 review
+takes the highest checkpoint of its decisions; live reviews landing on the same
+checkpoint merge into the earliest (the later rows stay as deleted history); `renew`
+decisions become `keep` (the span renewal already happened). The live database had no
+horizon rows.
 
 ## 7. Computed, not stored
 
 | Figure | Rule |
 |---|---|
-| Day N, block | from `horizons` |
-| Goal day n / length, next checkpoint per goal, due checkpoints | from `horizon_projects` and `checkpoint_decisions` |
+| Day N, block, checkpoints, due | per horizon, from `horizons` and its live reviews |
 | Goal state per period | tiers in force × value from sessions |
-| Day colour | worst state over active day goals of horizon projects (project/epic/routine scope inside a member project, plus all-work goals); `over` = green with a flag; no goals → no colour |
-| Streak | consecutive closed non-red days back from yesterday, stopping at Day 1; excused days skip; today adds 1 once it is not red |
+| Day colour | worst state over active day goals whose scope lies in a project attached to any horizon running that day (counted once), plus all-work goals on days some horizon runs; `over` = green with a flag; no goals → no colour |
+| Streak | consecutive closed non-red days back from yesterday while some horizon runs; today adds 1 once it is not red |
 | All-work totals and goals | sessions of projects with `in_all_work = 1`, plus sessions without a project |
-| Reports | Day / Week / Month / Block / Horizon read the same session rows as `stats.table` |
+| Reports | Day / Week / Month (global) and Block / Horizon (one horizon) read the same session rows as `stats.table` |
 
-The streak walks at most the days since `start_day`; it is computed per `status.get` and
-cached in the daemon by revision if measurements show a need.
+The streak walks back over the running days; it is computed per `status.get`.
 
 ## 8. Protocol entities
 
-New `changed` entities: `horizon` (the horizon and its `horizon_projects`),
-`excused_days`, `checkpoint_reviews`. `goals` keeps its name with the new shape
+New `changed` entities: `horizon` (horizons and their `horizon_projects`),
+`checkpoint_reviews` (`excused_days` removed 2026-12-03). `goals` keeps its name with the new shape
 (`floor`, `target`, `ceiling`, `tiers` history in `goals.history`). Exact methods are
 specified per stage in `docs/protocol-v1.md`.
 

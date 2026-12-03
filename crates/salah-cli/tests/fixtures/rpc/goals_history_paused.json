@@ -4,7 +4,6 @@
   "result": [
     {
       "ceiling": null,
-      "excused_days": 0,
       "floor": null,
       "from": "2031-05-12",
       "state": "green",
@@ -14,7 +13,6 @@
     },
     {
       "ceiling": null,
-      "excused_days": 0,
       "floor": null,
       "from": "2031-05-13",
       "state": "paused",
@@ -24,7 +22,6 @@
     },
     {
       "ceiling": null,
-      "excused_days": 0,
       "floor": null,
       "from": "2031-05-14",
       "state": "paused",
@@ -34,7 +31,6 @@
     },
     {
       "ceiling": null,
-      "excused_days": 0,
       "floor": null,
       "from": "2031-05-15",
       "state": "paused",
@@ -44,7 +40,6 @@
     },
     {
       "ceiling": null,
-      "excused_days": 0,
       "floor": null,
       "from": "2031-05-16",
       "state": "green",

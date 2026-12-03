@@ -6,7 +6,6 @@
       "checkpoint_reviews": [],
       "deleted": [],
       "epics": [],
-      "excused_days": [],
       "goals": [
         {
           "ceiling": null,
@@ -15,7 +14,6 @@
           "direction": "at_least",
           "ends_on": null,
           "epic_id": null,
-          "excused_days": 0,
           "floor": null,
           "id": "<id:1>",
           "item_id": null,

@@ -192,9 +192,9 @@ fn sleep_rolls_over_both_sunday_periods_and_edits_preserve_history() {
         history,
         json!([
             {"from":"2031-05-12","to":"2031-05-18","value":10.0,"state":"red",
-             "floor":null,"target":50.0,"ceiling":null,"excused_days":0},
+             "floor":null,"target":50.0,"ceiling":null},
             {"from":"2031-05-19","to":"2031-05-25","value":60.0,"state":"green",
-             "floor":20.0,"target":55.0,"ceiling":90.0,"excused_days":0}
+             "floor":20.0,"target":55.0,"ceiling":90.0}
         ])
     );
     let old = good(&mut rpc, "goals.list", json!({"at":"2031-05-18"}));

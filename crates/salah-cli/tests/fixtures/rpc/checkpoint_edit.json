@@ -1,0 +1,55 @@
+{
+  "id": 15,
+  "jsonrpc": "2.0",
+  "result": {
+    "changed": {
+      "checkpoint_reviews": [
+        {
+          "checkpoint": 20,
+          "created_at": "2027-02-24T07:00:00Z",
+          "date": "2027-02-03",
+          "day": "2027-02-24",
+          "decisions": [
+            {
+              "decision": "adjust",
+              "membership_id": "<id:6>",
+              "note": "More reading",
+              "project": {
+                "color": "#4c8bf5",
+                "id": "<id:4>",
+                "name": "Career"
+              }
+            }
+          ],
+          "deleted_at": null,
+          "final": false,
+          "focus_project": null,
+          "focus_project_id": null,
+          "horizon_decision": null,
+          "horizon_id": "<id:2>",
+          "horizon_name": "Career season",
+          "id": "<id:8>",
+          "note": "Kept going",
+          "renew_length_days": null,
+          "updated_at": "2027-02-24T07:00:00Z",
+          "version": 2
+        }
+      ],
+      "deleted": [],
+      "epics": [],
+      "goals": [],
+      "horizons": [],
+      "items": [],
+      "marks": [],
+      "memberships": [],
+      "metrics": [],
+      "projects": [],
+      "resources": [],
+      "reviews": [],
+      "sessions": [],
+      "tags": []
+    },
+    "op_id": "e1",
+    "revision": 15
+  }
+}

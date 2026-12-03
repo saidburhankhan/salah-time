@@ -1,9 +1,0 @@
-{
-  "id": 2,
-  "jsonrpc": "2.0",
-  "result": {
-    "due": [],
-    "horizon": null,
-    "members": []
-  }
-}

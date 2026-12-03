@@ -4,7 +4,6 @@
   "result": [
     {
       "ceiling": null,
-      "excused_days": 0,
       "floor": null,
       "from": "2031-05-12",
       "state": "red",
@@ -14,7 +13,6 @@
     },
     {
       "ceiling": 90.0,
-      "excused_days": 0,
       "floor": 20.0,
       "from": "2031-05-19",
       "state": "green",

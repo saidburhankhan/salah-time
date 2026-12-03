@@ -1,22 +1,16 @@
-//! The horizon, its project memberships, excused days and checkpoint
-//! decisions. Both horizon tables log their changes as entity `horizon`.
+//! Horizons, their project memberships and checkpoint reviews. Both horizon
+//! tables log their changes as entity `horizon`.
 use crate::{Store, WriteTx, codec};
 use chrono::NaiveDate;
 use rusqlite::{Row, params};
 use salah_domain::{
     error::Error,
     goal::Scope,
-    horizon::{
-        CheckpointDecision, CheckpointReview, ExcusedDay, Horizon, Membership, OutcomeTest,
-        TestValue,
-    },
+    horizon::{CheckpointDecision, CheckpointReview, Horizon, Membership, OutcomeTest, TestValue},
 };
-use std::collections::BTreeSet;
 
 /// The change-log entity of `horizons` and `horizon_projects` rows.
 pub const ENTITY: &str = "horizon";
-/// The change-log entity of `excused_days` rows.
-pub const EXCUSED_ENTITY: &str = "excused_days";
 /// The change-log entity of `checkpoint_reviews` rows (with their decisions).
 pub const REVIEW_ENTITY: &str = "checkpoint_reviews";
 
@@ -24,9 +18,12 @@ fn review(row: &Row) -> rusqlite::Result<CheckpointReview> {
     Ok(CheckpointReview {
         id: row.get("id")?,
         horizon_id: row.get("horizon_id")?,
+        checkpoint: row.get("checkpoint")?,
         day: codec::get_day(row, "day")?,
         note: row.get("note")?,
         focus_project_id: row.get("focus_project_id")?,
+        horizon_decision: codec::get_optional_name(row, "horizon_decision")?,
+        renew_length_days: row.get("renew_length_days")?,
         created_at: codec::get_timestamp(row, "created_at")?,
         updated_at: codec::get_timestamp(row, "updated_at")?,
         deleted_at: codec::get_optional_timestamp(row, "deleted_at")?,
@@ -35,24 +32,16 @@ fn review(row: &Row) -> rusqlite::Result<CheckpointReview> {
     })
 }
 
-fn excused_day(row: &Row) -> rusqlite::Result<ExcusedDay> {
-    Ok(ExcusedDay {
-        id: row.get("id")?,
-        day: codec::get_day(row, "day")?,
-        reason: codec::get_name(row, "reason")?,
-        note: row.get("note")?,
-        created_at: codec::get_timestamp(row, "created_at")?,
-        updated_at: codec::get_timestamp(row, "updated_at")?,
-        deleted_at: codec::get_optional_timestamp(row, "deleted_at")?,
-        version: row.get("version")?,
-    })
-}
-
 fn horizon(row: &Row) -> rusqlite::Result<Horizon> {
     Ok(Horizon {
         id: row.get("id")?,
+        name: row.get("name")?,
         start_day: codec::get_day(row, "start_day")?,
+        length_days: row.get("length_days")?,
+        checkpoint_every: row.get("checkpoint_every")?,
         block_days: row.get("block_days")?,
+        outcome: row.get("outcome")?,
+        position: row.get("position")?,
         ended_on: codec::get_optional_day(row, "ended_on")?,
         created_at: codec::get_timestamp(row, "created_at")?,
         updated_at: codec::get_timestamp(row, "updated_at")?,
@@ -67,10 +56,7 @@ fn membership(row: &Row) -> rusqlite::Result<Membership> {
         horizon_id: row.get("horizon_id")?,
         project_id: row.get("project_id")?,
         kind: codec::get_name(row, "kind")?,
-        outcome: row.get("outcome")?,
         joined_on: codec::get_day(row, "joined_on")?,
-        length_days: row.get("length_days")?,
-        checkpoint_every: row.get("checkpoint_every")?,
         left_on: codec::get_optional_day(row, "left_on")?,
         position: row.get("position")?,
         created_at: codec::get_timestamp(row, "created_at")?,
@@ -81,12 +67,39 @@ fn membership(row: &Row) -> rusqlite::Result<Membership> {
 }
 
 impl Store {
-    /// The one live horizon that has not ended.
-    pub fn active_horizon(&self) -> Result<Option<Horizon>, Error> {
-        self.one(
-            "SELECT * FROM horizons WHERE ended_on IS NULL AND deleted_at IS NULL",
-            [],
+    /// Live horizons in position order; with `include_ended`, ended ones too.
+    pub fn horizons(&self, include_ended: bool) -> Result<Vec<Horizon>, Error> {
+        self.all(
+            "SELECT * FROM horizons WHERE deleted_at IS NULL AND (?1 OR ended_on IS NULL)
+             ORDER BY position, start_day, created_at, id",
+            [include_ended],
             horizon,
+        )
+    }
+
+    /// A horizon by id, removed ones included.
+    pub fn horizon(&self, id: &str) -> Result<Option<Horizon>, Error> {
+        self.one("SELECT * FROM horizons WHERE id=?1", [id], horizon)
+    }
+
+    pub fn next_horizon_position(&self) -> Result<i64, Error> {
+        self.conn
+            .query_row(
+                "SELECT COALESCE(MAX(position)+1,0) FROM horizons",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(codec::storage_error)
+    }
+
+    /// Every live span of every live horizon, in horizon and span order.
+    pub fn all_memberships(&self) -> Result<Vec<Membership>, Error> {
+        self.all(
+            "SELECT m.* FROM horizon_projects m JOIN horizons h ON h.id=m.horizon_id
+             WHERE m.deleted_at IS NULL AND h.deleted_at IS NULL
+             ORDER BY h.position, h.start_day, h.id, m.position, m.joined_on, m.id",
+            [],
+            membership,
         )
     }
 
@@ -137,68 +150,59 @@ impl Store {
             .map_err(codec::storage_error)
     }
 
-    /// Live excused days in `from..=to`.
-    pub fn excused_days(
-        &self,
-        from: NaiveDate,
-        to: NaiveDate,
-    ) -> Result<BTreeSet<NaiveDate>, Error> {
-        Ok(self
-            .all(
-                "SELECT day FROM excused_days WHERE deleted_at IS NULL AND day BETWEEN ?1 AND ?2",
-                [codec::day(from), codec::day(to)],
-                |r| codec::get_day(r, "day"),
-            )?
-            .into_iter()
-            .collect())
-    }
-
-    /// The live excuse of `day`, if any.
-    pub fn excused_day(&self, day: NaiveDate) -> Result<Option<ExcusedDay>, Error> {
-        self.one(
-            "SELECT * FROM excused_days WHERE deleted_at IS NULL AND day=?1",
-            [codec::day(day)],
-            excused_day,
-        )
-    }
-
-    /// `(checkpoint, decision)` already recorded for a span, by goal day.
-    pub fn checkpoint_decisions(&self, membership_id: &str) -> Result<Vec<(u32, String)>, Error> {
+    /// Checkpoints held by live reviews of a horizon, ascending.
+    pub fn reviewed_checkpoints(&self, horizon_id: &str) -> Result<Vec<u32>, Error> {
         self.all(
-            "SELECT d.checkpoint, d.decision FROM checkpoint_decisions d
-             JOIN checkpoint_reviews r ON r.id=d.review_id AND r.deleted_at IS NULL
-             WHERE d.horizon_project_id=?1 ORDER BY d.checkpoint",
-            [membership_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            "SELECT checkpoint FROM checkpoint_reviews WHERE horizon_id=?1 AND deleted_at IS NULL
+             ORDER BY checkpoint",
+            [horizon_id],
+            |r| r.get(0),
         )
     }
 
-    /// Live checkpoint reviews of a horizon with their decisions, newest first.
-    pub fn checkpoint_reviews(&self, horizon_id: &str) -> Result<Vec<CheckpointReview>, Error> {
-        let mut reviews = self.all(
-            "SELECT * FROM checkpoint_reviews WHERE horizon_id=?1 AND deleted_at IS NULL
-             ORDER BY day DESC, created_at DESC, id DESC",
+    /// Live checkpoint reviews with their decisions, newest first; of one
+    /// horizon, or of every live horizon.
+    pub fn checkpoint_reviews(
+        &self,
+        horizon_id: Option<&str>,
+    ) -> Result<Vec<CheckpointReview>, Error> {
+        let reviews = self.all(
+            "SELECT r.* FROM checkpoint_reviews r JOIN horizons h ON h.id=r.horizon_id
+             WHERE r.deleted_at IS NULL AND h.deleted_at IS NULL
+               AND (?1 IS NULL OR r.horizon_id=?1)
+             ORDER BY r.day DESC, r.created_at DESC, r.checkpoint DESC, r.id DESC",
             [horizon_id],
             review,
         )?;
-        for r in &mut reviews {
-            r.decisions = self.all(
-                "SELECT d.horizon_project_id, d.checkpoint, d.decision, d.note
-                 FROM checkpoint_decisions d
-                 JOIN horizon_projects m ON m.id=d.horizon_project_id
-                 WHERE d.review_id=?1 ORDER BY m.position, m.joined_on, m.id",
-                [&r.id],
-                |row| {
-                    Ok(CheckpointDecision {
-                        membership_id: row.get(0)?,
-                        checkpoint: row.get(1)?,
-                        decision: codec::get_name(row, "decision")?,
-                        note: row.get(3)?,
-                    })
-                },
-            )?;
-        }
-        Ok(reviews)
+        reviews
+            .into_iter()
+            .map(|r| self.with_decisions(r))
+            .collect()
+    }
+
+    /// A checkpoint review by id with its decisions, removed ones included.
+    pub fn checkpoint_review(&self, id: &str) -> Result<Option<CheckpointReview>, Error> {
+        self.one("SELECT * FROM checkpoint_reviews WHERE id=?1", [id], review)?
+            .map(|r| self.with_decisions(r))
+            .transpose()
+    }
+
+    fn with_decisions(&self, mut r: CheckpointReview) -> Result<CheckpointReview, Error> {
+        r.decisions = self.all(
+            "SELECT d.horizon_project_id, d.decision, d.note
+             FROM checkpoint_decisions d
+             JOIN horizon_projects m ON m.id=d.horizon_project_id
+             WHERE d.review_id=?1 ORDER BY m.position, m.joined_on, m.id",
+            [&r.id],
+            |row| {
+                Ok(CheckpointDecision {
+                    membership_id: row.get(0)?,
+                    decision: codec::get_name(row, "decision")?,
+                    note: row.get(2)?,
+                })
+            },
+        )?;
+        Ok(r)
     }
 
     /// Finished live sessions in `from..=to` on tasks marked `outcome_test`,
@@ -268,46 +272,29 @@ impl Store {
 }
 
 impl WriteTx<'_> {
-    /// Inserts or updates an excused day and sets its new version.
-    pub fn put_excused_day(&self, x: &mut ExcusedDay) -> Result<(), Error> {
-        let (version, op) = self.next_version("excused_days", &x.id, x.deleted_at)?;
-        self.execute(
-            "INSERT INTO excused_days (id, day, reason, note, created_at, updated_at, deleted_at,
-                version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT(id) DO UPDATE SET reason=excluded.reason, note=excluded.note,
-                updated_at=excluded.updated_at, deleted_at=excluded.deleted_at,
-                version=excluded.version",
-            params![
-                x.id,
-                codec::day(x.day),
-                codec::name(&x.reason),
-                x.note,
-                codec::timestamp(x.created_at),
-                codec::timestamp(x.updated_at),
-                x.deleted_at.map(codec::timestamp),
-                version
-            ],
-        )?;
-        x.version = self.log_change(EXCUSED_ENTITY, &x.id, op, version)?;
-        Ok(())
-    }
-
-    /// Inserts a new checkpoint review with its decisions and sets its version.
+    /// Inserts or updates a checkpoint review with its decisions and sets its
+    /// version.
     pub fn put_checkpoint_review(&self, r: &mut CheckpointReview) -> Result<(), Error> {
         let (version, op) = self.next_version("checkpoint_reviews", &r.id, r.deleted_at)?;
         self.execute(
-            "INSERT INTO checkpoint_reviews (id, horizon_id, day, note, focus_project_id,
-                created_at, updated_at, deleted_at, version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO checkpoint_reviews (id, horizon_id, checkpoint, day, note,
+                focus_project_id, horizon_decision, renew_length_days, created_at, updated_at,
+                deleted_at, version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT(id) DO UPDATE SET note=excluded.note,
-                focus_project_id=excluded.focus_project_id, updated_at=excluded.updated_at,
+                focus_project_id=excluded.focus_project_id,
+                horizon_decision=excluded.horizon_decision,
+                renew_length_days=excluded.renew_length_days, updated_at=excluded.updated_at,
                 deleted_at=excluded.deleted_at, version=excluded.version",
             params![
                 r.id,
                 r.horizon_id,
+                r.checkpoint,
                 codec::day(r.day),
                 r.note,
                 r.focus_project_id,
+                r.horizon_decision.as_ref().map(codec::name),
+                r.renew_length_days,
                 codec::timestamp(r.created_at),
                 codec::timestamp(r.updated_at),
                 r.deleted_at.map(codec::timestamp),
@@ -320,15 +307,9 @@ impl WriteTx<'_> {
         )?;
         for d in &r.decisions {
             self.execute(
-                "INSERT INTO checkpoint_decisions (review_id, horizon_project_id, checkpoint,
-                    decision, note) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    r.id,
-                    d.membership_id,
-                    d.checkpoint,
-                    codec::name(&d.decision),
-                    d.note
-                ],
+                "INSERT INTO checkpoint_decisions (review_id, horizon_project_id, decision, note)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![r.id, d.membership_id, codec::name(&d.decision), d.note],
             )?;
         }
         r.version = self.log_change(REVIEW_ENTITY, &r.id, op, version)?;
@@ -338,18 +319,28 @@ impl WriteTx<'_> {
     /// Inserts or updates the horizon and sets its new version.
     pub fn put_horizon(&self, h: &mut Horizon) -> Result<(), Error> {
         salah_domain::horizon::Horizon::validate_block_days(h.block_days)?;
+        salah_domain::horizon::validate_length(h.length_days)?;
+        salah_domain::horizon::validate_every(h.checkpoint_every)?;
         let (version, op) = self.next_version("horizons", &h.id, h.deleted_at)?;
         self.execute(
-            "INSERT INTO horizons (id, start_day, block_days, ended_on, created_at, updated_at,
-                deleted_at, version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT(id) DO UPDATE SET start_day=excluded.start_day,
-                block_days=excluded.block_days, ended_on=excluded.ended_on,
+            "INSERT INTO horizons (id, name, start_day, length_days, checkpoint_every,
+                block_days, outcome, position, ended_on, created_at, updated_at, deleted_at,
+                version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(id) DO UPDATE SET name=excluded.name, start_day=excluded.start_day,
+                length_days=excluded.length_days, checkpoint_every=excluded.checkpoint_every,
+                block_days=excluded.block_days, outcome=excluded.outcome,
+                position=excluded.position, ended_on=excluded.ended_on,
                 updated_at=excluded.updated_at, deleted_at=excluded.deleted_at,
                 version=excluded.version",
             params![
                 h.id,
+                h.name,
                 codec::day(h.start_day),
+                h.length_days,
+                h.checkpoint_every,
                 h.block_days,
+                h.outcome,
+                h.position,
                 h.ended_on.map(codec::day),
                 codec::timestamp(h.created_at),
                 codec::timestamp(h.updated_at),
@@ -363,28 +354,21 @@ impl WriteTx<'_> {
 
     /// Inserts or updates a membership span and sets its new version.
     pub fn put_membership(&self, m: &mut Membership) -> Result<(), Error> {
-        salah_domain::horizon::validate_length(m.length_days)?;
-        salah_domain::horizon::validate_every(m.checkpoint_every)?;
         let (version, op) = self.next_version("horizon_projects", &m.id, m.deleted_at)?;
         self.execute(
-            "INSERT INTO horizon_projects (id, horizon_id, project_id, kind, outcome, joined_on,
-                length_days, checkpoint_every, left_on, position, created_at, updated_at,
-                deleted_at, version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-             ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, outcome=excluded.outcome,
-                joined_on=excluded.joined_on, length_days=excluded.length_days,
-                checkpoint_every=excluded.checkpoint_every, left_on=excluded.left_on,
-                position=excluded.position, updated_at=excluded.updated_at,
-                deleted_at=excluded.deleted_at, version=excluded.version",
+            "INSERT INTO horizon_projects (id, horizon_id, project_id, kind, joined_on, left_on,
+                position, created_at, updated_at, deleted_at, version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, joined_on=excluded.joined_on,
+                left_on=excluded.left_on, position=excluded.position,
+                updated_at=excluded.updated_at, deleted_at=excluded.deleted_at,
+                version=excluded.version",
             params![
                 m.id,
                 m.horizon_id,
                 m.project_id,
                 codec::name(&m.kind),
-                m.outcome,
                 codec::day(m.joined_on),
-                m.length_days,
-                m.checkpoint_every,
                 m.left_on.map(codec::day),
                 m.position,
                 codec::timestamp(m.created_at),

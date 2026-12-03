@@ -1,5 +1,5 @@
 {
-  "id": 19,
+  "id": 24,
   "jsonrpc": "2.0",
   "result": {
     "boundaries": [
@@ -60,6 +60,7 @@
         "time": "23:00"
       }
     ],
+    "checkpoints_due": 0,
     "current_block": {
       "block": {
         "day": "2031-05-14",
@@ -85,7 +86,6 @@
     "day": "2031-05-14",
     "day_colour": "yellow",
     "day_over": false,
-    "excused": null,
     "goals": [
       {
         "ceiling": 150.0,
@@ -94,7 +94,6 @@
         "direction": "at_least",
         "ends_on": null,
         "epic_id": null,
-        "excused_days": 0,
         "floor": 15.0,
         "id": "<id:4>",
         "item_id": null,
@@ -123,7 +122,6 @@
         "direction": "at_least",
         "ends_on": null,
         "epic_id": null,
-        "excused_days": 0,
         "floor": null,
         "id": "<id:5>",
         "item_id": null,
@@ -146,27 +144,34 @@
         "version": 1
       }
     ],
-    "horizon": {
-      "block": 1,
-      "block_days": 100,
-      "checkpoints_due": 0,
-      "day": 14,
-      "id": "<id:1>",
-      "next_checkpoint": {
-        "date": "2031-08-08",
-        "days_left": 86,
-        "final": false,
-        "goal_day": 100,
-        "membership_id": "<id:2>",
-        "project": {
-          "color": "#4c8bf5",
-          "id": "<id:3>",
-          "name": "Quran"
-        }
-      },
-      "start_day": "2031-05-01",
-      "starts_in": null
-    },
+    "horizons": [
+      {
+        "block": 1,
+        "block_days": 100,
+        "checkpoint_every": 100,
+        "checkpoints_due": 0,
+        "created_at": "2031-05-14T04:30:00Z",
+        "day": 14,
+        "deleted_at": null,
+        "ended_on": null,
+        "ends_on": "2032-01-05",
+        "id": "<id:1>",
+        "length_days": 250,
+        "name": "Quran",
+        "next_checkpoint": {
+          "checkpoint": 100,
+          "date": "2031-08-08",
+          "days_left": 86,
+          "final": false
+        },
+        "outcome": null,
+        "position": 0,
+        "start_day": "2031-05-01",
+        "starts_in": null,
+        "updated_at": "2031-05-14T04:30:00Z",
+        "version": 2
+      }
+    ],
     "label": "☾ Dhuhr 2h 49m",
     "location": "Tashkent",
     "method": "mwl",
@@ -181,6 +186,14 @@
       "remaining_seconds": 10140,
       "remaining_short": "2h 49m",
       "time": "12:19"
+    },
+    "next_checkpoint": {
+      "checkpoint": 100,
+      "date": "2031-08-08",
+      "days_left": 86,
+      "final": false,
+      "horizon_id": "<id:1>",
+      "horizon_name": "Quran"
     },
     "planner": {
       "block": "fajr",

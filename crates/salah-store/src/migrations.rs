@@ -49,6 +49,10 @@ pub(super) const STEPS: &[Step] = &[
         sql: include_str!("migrations/008_horizon.sql"),
         foreign_keys_off: true,
     },
+    Step {
+        sql: include_str!("migrations/009_many_horizons.sql"),
+        foreign_keys_off: true,
+    },
 ];
 
 /// v8 allows goals only on routines and one active goal per rule. A v7 goal the new

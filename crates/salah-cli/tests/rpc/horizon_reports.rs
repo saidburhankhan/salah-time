@@ -1,7 +1,8 @@
-//! Horizon stages 1.2 and 1.3: Day and Week reports (equal to `stats.table`),
-//! excused days, and settled routine moves keeping their day colours.
+//! Horizon stage 1.2: Day and Week reports (equal to `stats.table`) and
+//! settled routine moves keeping their day colours.
 use super::{
     Fixtures, Harness, NOW, Session,
+    horizon_clock::add_horizon,
     phase2::{added, bad, good},
 };
 use serde_json::{Value, json};
@@ -14,11 +15,7 @@ fn colour(rpc: &mut Session, date: &str) -> Value {
 fn moving_a_routine_recolours_only_days_inside_the_settle_buffer() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, "2031-05-01T12:00:00+05:00");
-    good(
-        &mut rpc,
-        "horizon.set",
-        json!({"op_id":"h","start_day":"2031-05-01"}),
-    );
+    let hz = add_horizon(&mut rpc, "h", "Horizon", "2031-05-01", None);
     let quran = added(
         &mut rpc,
         "project.add",
@@ -34,7 +31,7 @@ fn moving_a_routine_recolours_only_days_inside_the_settle_buffer() {
     good(
         &mut rpc,
         "project.join",
-        json!({"op_id":"j","project_id":quran,"kind":"growth"}),
+        json!({"op_id":"j","horizon_id":hz,"project_id":quran,"kind":"growth"}),
     );
     let routine = added(
         &mut rpc,
@@ -63,222 +60,6 @@ fn moving_a_routine_recolours_only_days_inside_the_settle_buffer() {
     assert!(colour(&mut rpc, "2031-05-14").is_null());
 }
 
-fn streak(rpc: &mut Session) -> Value {
-    good(rpc, "status.get", json!({}))["streak"].clone()
-}
-
-#[test]
-fn an_excused_day_is_neutral_keeps_the_streak_and_scales_week_goals() {
-    let h = Harness::new();
-    let mut rpc = Session::open(&h, "2031-05-10T12:00:00+05:00");
-    good(
-        &mut rpc,
-        "horizon.set",
-        json!({"op_id":"h","start_day":"2031-05-10"}),
-    );
-    let quran = added(
-        &mut rpc,
-        "project.add",
-        "projects",
-        json!({"op_id":"q","name":"Quran"}),
-    );
-    good(
-        &mut rpc,
-        "project.join",
-        json!({"op_id":"j","project_id":quran,"kind":"growth","length_days":1000}),
-    );
-    let daily = added(
-        &mut rpc,
-        "goal.add",
-        "goals",
-        json!({"op_id":"g","project_id":quran,"period":"day","floor":15,"target":60,"ceiling":150}),
-    );
-    for (day, minutes) in [
-        ("2031-05-10", 60),
-        ("2031-05-11", 10),
-        ("2031-05-12", 30),
-        ("2031-05-13", 70),
-    ] {
-        good(
-            &mut rpc,
-            "session.log",
-            json!({"op_id":format!("s{day}"),"project_id":quran,"date":day,"minutes":minutes}),
-        );
-    }
-    drop(rpc);
-    let mut rpc = Session::open(&h, NOW);
-    let weekly = added(
-        &mut rpc,
-        "goal.add",
-        "goals",
-        json!({"op_id":"w","project_id":quran,"period":"week","floor":210,"target":420,"ceiling":840}),
-    );
-    assert_eq!(streak(&mut rpc), 2);
-    assert_eq!(colour(&mut rpc, "2031-05-11"), "red");
-    let mut fixtures = Fixtures::with_ids(&[&quran, &daily, &weekly]);
-    let excused = fixtures.check(
-        "day_excuse",
-        rpc.request(
-            "day.excuse",
-            json!({"op_id":"x1","day":"2031-05-11","reason":"sick","note":"Fever"}),
-        ),
-    );
-    assert_eq!(excused["changed"]["excused_days"][0]["reason"], "sick");
-    // Red turns neutral and the streak walks past it.
-    assert_eq!(streak(&mut rpc), 3);
-    let day = good(&mut rpc, "day.get", json!({"date":"2031-05-11"}));
-    assert!(day["horizon"]["colour"].is_null());
-    assert_eq!(day["horizon"]["excused"], true);
-    assert_eq!(day["excused"]["note"], "Fever");
-    let history = good(
-        &mut rpc,
-        "goals.history",
-        json!({"id":daily,"from":"2031-05-11","to":"2031-05-11"}),
-    );
-    assert_eq!(history[0]["state"], "paused");
-    assert_eq!(history[0]["excused_days"], 1);
-    // Work done that day still counts.
-    let table = good(
-        &mut rpc,
-        "stats.table",
-        json!({"from":"2031-05-11","to":"2031-05-11","group":"day"}),
-    );
-    assert_eq!(table["totals"]["minutes"], 10);
-    // Re-excusing edits the same row; a stale version conflicts.
-    let edited = good(
-        &mut rpc,
-        "day.excuse",
-        json!({"op_id":"x2","day":"2031-05-11","reason":"travel","expected_version":1}),
-    );
-    assert_eq!(edited["changed"]["excused_days"][0]["version"], 2);
-    assert!(edited["changed"]["excused_days"][0]["note"].is_null());
-    bad(
-        &mut rpc,
-        "day.excuse",
-        json!({"op_id":"x3","day":"2031-05-11","reason":"other","expected_version":1}),
-        "conflict",
-        None,
-    );
-    bad(
-        &mut rpc,
-        "day.excuse",
-        json!({"op_id":"x4","reason":"lazy"}),
-        "validation",
-        None,
-    );
-
-    // A week goal of 420 with two excused days scales to 300 (5/7).
-    good(
-        &mut rpc,
-        "day.excuse",
-        json!({"op_id":"x5","day":"2031-05-12","reason":"travel"}),
-    );
-    good(
-        &mut rpc,
-        "day.excuse",
-        json!({"op_id":"x6","day":"2031-05-13","reason":"travel"}),
-    );
-    let week = good(&mut rpc, "goals.list", json!({}))
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|g| g["id"] == weekly)
-        .unwrap()
-        .clone();
-    assert_eq!(
-        (
-            &week["floor"],
-            &week["target"],
-            &week["ceiling"],
-            &week["excused_days"]
-        ),
-        (&json!(150.0), &json!(300.0), &json!(600.0), &json!(2))
-    );
-    assert_eq!(week["progress"]["value"], 100.0);
-    assert_eq!(week["progress"]["state"], "red");
-    // A fully excused week is paused.
-    for day in [
-        "2031-05-14",
-        "2031-05-15",
-        "2031-05-16",
-        "2031-05-17",
-        "2031-05-18",
-    ] {
-        good(
-            &mut rpc,
-            "day.excuse",
-            json!({"op_id":format!("x{day}"),"day":day,"reason":"travel"}),
-        );
-    }
-    let status = good(&mut rpc, "status.get", json!({}));
-    assert_eq!(status["excused"]["day"], "2031-05-14");
-    let week = good(&mut rpc, "goals.list", json!({}))
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|g| g["id"] == weekly)
-        .unwrap()
-        .clone();
-    assert_eq!(week["progress"]["state"], "paused");
-
-    let removed = fixtures.check(
-        "day_unexcuse",
-        rpc.request("day.unexcuse", json!({"op_id":"u1","day":"2031-05-11"})),
-    );
-    assert_eq!(removed["changed"]["deleted"].as_array().unwrap().len(), 1);
-    assert_eq!(colour(&mut rpc, "2031-05-11"), "red");
-    bad(
-        &mut rpc,
-        "day.unexcuse",
-        json!({"op_id":"u2","day":"2031-05-11"}),
-        "not_found",
-        None,
-    );
-}
-
-#[test]
-fn an_excused_day_never_scales_an_average_metric_goal() {
-    let h = Harness::new();
-    let mut rpc = Session::open(&h, NOW);
-    let study = added(
-        &mut rpc,
-        "project.add",
-        "projects",
-        json!({"op_id":"p","name":"Study"}),
-    );
-    let focus = added(
-        &mut rpc,
-        "goal.add",
-        "goals",
-        json!({"op_id":"g","metric_id":"focus","period":"week","target":3.2}),
-    );
-    good(
-        &mut rpc,
-        "session.log",
-        json!({"op_id":"s","project_id":study,"minutes":30,"values":{"focus":3}}),
-    );
-    let read = |rpc: &mut Session| {
-        good(rpc, "goals.list", json!({}))
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|g| g["id"] == focus)
-            .unwrap()
-            .clone()
-    };
-    assert_eq!(read(&mut rpc)["progress"]["state"], "red");
-    good(
-        &mut rpc,
-        "day.excuse",
-        json!({"op_id":"x","day":"2031-05-13","reason":"sick"}),
-    );
-    // An average is not a share of the week: 3.2 stays 3.2 and 3 stays red.
-    let week = read(&mut rpc);
-    assert_eq!(week["excused_days"], 1);
-    assert_eq!(week["target"], 3.2);
-    assert_eq!(week["progress"]["state"], "red");
-}
-
 #[test]
 fn horizon_colours_lists_each_day_from_day_one_through_today() {
     let h = Harness::new();
@@ -292,11 +73,7 @@ fn horizon_colours_lists_each_day_from_day_one_through_today() {
         ),
         json!([])
     );
-    good(
-        &mut rpc,
-        "horizon.set",
-        json!({"op_id":"h","start_day":"2031-05-10"}),
-    );
+    let hz = add_horizon(&mut rpc, "h", "Horizon", "2031-05-10", None);
     let quran = added(
         &mut rpc,
         "project.add",
@@ -306,7 +83,7 @@ fn horizon_colours_lists_each_day_from_day_one_through_today() {
     good(
         &mut rpc,
         "project.join",
-        json!({"op_id":"j","project_id":quran,"kind":"growth"}),
+        json!({"op_id":"j","horizon_id":hz,"project_id":quran,"kind":"growth"}),
     );
     good(
         &mut rpc,
@@ -327,11 +104,6 @@ fn horizon_colours_lists_each_day_from_day_one_through_today() {
     }
     drop(rpc);
     let mut rpc = Session::open(&h, NOW);
-    good(
-        &mut rpc,
-        "day.excuse",
-        json!({"op_id":"x","day":"2031-05-11","reason":"sick"}),
-    );
     let mut fixtures = Fixtures::default();
     let days = fixtures.check(
         "horizon_colours",
@@ -340,7 +112,7 @@ fn horizon_colours_lists_each_day_from_day_one_through_today() {
             json!({"from":"2031-05-01","to":"2031-05-31"}),
         ),
     );
-    // Day 1 through today; the excused day is neutral, over is green with a flag.
+    // Day 1 through today; over is green with a flag.
     let marks: Vec<_> = days
         .as_array()
         .unwrap()
@@ -357,14 +129,12 @@ fn horizon_colours_lists_each_day_from_day_one_through_today() {
         marks,
         [
             ("2031-05-10", json!("green"), json!(false)),
-            ("2031-05-11", Value::Null, json!(false)),
+            ("2031-05-11", json!("red"), json!(false)),
             ("2031-05-12", json!("yellow"), json!(false)),
             ("2031-05-13", json!("green"), json!(true)),
             ("2031-05-14", json!("red"), json!(false)),
         ]
     );
-    assert_eq!(days[1]["excused"], true);
-    assert_eq!(days[4]["day"], 5);
     // The same colours day.get and report.week read.
     let week = good(&mut rpc, "report.week", json!({"week":"2031-05-14"}));
     assert_eq!(
@@ -411,11 +181,7 @@ fn day_and_week_reports_match_fixtures_and_stats_table() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, "2031-05-01T12:00:00+05:00");
     let mut fixtures = Fixtures::default();
-    good(
-        &mut rpc,
-        "horizon.set",
-        json!({"op_id":"h","start_day":"2031-05-01"}),
-    );
+    let hz = add_horizon(&mut rpc, "h", "Horizon", "2031-05-01", None);
     let quran = added(
         &mut rpc,
         "project.add",
@@ -448,7 +214,7 @@ fn day_and_week_reports_match_fixtures_and_stats_table() {
         good(
             &mut rpc,
             "project.join",
-            json!({"op_id":op,"project_id":project,"kind":kind}),
+            json!({"op_id":op,"horizon_id":hz,"project_id":project,"kind":kind}),
         );
     }
     let routine = added(
@@ -534,7 +300,7 @@ fn day_and_week_reports_match_fixtures_and_stats_table() {
         rpc.request("report.day", json!({"day":"2031-05-14"})),
     );
     assert_eq!(day["available"], true);
-    assert_eq!(day["horizon"]["day"], 14);
+    assert_eq!(day["horizon"]["horizons"][0]["day"], 14);
     let names: Vec<_> = day["projects"]
         .as_array()
         .unwrap()
@@ -616,15 +382,11 @@ fn day_and_week_reports_match_fixtures_and_stats_table() {
     good(
         &mut rpc,
         "project.leave",
-        json!({"op_id":"l","project_id":health}),
+        json!({"op_id":"l","horizon_id":hz,"project_id":health}),
     );
     let early = Harness::new();
     let mut fresh = Session::open(&early, NOW);
-    good(
-        &mut fresh,
-        "horizon.set",
-        json!({"op_id":"h","start_day":"2031-05-10"}),
-    );
+    add_horizon(&mut fresh, "h", "Horizon", "2031-05-10", None);
     let week = good(&mut fresh, "report.week", json!({}));
     assert_eq!(week["available"], false);
     let day = good(&mut fresh, "report.day", json!({"day":"2031-05-09"}));

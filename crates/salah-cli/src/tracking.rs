@@ -71,12 +71,18 @@ pub enum ProjectCommand {
     Add(ProjectAddArgs),
     /// Edit or archive a project
     Edit(ProjectEditArgs),
-    /// Join the horizon as a long-term goal with its own length and checkpoints
+    /// Attach the project to a horizon with a type
+    #[command(alias = "attach")]
     Join(crate::horizon::JoinArgs),
-    /// Edit a member goal in place: type, outcome, length, interval or position
+    /// Edit an attachment: type, joined-on, left-on or position
+    #[command(alias = "attachment-edit")]
     MembershipEdit(crate::horizon::MembershipEditArgs),
-    /// Leave the horizon (the last day is yesterday)
+    /// Detach the project from a horizon (the last day is yesterday)
+    #[command(alias = "detach")]
     Leave(crate::horizon::LeaveArgs),
+    /// Delete an attachment: its days no longer count for the horizon
+    #[command(alias = "attachment-remove")]
+    MembershipRemove(crate::horizon::LeaveArgs),
 }
 
 #[derive(Subcommand)]
@@ -419,46 +425,9 @@ pub struct PrayerArgs {
 }
 
 #[derive(Args)]
-#[command(args_conflicts_with_subcommands = true)]
 pub struct DayArgs {
-    #[command(subcommand)]
-    command: Option<DayCommand>,
     #[arg(long, value_name = "YYYY-MM-DD")]
     date: Option<String>,
-    #[command(flatten)]
-    output: Output,
-}
-
-#[derive(Subcommand)]
-pub enum DayCommand {
-    /// Excuse a day (sick, travel, other): neutral for day goals and the streak
-    Excuse(ExcuseArgs),
-    /// Remove a day's excuse
-    Unexcuse(UnexcuseArgs),
-}
-
-#[derive(Args)]
-pub struct ExcuseArgs {
-    /// The day (default today)
-    #[arg(value_name = "YYYY-MM-DD")]
-    day: Option<String>,
-    #[arg(long, value_parser = ["sick", "travel", "other"])]
-    reason: String,
-    #[arg(long)]
-    note: Option<String>,
-    #[arg(long)]
-    expected_version: Option<i64>,
-    #[command(flatten)]
-    output: Output,
-}
-
-#[derive(Args)]
-pub struct UnexcuseArgs {
-    /// The day (default today)
-    #[arg(value_name = "YYYY-MM-DD")]
-    day: Option<String>,
-    #[arg(long)]
-    expected_version: Option<i64>,
     #[command(flatten)]
     output: Output,
 }
@@ -708,6 +677,7 @@ pub fn project(local: &mut Local<'_>, command: ProjectCommand) -> Result<(), Str
         ProjectCommand::Join(a) => crate::horizon::join(local, a),
         ProjectCommand::MembershipEdit(a) => crate::horizon::membership_edit(local, a),
         ProjectCommand::Leave(a) => crate::horizon::leave(local, a),
+        ProjectCommand::MembershipRemove(a) => crate::horizon::membership_remove(local, a),
         ProjectCommand::PausePreview(a) => {
             let result = local.call("project.pause_preview", json!({"id":a.id}))?;
             print(&a.output, &result, render::pretty)
@@ -819,28 +789,8 @@ pub fn prayer(local: &mut Local<'_>, command: PrayerCommand) -> Result<(), Strin
 }
 
 pub fn day(local: &mut Local<'_>, args: DayArgs) -> Result<(), String> {
-    match args.command {
-        None => {
-            let result = local.call("day.get", Params::default().opt("date", args.date).done())?;
-            print(&args.output, &result, render::day)
-        }
-        Some(DayCommand::Excuse(a)) => {
-            let params = Params::default()
-                .opt("day", a.day)
-                .set("reason", a.reason)
-                .opt("note", a.note)
-                .opt("expected_version", a.expected_version);
-            let result = local.mutate("day.excuse", params.done())?;
-            print(&a.output, &result, render::mutation)
-        }
-        Some(DayCommand::Unexcuse(a)) => {
-            let params = Params::default()
-                .opt("day", a.day)
-                .opt("expected_version", a.expected_version);
-            let result = local.mutate("day.unexcuse", params.done())?;
-            print(&a.output, &result, render::mutation)
-        }
-    }
+    let result = local.call("day.get", Params::default().opt("date", args.date).done())?;
+    print(&args.output, &result, render::day)
 }
 
 pub fn stats(local: &mut Local<'_>, args: StatsArgs) -> Result<(), String> {

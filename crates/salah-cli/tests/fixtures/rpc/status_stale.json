@@ -60,6 +60,7 @@
         "time": "00:30"
       }
     ],
+    "checkpoints_due": 0,
     "current_block": {
       "block": {
         "day": "2031-05-15",
@@ -85,9 +86,8 @@
     "day": "2031-05-15",
     "day_colour": null,
     "day_over": false,
-    "excused": null,
     "goals": [],
-    "horizon": null,
+    "horizons": [],
     "label": "☾ Fajr 2h 40m",
     "location": "Tashkent",
     "method": "mwl",
@@ -103,6 +103,7 @@
       "remaining_short": "2h 40m",
       "time": "03:11"
     },
+    "next_checkpoint": null,
     "planner": {
       "block": "night",
       "current": [],
