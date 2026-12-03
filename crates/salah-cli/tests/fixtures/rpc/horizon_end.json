@@ -1,19 +1,64 @@
 {
-  "id": 33,
+  "id": 25,
   "jsonrpc": "2.0",
   "result": {
     "changed": {
       "checkpoint_reviews": [],
       "deleted": [],
       "epics": [],
-      "goals": [],
+      "goals": [
+        {
+          "ceiling": 150.0,
+          "created_at": "2031-05-14T04:30:00Z",
+          "deleted_at": null,
+          "direction": "at_least",
+          "ends_on": "2031-05-14",
+          "epic_id": null,
+          "floor": 15.0,
+          "horizon_id": "<id:1>",
+          "horizon_name": "Quran",
+          "id": "<id:2>",
+          "item_id": null,
+          "kind": "growth",
+          "metric_id": null,
+          "paused": false,
+          "paused_project": null,
+          "period": "day",
+          "position": 0,
+          "progress": {
+            "from": "2031-05-14",
+            "state": "yellow",
+            "to": "2031-05-14",
+            "value": 30.0
+          },
+          "project_id": "<id:3>",
+          "scope": {
+            "all_work": false,
+            "exclude": [],
+            "include": [
+              {
+                "id": "<id:3>",
+                "kind": "project",
+                "label": "Quran",
+                "project_id": "<id:3>"
+              }
+            ],
+            "shared": false
+          },
+          "scope_label": "Quran",
+          "starts_on": "2031-05-14",
+          "target": 60.0,
+          "updated_at": "2031-05-14T04:30:00Z",
+          "version": 2
+        }
+      ],
       "horizons": [
         {
           "block_days": 100,
           "checkpoint_every": 100,
           "created_at": "2031-05-14T04:30:00Z",
           "deleted_at": null,
-          "ended_on": "2031-05-13",
+          "ended_on": "2031-05-14",
           "id": "<id:1>",
           "length_days": 250,
           "name": "Quran",
@@ -26,21 +71,6 @@
       ],
       "items": [],
       "marks": [],
-      "memberships": [
-        {
-          "created_at": "2031-05-14T04:30:00Z",
-          "deleted_at": null,
-          "horizon_id": "<id:1>",
-          "id": "<id:7>",
-          "joined_on": "2031-05-02",
-          "kind": "growth",
-          "left_on": "2031-05-13",
-          "position": 1,
-          "project_id": "<id:3>",
-          "updated_at": "2031-05-14T04:30:00Z",
-          "version": 2
-        }
-      ],
       "metrics": [],
       "projects": [],
       "resources": [],
@@ -49,6 +79,6 @@
       "tags": []
     },
     "op_id": "x1",
-    "revision": 14
+    "revision": 10
   }
 }

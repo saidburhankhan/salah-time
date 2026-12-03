@@ -15,8 +15,11 @@
           "ends_on": null,
           "epic_id": null,
           "floor": 20.0,
+          "horizon_id": "<id:2>",
+          "horizon_name": "Goals",
           "id": "<id:1>",
           "item_id": null,
+          "kind": null,
           "metric_id": null,
           "paused": false,
           "paused_project": null,
@@ -45,7 +48,6 @@
       "horizons": [],
       "items": [],
       "marks": [],
-      "memberships": [],
       "metrics": [],
       "projects": [],
       "resources": [],
@@ -54,6 +56,6 @@
       "tags": []
     },
     "op_id": "edit",
-    "revision": 6
+    "revision": 7
   }
 }

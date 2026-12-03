@@ -71,18 +71,6 @@ pub enum ProjectCommand {
     Add(ProjectAddArgs),
     /// Edit or archive a project
     Edit(ProjectEditArgs),
-    /// Attach the project to a horizon with a type
-    #[command(alias = "attach")]
-    Join(crate::horizon::JoinArgs),
-    /// Edit an attachment: type, joined-on, left-on or position
-    #[command(alias = "attachment-edit")]
-    MembershipEdit(crate::horizon::MembershipEditArgs),
-    /// Detach the project from a horizon (the last day is yesterday)
-    #[command(alias = "detach")]
-    Leave(crate::horizon::LeaveArgs),
-    /// Delete an attachment: its days no longer count for the horizon
-    #[command(alias = "attachment-remove")]
-    MembershipRemove(crate::horizon::LeaveArgs),
 }
 
 #[derive(Subcommand)]
@@ -674,10 +662,6 @@ pub fn session(local: &mut Local<'_>, command: SessionCommand) -> Result<(), Str
 
 pub fn project(local: &mut Local<'_>, command: ProjectCommand) -> Result<(), String> {
     match command {
-        ProjectCommand::Join(a) => crate::horizon::join(local, a),
-        ProjectCommand::MembershipEdit(a) => crate::horizon::membership_edit(local, a),
-        ProjectCommand::Leave(a) => crate::horizon::leave(local, a),
-        ProjectCommand::MembershipRemove(a) => crate::horizon::membership_remove(local, a),
         ProjectCommand::PausePreview(a) => {
             let result = local.call("project.pause_preview", json!({"id":a.id}))?;
             print(&a.output, &result, render::pretty)

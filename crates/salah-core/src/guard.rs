@@ -128,7 +128,7 @@ pub(crate) fn minutes(field: &'static str, value: i64) -> Result<i64, Error> {
 /// Deserializes a present field, `null` included, as `Some`: with
 /// `#[serde(default)]` an absent field stays `None`, so `Option<Option<T>>`
 /// tells "clear" (`Some(None)`) from "keep" (`None`).
-pub(crate) fn nullable<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+pub fn nullable<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::Deserialize<'de>,

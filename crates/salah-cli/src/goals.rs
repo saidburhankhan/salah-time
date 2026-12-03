@@ -18,10 +18,10 @@ pub enum GoalCommand {
         #[command(flatten)]
         output: Output,
     },
-    /// Set a daily, weekly or monthly minutes or metric goal
+    /// Set a daily, weekly or monthly minutes or metric goal in a horizon
     Add(Add),
     /// Set the tiers and/or what the goal counts from the current period on
-    /// (past periods keep theirs)
+    /// (past periods keep theirs), or its kind
     Edit {
         #[command(flatten)]
         goal: GoalId,
@@ -29,6 +29,13 @@ pub enum GoalCommand {
         tiers: EditTiers,
         #[command(flatten)]
         scope: EditScope,
+        /// growth, maintenance, process or limit
+        #[arg(long, value_name = "KIND", conflicts_with = "clear_kind",
+              value_parser = ["growth", "maintenance", "process", "limit"])]
+        kind: Option<String>,
+        /// Clear the goal's kind
+        #[arg(long)]
+        clear_kind: bool,
     },
     /// End an active goal
     End(GoalId),
@@ -117,6 +124,13 @@ impl TierArgs {
 
 #[derive(Args)]
 pub struct Add {
+    /// The horizon that contains the goal (id, unique id prefix or exact name)
+    #[arg(long, value_name = "HORIZON")]
+    horizon: String,
+    /// growth, maintenance, process or limit
+    #[arg(long, value_name = "KIND",
+          value_parser = ["growth", "maintenance", "process", "limit"])]
+    kind: Option<String>,
     #[arg(long,value_parser=["day","week","month"])]
     period: String,
     #[command(flatten)]
@@ -266,11 +280,17 @@ pub fn goal(local: &mut Local<'_>, command: GoalCommand) -> Result<(), String> {
         }
         GoalCommand::Add(a) => {
             let item = a.item.as_deref().map(|id| local.item_id(id)).transpose()?;
+            let horizon = crate::horizon::horizon_id(local, &a.horizon)?;
             let include = targets(local, &a.include)?;
             let exclude = targets(local, &a.exclude)?;
             let mut params = a
                 .tiers
-                .add_to(Params::default().set("period", a.period))
+                .add_to(
+                    Params::default()
+                        .set("horizon_id", horizon)
+                        .set("period", a.period),
+                )
+                .opt("kind", a.kind)
                 .opt("project_id", a.project)
                 .opt("epic_id", a.epic)
                 .opt("item_id", item)
@@ -284,8 +304,17 @@ pub fn goal(local: &mut Local<'_>, command: GoalCommand) -> Result<(), String> {
             }
             ("goal.add", params, a.output)
         }
-        GoalCommand::Edit { goal, tiers, scope } => {
-            let mut params = goal.params();
+        GoalCommand::Edit {
+            goal,
+            tiers,
+            scope,
+            kind,
+            clear_kind,
+        } => {
+            let mut params = goal.params().opt("kind", kind);
+            if clear_kind {
+                params = params.set("kind", Value::Null);
+            }
             if let Some(target) = tiers.target {
                 params = params
                     .opt("floor", tiers.floor)

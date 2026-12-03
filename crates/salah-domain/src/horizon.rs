@@ -1,6 +1,6 @@
-//! Horizons: many user-created long-term goals, each with its own Day N,
-//! length (or open-ended), computed checkpoints and blocks; projects attach to
-//! them. Plus the day colour and streak read from day-goal states.
+//! Horizons: many user-created long-term spans, each with its own Day N,
+//! length (or open-ended), computed checkpoints and blocks; each contains its
+//! goals. Plus the day colour and streak read from day-goal states.
 use crate::error::Error;
 use crate::goal::State;
 use chrono::{DateTime, Days, NaiveDate, Utc};
@@ -94,7 +94,7 @@ impl Horizon {
     }
 }
 
-/// How a project takes part in the horizon.
+/// How a goal takes part in its horizon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -104,41 +104,14 @@ pub enum Kind {
     Limit,
 }
 
-/// One span of a project attached to a horizon, from `joined_on` through
-/// `left_on` (inclusive) or open. Its days count only while the horizon runs.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Membership {
-    pub id: String,
-    pub horizon_id: String,
-    pub project_id: String,
-    pub kind: Kind,
-    pub joined_on: NaiveDate,
-    pub left_on: Option<NaiveDate>,
-    pub position: i64,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
-    pub version: i64,
-}
-
-impl Membership {
-    /// Whether `day` lies inside this span (the horizon's running days are
-    /// checked separately).
-    pub fn covers(&self, day: NaiveDate) -> bool {
-        self.deleted_at.is_none()
-            && self.joined_on <= day
-            && self.left_on.is_none_or(|left| day <= left)
-    }
-}
-
-/// Day n of `day` for a count whose day 1 is `joined_on`.
-pub fn goal_day(joined_on: NaiveDate, day: NaiveDate) -> i64 {
-    (day - joined_on).num_days() + 1
+/// Day n of `day` for a count whose day 1 is `start`.
+pub fn goal_day(start: NaiveDate, day: NaiveDate) -> i64 {
+    (day - start).num_days() + 1
 }
 
 /// The calendar day of goal day `n` (n ≥ 1).
-pub fn date_of(joined_on: NaiveDate, n: u32) -> Result<NaiveDate, Error> {
-    joined_on
+pub fn date_of(start: NaiveDate, n: u32) -> Result<NaiveDate, Error> {
+    start
         .checked_add_days(Days::new(u64::from(n.max(1) - 1)))
         .ok_or_else(|| Error::validation("length_days", "checkpoint falls outside dates"))
 }
@@ -203,7 +176,7 @@ impl Checkpoints {
     }
 }
 
-/// What a checkpoint review decided for one attached project.
+/// What a checkpoint review decided for one goal of the horizon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Decision {
@@ -214,7 +187,7 @@ pub enum Decision {
 }
 
 impl Decision {
-    /// `end` and `replace` close the project's span.
+    /// `end` and `replace` end the goal.
     pub fn closes(self) -> bool {
         matches!(self, Decision::End | Decision::Replace)
     }
@@ -232,16 +205,20 @@ pub enum HorizonDecision {
 /// The longest note on a checkpoint review.
 pub const REVIEW_NOTE_MAX: usize = 5000;
 
-/// One project's decision in a review.
+/// One goal's decision in a review. An `adjust` may carry the tiers it
+/// applied from the review day's period (`target` set).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CheckpointDecision {
-    pub membership_id: String,
+    pub goal_id: String,
     pub decision: Decision,
     pub note: Option<String>,
+    pub floor: Option<f64>,
+    pub target: Option<f64>,
+    pub ceiling: Option<f64>,
 }
 
 /// One review of one horizon checkpoint (horizon day number): a decision per
-/// listed project, the horizon decision at the final checkpoint, a note and
+/// listed goal, the horizon decision at the final checkpoint, a note and
 /// the focus project until the next review.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CheckpointReview {
@@ -341,11 +318,11 @@ mod tests {
     }
 
     fn dates(length: Option<u32>, every: u32, take: usize) -> Vec<String> {
-        let joined = d("2027-01-01");
+        let start = d("2027-01-01");
         Checkpoints { length, every }
             .iter()
             .take(take)
-            .map(|c| date_of(joined, c).unwrap().to_string())
+            .map(|c| date_of(start, c).unwrap().to_string())
             .collect()
     }
 
@@ -384,10 +361,10 @@ mod tests {
         assert_eq!(thousand.len(), 10);
         assert_eq!(thousand[..2], ["2027-04-10", "2027-07-19"]);
         assert_eq!(thousand[9], "2029-09-26");
-        let joined = d("2027-01-01");
+        let start = d("2027-01-01");
         for (k, date) in thousand.iter().enumerate() {
             let n = 100 * (k as i64 + 1);
-            assert_eq!(goal_day(joined, d(date)), n);
+            assert_eq!(goal_day(start, d(date)), n);
         }
         let ten = dates(Some(3650), 100, 40);
         assert_eq!(ten.len(), 37);

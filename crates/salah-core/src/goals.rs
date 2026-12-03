@@ -12,6 +12,7 @@ use salah_domain::{
         Direction, Goal, GoalPause, GoalView, HistoryRow, Period, Progress, Scope, ScopeRow, State,
         Target, TargetKind, Tier, tier_for,
     },
+    horizon::Kind,
     item::Repeat,
     runtime::IdGenerator,
     tracking::{Item, Rollup},
@@ -40,6 +41,9 @@ impl Tiers {
 
 #[derive(Clone, Debug)]
 pub struct NewGoal {
+    /// The horizon that contains the goal: live and not ended.
+    pub horizon_id: String,
+    pub kind: Option<Kind>,
     /// Projects, epics and routines the goal counts (none: all work).
     pub include: Vec<Target>,
     /// Targets left out. `None` on an all-work goal is prefilled with the
@@ -357,7 +361,12 @@ fn goal_view(store: &Store, g: Goal, mut row: HistoryRow) -> Result<GoalView, Er
     let view = store.goal_scope_view(&scope)?;
     let labels: Vec<&str> = view.include.iter().map(|t| t.label.as_str()).collect();
     let scope_label = (!labels.is_empty()).then(|| labels.join(" + "));
+    let horizon_name = store
+        .horizon(&g.horizon_id)?
+        .map(|h| h.name)
+        .unwrap_or_default();
     Ok(GoalView {
+        horizon_name,
         paused: row.paused_project.is_some(),
         paused_project: row.paused_project,
         project_id: single(TargetKind::Project),
@@ -440,10 +449,12 @@ pub struct GoalPeriods {
     pub counts: StateCounts,
 }
 
-/// Every goal live in `from..=to` with its periods there through `last`
-/// (today, or `to` for a closed range), in position order.
+/// Every goal live in `from..=to` (of one horizon with `horizon`) with its
+/// periods there through `last` (today, or `to` for a closed range), in
+/// position order.
 pub(crate) fn periods_between(
     store: &Store,
+    horizon: Option<&str>,
     from: NaiveDate,
     to: NaiveDate,
     last: NaiveDate,
@@ -454,6 +465,9 @@ pub(crate) fn periods_between(
         return Ok(out);
     }
     for g in store.goals_between(from, last)? {
+        if horizon.is_some_and(|h| h != g.horizon_id) {
+            continue;
+        }
         let mut counts = StateCounts::default();
         let mut periods: Vec<HistoryRow> = periods(store, &g, from, last)?
             .into_iter()
@@ -557,6 +571,10 @@ pub fn add(
     today: NaiveDate,
     ids: &dyn IdGenerator,
 ) -> Result<Added, Error> {
+    let h = crate::horizon::find(tx, &new.horizon_id)?;
+    if h.ended_on.is_some() {
+        return Err(Error::validation("horizon_id", "the horizon has ended"));
+    }
     let starts_on = new.period.bounds(today)?.0;
     let exclude = match new.exclude {
         Some(list) => list,
@@ -566,6 +584,8 @@ pub fn add(
     let scope = Scope::new(new.include, exclude)?;
     let g = Goal {
         id: ids.new_id(),
+        horizon_id: h.id,
+        kind: new.kind,
         period: new.period,
         metric_id: new.metric_id,
         direction: new.direction,
@@ -621,10 +641,12 @@ fn active(store: &Store, id: &str, today: NaiveDate, expected: Option<i64>) -> R
     Ok(g)
 }
 
-/// A goal edit: the full tier and/or full include and exclude lists. Each
-/// applies from the current period's first day.
+/// A goal edit: the full tier and/or full include and exclude lists, each
+/// applying from the current period's first day, and/or the kind (`Some(None)`
+/// clears it; not historied).
 #[derive(Clone, Debug, Default)]
 pub struct GoalEdit {
+    pub kind: Option<Option<Kind>>,
     pub tiers: Option<Tiers>,
     pub include: Option<Vec<Target>>,
     pub exclude: Option<Vec<Target>>,
@@ -642,12 +664,19 @@ pub fn edit(
     now: DateTime<Utc>,
     today: NaiveDate,
 ) -> Result<GoalView, Error> {
-    let g = active(tx, id, today, expected)?;
-    if changes.tiers.is_none() && changes.include.is_none() && changes.exclude.is_none() {
+    let mut g = active(tx, id, today, expected)?;
+    if changes.tiers.is_none()
+        && changes.include.is_none()
+        && changes.exclude.is_none()
+        && changes.kind.is_none()
+    {
         return Err(Error::validation(
             "target",
-            "give the tiers (target) or the include/exclude lists to change",
+            "give the tiers (target), the include/exclude lists or the kind to change",
         ));
+    }
+    if let Some(kind) = changes.kind {
+        g.kind = kind;
     }
     let start = g.period.bounds(today)?.0.max(g.starts_on);
     let tier = changes.tiers.map(|t| t.from(start));
@@ -682,6 +711,104 @@ fn close(
     g.updated_at = now;
     g.version = tx.close_goal(&g)?;
     Ok(g)
+}
+
+/// Ends a goal with its horizon on `day`: a day goal ends that day, a week
+/// or month goal with the period containing it (so `ends_on` stays a period
+/// end); a goal that starts after `day` ends with its first period. An ended
+/// goal that reaches past `day` is cut back the same way.
+pub(crate) fn end_with_horizon(
+    tx: &WriteTx<'_>,
+    mut g: Goal,
+    day: NaiveDate,
+    now: DateTime<Utc>,
+) -> Result<Goal, Error> {
+    let end = g.period.bounds(day.max(g.starts_on))?.1;
+    if g.ends_on.is_some_and(|e| e <= end) {
+        return Ok(g);
+    }
+    g.ends_on = Some(end);
+    g.updated_at = now;
+    g.version = tx.close_goal(&g)?;
+    Ok(g)
+}
+
+/// Copies a goal into `horizon_id` starting on the first period start on or
+/// after `from`: same period, measure, direction, kind, current scope and the
+/// tier in force last.
+pub(crate) fn copy_into(
+    tx: &WriteTx<'_>,
+    g: &Goal,
+    horizon_id: &str,
+    from: NaiveDate,
+    now: DateTime<Utc>,
+    ids: &dyn IdGenerator,
+) -> Result<Goal, Error> {
+    let (first, _) = g.period.bounds(from)?;
+    let starts_on = if first == from {
+        from
+    } else {
+        g.period
+            .bounds(from)?
+            .1
+            .succ_opt()
+            .ok_or_else(|| Error::validation("date", "date out of range"))?
+    };
+    let tier = g
+        .tiers
+        .last()
+        .copied()
+        .ok_or_else(|| Error::Storage(format!("goal {} has no tier", g.id)))?;
+    let scope = g.current_scope();
+    let copy = Goal {
+        id: ids.new_id(),
+        horizon_id: horizon_id.to_owned(),
+        kind: g.kind,
+        period: g.period,
+        metric_id: g.metric_id.clone(),
+        direction: g.direction,
+        starts_on,
+        ends_on: None,
+        position: tx.next_goal_position()?,
+        created_at: now,
+        updated_at: now,
+        deleted_at: None,
+        version: 1,
+        tiers: vec![Tier {
+            from_day: starts_on,
+            ..tier
+        }],
+        scopes: if scope == Scope::default() {
+            vec![]
+        } else {
+            vec![ScopeRow {
+                from_day: starts_on,
+                scope,
+            }]
+        },
+    };
+    tx.insert_goal(&copy)?;
+    Ok(copy)
+}
+
+/// The scored periods of a goal in `from..=to` (within its span): each
+/// period's first and last day and its state.
+pub(crate) fn scored_states(
+    store: &Store,
+    g: &Goal,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<(NaiveDate, NaiveDate, State)>, Error> {
+    let from = from.max(g.starts_on);
+    let to = to.min(g.ends_on.unwrap_or(to));
+    if from > to {
+        return Ok(vec![]);
+    }
+    Ok(periods(store, g, from, to)?
+        .into_iter()
+        .filter(|r| r.scored)
+        .map(|r| (r.row.progress.from, r.row.progress.to, r.row.progress.state))
+        .collect())
 }
 
 pub fn end(

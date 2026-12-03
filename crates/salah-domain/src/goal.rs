@@ -289,6 +289,10 @@ impl State {
 #[derive(Clone, Debug, Serialize)]
 pub struct Goal {
     pub id: String,
+    /// The horizon that contains the goal (exactly one).
+    pub horizon_id: String,
+    /// How the goal takes part in its horizon (optional).
+    pub kind: Option<crate::horizon::Kind>,
     pub period: Period,
     pub metric_id: Option<String>,
     pub direction: Direction,
@@ -349,6 +353,8 @@ pub struct GoalPause {
 /// A goal with the tier and progress of the period containing the requested day.
 #[derive(Clone, Debug, Serialize)]
 pub struct GoalView {
+    /// The name of the goal's horizon.
+    pub horizon_name: String,
     pub paused: bool,
     pub paused_project: Option<PauseProject>,
     #[serde(flatten)]

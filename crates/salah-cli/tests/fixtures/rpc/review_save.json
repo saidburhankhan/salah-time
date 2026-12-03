@@ -10,7 +10,6 @@
       "horizons": [],
       "items": [],
       "marks": [],
-      "memberships": [],
       "metrics": [],
       "projects": [],
       "resources": [],
@@ -29,6 +28,6 @@
       "tags": []
     },
     "op_id": "save",
-    "revision": 12
+    "revision": 13
   }
 }

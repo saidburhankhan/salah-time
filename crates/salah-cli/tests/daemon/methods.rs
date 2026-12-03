@@ -549,9 +549,16 @@ fn check_resources(client: &mut Client, item_id: &str) {
 }
 
 fn check_goals(client: &mut Client) {
+    let horizon = client.good(
+        "horizon.add",
+        json!({"op_id":"goal-horizon","name":"Goals","start_day":"2031-01-01"}),
+    )["changed"]["horizons"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let added = client.good(
         "goal.add",
-        json!({"op_id":"goal","period":"week","target":60}),
+        json!({"op_id":"goal","horizon_id":horizon,"period":"week","target":60}),
     );
     let id = added["changed"]["goals"][0]["id"]
         .as_str()
@@ -560,7 +567,7 @@ fn check_goals(client: &mut Client) {
     assert_eq!(
         client.bad(
             "goal.add",
-            json!({"op_id":"goal-bad","period":"week","target":0})
+            json!({"op_id":"goal-bad","horizon_id":horizon,"period":"week","target":0})
         ),
         -32001
     );

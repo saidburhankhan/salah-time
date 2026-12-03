@@ -71,18 +71,6 @@ const METHODS: &[(&str, Kind, Handler)] = &[
     ("horizon.end", Kind::Write, horizon::end),
     ("horizon.remove", Kind::Write, horizon::remove),
     ("horizon.colours", Kind::Read, horizon::colours),
-    ("project.join", Kind::Write, horizon::join),
-    (
-        "project.membership_edit",
-        Kind::Write,
-        horizon::membership_edit,
-    ),
-    ("project.leave", Kind::Write, horizon::leave),
-    (
-        "project.membership_remove",
-        Kind::Write,
-        horizon::membership_remove,
-    ),
     ("report.day", Kind::Read, horizon::report_day),
     ("report.week", Kind::Read, horizon::report_week),
     ("report.month", Kind::Read, horizon::report_month),

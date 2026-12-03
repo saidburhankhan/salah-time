@@ -1,5 +1,6 @@
-//! Horizon, attachment and checkpoint review commands, through the same
-//! protocol methods as every client.
+//! Horizon and checkpoint review commands, through the same protocol
+//! methods as every client. A horizon contains its goals (`salah goal add
+//! --horizon`); its projects come from those goals.
 use crate::{
     local::Local,
     render,
@@ -20,7 +21,7 @@ pub struct HorizonArgs {
 pub enum HorizonCommand {
     /// List horizons (Day N, next checkpoint, checkpoints due)
     List(ListArgs),
-    /// Show one horizon: checkpoints, due ones and attached projects
+    /// Show one horizon: checkpoints, due ones, its goals and their projects
     Show(ShowArgs),
     /// Create a horizon
     Add(AddArgs),
@@ -28,7 +29,8 @@ pub enum HorizonCommand {
     Edit(EditArgs),
     /// End a horizon (default: yesterday is its last day)
     End(EndArgs),
-    /// Delete a horizon with its attachments and checkpoint reviews
+    /// Delete a horizon with its goals and checkpoint reviews (sessions,
+    /// projects and tasks stay)
     #[command(alias = "delete")]
     Remove(RemoveArgs),
 }
@@ -46,9 +48,9 @@ pub struct ListArgs {
 pub struct ShowArgs {
     /// Horizon id, unique id prefix or exact name
     horizon: String,
-    /// Also list spans that have left the horizon
+    /// Also list ended goals
     #[arg(long)]
-    include_left: bool,
+    all: bool,
     #[command(flatten)]
     output: Output,
 }
@@ -108,7 +110,7 @@ pub struct EditArgs {
     clear_outcome: bool,
     #[arg(long)]
     position: Option<i64>,
-    /// End the horizon on this day (closes its open attachments)
+    /// End the horizon on this day (ends its goals)
     #[arg(long, value_name = "YYYY-MM-DD", conflicts_with = "reopen")]
     ended_on: Option<String>,
     /// Run an ended horizon again
@@ -163,10 +165,7 @@ pub fn horizon(local: &mut Local<'_>, args: HorizonArgs) -> Result<(), String> {
         }
         Some(HorizonCommand::Show(a)) => {
             let id = horizon_id(local, &a.horizon)?;
-            let result = local.call(
-                "horizon.get",
-                json!({"id": id, "include_left": a.include_left}),
-            )?;
+            let result = local.call("horizon.get", json!({"id": id, "include_ended": a.all}))?;
             print(&a.output, &result, render::horizon)
         }
         Some(HorizonCommand::Add(a)) => {
@@ -288,118 +287,6 @@ pub(crate) fn horizon_id(local: &mut Local<'_>, text: &str) -> Result<String, St
 }
 
 #[derive(Args)]
-pub struct JoinArgs {
-    /// Project id, unique id prefix or exact name
-    project: String,
-    /// Horizon id, unique id prefix or exact name
-    #[arg(long, value_name = "HORIZON")]
-    horizon: String,
-    /// growth, maintenance, process or limit
-    #[arg(long = "type", value_name = "KIND",
-          value_parser = ["growth", "maintenance", "process", "limit"])]
-    kind: String,
-    /// The first attached day (default today, or the horizon's Day 1 if later)
-    #[arg(long, value_name = "YYYY-MM-DD")]
-    from: Option<String>,
-    #[arg(long)]
-    position: Option<i64>,
-    #[command(flatten)]
-    output: Output,
-}
-
-#[derive(Args)]
-pub struct MembershipEditArgs {
-    /// Project id, unique id prefix or exact name
-    project: String,
-    /// Horizon id, unique id prefix or exact name
-    #[arg(long, value_name = "HORIZON")]
-    horizon: String,
-    #[arg(long = "type", value_name = "KIND",
-          value_parser = ["growth", "maintenance", "process", "limit"])]
-    kind: Option<String>,
-    /// The first attached day
-    #[arg(long, value_name = "YYYY-MM-DD")]
-    from: Option<String>,
-    /// The last attached day
-    #[arg(long, value_name = "YYYY-MM-DD", conflicts_with = "reopen")]
-    left_on: Option<String>,
-    /// Attach the project again (clear its last day)
-    #[arg(long)]
-    reopen: bool,
-    #[arg(long)]
-    position: Option<i64>,
-    #[arg(long)]
-    expected_version: Option<i64>,
-    #[command(flatten)]
-    output: Output,
-}
-
-#[derive(Args)]
-pub struct LeaveArgs {
-    /// Project id, unique id prefix or exact name
-    project: String,
-    /// Horizon id, unique id prefix or exact name
-    #[arg(long, value_name = "HORIZON")]
-    horizon: String,
-    #[arg(long)]
-    expected_version: Option<i64>,
-    #[command(flatten)]
-    output: Output,
-}
-
-pub fn join(local: &mut Local<'_>, a: JoinArgs) -> Result<(), String> {
-    let project = project_id(local, &a.project)?;
-    let horizon = horizon_id(local, &a.horizon)?;
-    let params = Params::default()
-        .set("horizon_id", horizon)
-        .set("project_id", project)
-        .set("kind", a.kind)
-        .opt("joined_on", a.from)
-        .opt("position", a.position);
-    let result = local.mutate("project.join", params.done())?;
-    print(&a.output, &result, render::mutation)
-}
-
-pub fn membership_edit(local: &mut Local<'_>, a: MembershipEditArgs) -> Result<(), String> {
-    let project = project_id(local, &a.project)?;
-    let horizon = horizon_id(local, &a.horizon)?;
-    let mut params = Params::default()
-        .set("horizon_id", horizon)
-        .set("project_id", project)
-        .opt("kind", a.kind)
-        .opt("joined_on", a.from)
-        .opt("left_on", a.left_on)
-        .opt("position", a.position)
-        .opt("expected_version", a.expected_version);
-    if a.reopen {
-        params = params.set("left_on", Value::Null);
-    }
-    let result = local.mutate("project.membership_edit", params.done())?;
-    print(&a.output, &result, render::mutation)
-}
-
-fn target(local: &mut Local<'_>, a: &LeaveArgs) -> Result<Params, String> {
-    let project = project_id(local, &a.project)?;
-    let horizon = horizon_id(local, &a.horizon)?;
-    Ok(Params::default()
-        .set("horizon_id", horizon)
-        .set("project_id", project)
-        .opt("expected_version", a.expected_version))
-}
-
-pub fn leave(local: &mut Local<'_>, a: LeaveArgs) -> Result<(), String> {
-    let params = target(local, &a)?;
-    let result = local.mutate("project.leave", params.done())?;
-    print(&a.output, &result, render::mutation)
-}
-
-pub fn membership_remove(local: &mut Local<'_>, a: LeaveArgs) -> Result<(), String> {
-    let params = target(local, &a)?;
-    let result = local.mutate("project.membership_remove", params.done())?;
-    print(&a.output, &result, render::mutation)
-}
-
-#[derive(Args)]
 pub struct CheckpointArgs {
     #[command(subcommand)]
     command: Option<CheckpointCommand>,
@@ -444,10 +331,15 @@ pub struct ReviewArgs {
     /// The checkpoint (horizon day; default the latest due one)
     #[arg(long, value_name = "DAY")]
     checkpoint: Option<u32>,
-    /// PROJECT=DECISION[:NOTE] (keep, adjust, end, replace), repeatable;
-    /// unlisted projects are kept
-    #[arg(long = "decide", value_name = "PROJECT=DECISION[:NOTE]")]
+    /// GOAL=DECISION[:NOTE] (keep, adjust, end, replace), repeatable; GOAL
+    /// is a goal id, unique id prefix or its label ("Quran", "All work");
+    /// unlisted goals are kept
+    #[arg(long = "decide", value_name = "GOAL=DECISION[:NOTE]")]
     decide: Vec<String>,
+    /// GOAL=FLOOR/TARGET/CEILING (FLOOR and CEILING may be empty): adjust
+    /// the goal's tiers from the current period, repeatable
+    #[arg(long = "tiers", value_name = "GOAL=FLOOR/TARGET/CEILING")]
+    tiers: Vec<String>,
     /// At the final checkpoint: renew or end the horizon
     #[arg(long, value_name = "DECISION", value_parser = ["renew", "end"])]
     horizon_decision: Option<String>,
@@ -471,8 +363,8 @@ pub struct ReviewArgs {
 pub struct ReviewEditArgs {
     /// Review id or unique id prefix
     review: String,
-    /// Replace every decision: PROJECT=DECISION[:NOTE], repeatable
-    #[arg(long = "decide", value_name = "PROJECT=DECISION[:NOTE]")]
+    /// Replace every decision: GOAL=DECISION[:NOTE], repeatable
+    #[arg(long = "decide", value_name = "GOAL=DECISION[:NOTE]")]
     decide: Vec<String>,
     /// Remove every decision
     #[arg(long, conflicts_with = "decide")]
@@ -527,35 +419,80 @@ pub fn checkpoint(local: &mut Local<'_>, args: CheckpointArgs) -> Result<(), Str
     }
 }
 
-/// The `--decide` list as decisions on the horizon's spans (open spans first).
-fn decisions(local: &mut Local<'_>, horizon: &str, decide: &[String]) -> Result<Value, String> {
-    let detail = local.call("horizon.get", json!({"id": horizon, "include_left": true}))?;
-    let members = detail["members"].as_array().cloned().unwrap_or_default();
-    let mut out = Vec::new();
+/// A goal of the horizon by id, unique id prefix (four characters or more)
+/// or label (its include list joined with " + ", or "All work").
+fn goal_id(goals: &[Value], text: &str) -> Result<String, String> {
+    let label = |g: &Value| g["scope_label"].as_str().unwrap_or("All work").to_owned();
+    let rows: Vec<Value> = goals
+        .iter()
+        .map(|g| json!({"id": g["id"], "name": label(g), "ended_on": g["ends_on"]}))
+        .collect();
+    resolve(&rows, text, "goal of this horizon")
+}
+
+/// `FLOOR/TARGET/CEILING` with empty FLOOR or CEILING for none.
+fn tiers(text: &str) -> Result<(Value, Value, Value), String> {
+    let parts: Vec<&str> = text.split('/').map(str::trim).collect();
+    let [floor, target, ceiling] = parts.as_slice() else {
+        return Err(format!("{text:?} is not FLOOR/TARGET/CEILING"));
+    };
+    let number = |s: &str| -> Result<Value, String> {
+        if s.is_empty() || s == "-" {
+            return Ok(Value::Null);
+        }
+        s.parse::<f64>()
+            .map(|n| json!(n))
+            .map_err(|_| format!("{s:?} is not a number"))
+    };
+    let target = number(target)?;
+    if target.is_null() {
+        return Err("--tiers needs a TARGET".into());
+    }
+    Ok((number(floor)?, target, number(ceiling)?))
+}
+
+/// The `--decide` and `--tiers` lists as decisions on the horizon's goals.
+fn decisions(
+    local: &mut Local<'_>,
+    horizon: &str,
+    decide: &[String],
+    tier_list: &[String],
+) -> Result<Value, String> {
+    let detail = local.call("horizon.get", json!({"id": horizon, "include_ended": true}))?;
+    let goals = detail["goals"].as_array().cloned().unwrap_or_default();
+    let mut out: Vec<Value> = Vec::new();
     for text in decide {
-        let (project, rest) = text
+        let (goal, rest) = text
             .split_once('=')
-            .ok_or_else(|| format!("{text:?} is not PROJECT=DECISION[:NOTE]"))?;
+            .ok_or_else(|| format!("{text:?} is not GOAL=DECISION[:NOTE]"))?;
         let (decision, note) = match rest.split_once(':') {
             Some((d, n)) => (d.trim(), Some(n.trim())),
             None => (rest.trim(), None),
         };
-        let id = project_id(local, project.trim())?;
-        let span = members
-            .iter()
-            .filter(|m| m["project"]["id"] == id.as_str())
-            .max_by_key(|m| {
-                (
-                    m["left_on"].is_null(),
-                    m["joined_on"].as_str().map(str::to_owned),
-                )
-            })
-            .ok_or_else(|| format!("{project:?} is not attached to this horizon"))?;
-        let mut d = json!({"membership_id": span["id"], "decision": decision});
+        let id = goal_id(&goals, goal.trim())?;
+        let mut d = json!({"goal_id": id, "decision": decision});
         if let Some(note) = note.filter(|n| !n.is_empty()) {
             d["note"] = json!(note);
         }
         out.push(d);
+    }
+    for text in tier_list {
+        let (goal, rest) = text
+            .split_once('=')
+            .ok_or_else(|| format!("{text:?} is not GOAL=FLOOR/TARGET/CEILING"))?;
+        let id = goal_id(&goals, goal.trim())?;
+        let (floor, target, ceiling) = tiers(rest)?;
+        let index = match out.iter().position(|d| d["goal_id"] == id.as_str()) {
+            Some(i) => i,
+            None => {
+                out.push(json!({"goal_id": id, "decision": "adjust"}));
+                out.len() - 1
+            }
+        };
+        let d = &mut out[index];
+        d["floor"] = floor;
+        d["target"] = target;
+        d["ceiling"] = ceiling;
     }
     Ok(Value::Array(out))
 }
@@ -571,7 +508,7 @@ fn review(local: &mut Local<'_>, a: ReviewArgs) -> Result<(), String> {
                 .ok_or("no checkpoint of this horizon is due for review")? as u32
         }
     };
-    let decisions = decisions(local, &horizon, &a.decide)?;
+    let decisions = decisions(local, &horizon, &a.decide, &a.tiers)?;
     let focus = a.focus.map(|f| project_id(local, &f)).transpose()?;
     let mut params = Params::default()
         .set("horizon_id", horizon)
@@ -620,7 +557,7 @@ fn review_edit(local: &mut Local<'_>, a: ReviewEditArgs) -> Result<(), String> {
             .and_then(|r| r["horizon_id"].as_str())
             .unwrap_or_default()
             .to_owned();
-        params = params.set("decisions", decisions(local, &horizon, &a.decide)?);
+        params = params.set("decisions", decisions(local, &horizon, &a.decide, &[])?);
     }
     if a.clear_decisions {
         params = params.set("decisions", json!([]));

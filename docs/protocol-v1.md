@@ -104,8 +104,8 @@ store-wide counter, never a precondition.
 | `report.horizon` | `horizon_id` | `HorizonReport` (below) | validation, not_found, storage | — | — |
 | `checkpoint.pending` | `horizon_id?` (omitted: every horizon not ended) | `CheckpointPending` (below): everything the review page shows, one entry per horizon with a checkpoint due | not_found, storage | — | — |
 | `checkpoint.reviews` | `horizon_id?` (omitted: every live horizon) | `[CheckpointReview]`, newest first | not_found, storage | — | — |
-| `checkpoint.review` | `op_id`, `horizon_id`, `checkpoint` (a due checkpoint of that horizon), `horizon_decision?` (`renew`/`end`; required at the final checkpoint, refused elsewhere), `renew_length_days?` or `renew_open?` (with `renew` only; default the old length), `decisions?: [{membership_id, decision (`keep`/`adjust`/`end`/`replace`), note? (≤ 500)}]` (open spans of that horizon, one each; unlisted projects are kept), `note?` (≤ 5000), `focus_project_id?` | mutation result (`changed.checkpoint_reviews`: the review; `changed.horizons`: the horizon it ended and the successor `renew` created; `changed.memberships`: spans closed and spans re-attached to the successor) | validation (checkpoint not due, horizon decision missing or not allowed, duplicate project, `renew_*` without `renew`), not_found, storage | yes | no |
-| `checkpoint.edit` | `op_id`, `id`, `expected_version?`, `note?` (null clears), `focus_project_id?` (null clears), `horizon_decision?` (null clears), `renew_length_days?` (null: open), `decisions?` (replaces them all; any span of the review's horizon) | mutation result (`changed.checkpoint_reviews`) | validation, not_found, conflict, storage | yes | yes |
+| `checkpoint.review` | `op_id`, `horizon_id`, `checkpoint` (a due checkpoint of that horizon), `horizon_decision?` (`renew`/`end`; required at the final checkpoint, refused elsewhere), `renew_length_days?` or `renew_open?` (with `renew` only; default the old length), `decisions?: [{goal_id, decision (`keep`/`adjust`/`end`/`replace`), note? (≤ 500), floor?, target?, ceiling?}]` (goals of that horizon, one each; tiers with `adjust` only and `target` required with them; an ended goal takes only `keep` or a tierless `adjust`; unlisted goals are kept), `note?` (≤ 5000), `focus_project_id?` | mutation result (`changed.checkpoint_reviews`: the review; `changed.horizons`: the horizon it ended and the successor `renew` created; `changed.goals`: goals adjusted or ended, and the copies `renew` made in the successor) | validation (checkpoint not due, horizon decision missing or not allowed, duplicate goal, tiers on another decision, decision on an ended goal, `renew_*` without `renew`), not_found (a goal not of that horizon), storage | yes | no |
+| `checkpoint.edit` | `op_id`, `id`, `expected_version?`, `note?` (null clears), `focus_project_id?` (null clears), `horizon_decision?` (null clears), `renew_length_days?` (null: open), `decisions?` (replaces them all; any goal of the review's horizon; tiers are recorded, not applied) | mutation result (`changed.checkpoint_reviews`) | validation, not_found, conflict, storage | yes | yes |
 | `checkpoint.remove` | `op_id`, `id`, `expected_version?` | mutation result (`changed.deleted`: the review's id) | not_found, conflict, storage | yes | yes |
 | `items.list` | `include_ended?`, `include_paused?` (both default false) | `[ItemView]`, the backlog last | storage | — | — |
 | `backlog.list` | `project_id?`, `tag_id?` (each also `"none"`) | `[ItemView + project: {id,name,color,tag_ids}\|null + resources: {notes,links,reminders}]` in backlog order | not_found, storage | — | — |
@@ -135,16 +135,12 @@ store-wide counter, never a precondition.
 | `projects.list` | `archived?` | `[Project + tags:[Tag] + metrics:[ProjectMetric + metric:Metric]]` | storage | — | — |
 | `project.add` | `op_id`, `name`, `color?`, `note?`, `tag_ids?`, `metrics?:[{metric_id, required}]` (defaults to focus, quality and distractions in that order, with `required: false` for distractions), `in_all_work?` (default true) | mutation result (`changed.projects`) | validation, not_found, storage | yes | no |
 | `horizon.list` | `include_ended?` (default false) | `[HorizonView]` in position order | storage | — | — |
-| `horizon.get` | `id`, `include_left?` (default false) | `{horizon: HorizonView, checkpoints: [CheckpointView], due: [{checkpoint, date, final}], members: [MemberView]}` | not_found, storage | — | — |
+| `horizon.get` | `id`, `include_ended?` (default false: its active goals; true: also its ended goals) | `{horizon: HorizonView, checkpoints: [CheckpointView], due: [{checkpoint, date, final}], goals: [GoalView]}` (goals in position order) | not_found, storage | — | — |
 | `horizon.add` | `op_id`, `name` (1–80, not unique), `start_day`, `length_days?` (1–36500; omitted or null: open-ended), `open?` (with no length), `checkpoint_every?` (7–36500, default 100), `block_days?` (7–365, default 100), `outcome?` (≤ 200), `position?` | mutation result (`changed.horizons`) | validation, storage | yes | no |
-| `horizon.edit` | `op_id`, `id`, `expected_version?`, any of `name`, `start_day`, `length_days` (null: open-ended), `checkpoint_every`, `block_days`, `outcome` (null clears), `position`, `ended_on` (a day ends it and closes its open spans; null reopens it) | mutation result (`changed.horizons`; spans moved with the start or closed by `ended_on` in `changed.memberships`, spans that would begin after `ended_on` in `changed.deleted`) | validation, not_found, conflict, storage | yes | yes |
-| `horizon.end` | `op_id`, `id`, `ended_on?` (default yesterday; not before Day 1), `expected_version?` | mutation result (`changed.horizons`, its closed spans in `changed.memberships`) | validation (already ended, not begun), not_found, conflict, storage | yes | yes |
-| `horizon.remove` | `op_id`, `id`, `expected_version?` | mutation result (`changed.deleted`: the horizon, its spans and its checkpoint reviews) | not_found, conflict, storage | yes | yes |
+| `horizon.edit` | `op_id`, `id`, `expected_version?`, any of `name`, `start_day`, `length_days` (null: open-ended), `checkpoint_every`, `block_days`, `outcome` (null clears), `position`, `ended_on` (a day ends it and its goals; null reopens it, its goals stay ended) | mutation result (`changed.horizons`; goals ended by `ended_on` in `changed.goals`) | validation, not_found, conflict, storage | yes | yes |
+| `horizon.end` | `op_id`, `id`, `ended_on?` (default yesterday; not before Day 1), `expected_version?` | mutation result (`changed.horizons`, its ended goals in `changed.goals`) | validation (already ended, not begun), not_found, conflict, storage | yes | yes |
+| `horizon.remove` | `op_id`, `id`, `expected_version?` | mutation result (`changed.deleted`: the horizon, its goals and its checkpoint reviews; sessions, projects and tasks stay; `HorizonView.goal_count` lets clients confirm first) | not_found, conflict, storage | yes | yes |
 | `horizon.colours` | `from`, `to` (at most 400 days) | `[{date, colour, over}]` (as `report.week.days`): each running day of the range through today, oldest first | validation, storage | — | — |
-| `project.join` | `op_id`, `horizon_id`, `project_id`, `kind` (`growth`/`maintenance`/`process`/`limit`), `joined_on?` (default today, or the horizon's Day 1 if later; not before it), `position?` | mutation result (`changed.memberships`) | validation (horizon ended, already attached to it, archived project, a previous span covers the day), not_found, storage | yes | no |
-| `project.membership_edit` | `op_id`, `id` (span) or `horizon_id` + `project_id` (its open span, else its latest), `expected_version?`, `kind?`, `joined_on?`, `left_on?` (null reopens), `position?` | mutation result (`changed.memberships`) | validation (`left_on` before `joined_on`, a second open span), not_found, conflict, storage | yes | yes |
-| `project.leave` | `op_id`, `id` or `horizon_id` + `project_id` (the open span), `expected_version?` | mutation result (`changed.memberships` with `left_on` = yesterday; a span not begun before today is removed: `changed.deleted`) | validation, not_found, conflict, storage | yes | yes |
-| `project.membership_remove` | `op_id`, `id` or `horizon_id` + `project_id`, `expected_version?` | mutation result (`changed.deleted`: the span) | validation, not_found, conflict, storage | yes | yes |
 | `project.pause_preview` | `id` | `{goals, routines, open_tasks}` | not_found, storage | — | — |
 | `project.edit` | `op_id`, `id`, `expected_version?`, any add field (`note: null` clears), `archived?`, `in_all_work?` | mutation result | validation, not_found, conflict, storage | yes | yes |
 | `tags.list` | — | `[Tag]` | storage | — | — |
@@ -170,8 +166,8 @@ store-wide counter, never a precondition.
 | `session.notes` | `id` (session), `limit?`, `after?` | `notes` of live timestamped entries, `next` cursor or null | validation, not_found, storage | — | — |
 | `goals.list` | `at?` (a tracking day, default today), `include_ended?` (default false) | `[GoalView]` in position order: goals active on `at` (with `include_ended`, every goal started by `at`) | validation, storage | — | — |
 | `goals.history` | `id`, `from`, `to` (at most 730 days) | `[{from, to, value, state, floor, target, ceiling, scope?}]`, oldest first, through today's period; `scope` (a `GoalScope`) only on periods whose scope differs from the goal's current one; a routine's day goal lists only the routine's scheduled days | validation, not_found, storage | — | — |
-| `goal.add` | `op_id`, `include?` (`[ScopeTarget]`; none or empty: all work), `exclude?` (`[ScopeTarget]`; omitted on an all-work goal: prefilled with projects `in_all_work: false`), or instead of `include` at most one of `project_id` / `epic_id` / `item_id` (shorthand for a one-entry `include`), `period` (`day`/`week`/`month`), `metric_id?` (none: minutes), `direction?` (`at_least` default, or `at_most`), `floor?` (`at_least` only, 0 ≤ floor ≤ target), `target` (finite, > 0), `ceiling?` (≥ target) | mutation result (`changed.goals`; a routine whose planned minutes the goal takes over in `changed.items`) | validation, not_found, storage | yes | no |
-| `goal.edit` | `op_id`, `id`, `floor?`, `target?`, `ceiling?` (the full tier; an omitted floor or ceiling is none; without `target` the tier is unchanged), `include?`, `exclude?` (full replacement `[ScopeTarget]` lists; an omitted list is kept), `expected_version?`; at least `target`, `include` or `exclude` | mutation result (`changed.goals`: the same goal, version bumped) | validation, not_found, conflict, storage | yes | yes |
+| `goal.add` | `op_id`, `horizon_id` (a live horizon not ended; the goal stays in it), `kind?` (`growth`/`maintenance`/`process`/`limit`), `include?` (`[ScopeTarget]`; none or empty: all work), `exclude?` (`[ScopeTarget]`; omitted on an all-work goal: prefilled with projects `in_all_work: false`), or instead of `include` at most one of `project_id` / `epic_id` / `item_id` (shorthand for a one-entry `include`), `period` (`day`/`week`/`month`), `metric_id?` (none: minutes), `direction?` (`at_least` default, or `at_most`), `floor?` (`at_least` only, 0 ≤ floor ≤ target), `target` (finite, > 0), `ceiling?` (≥ target) | mutation result (`changed.goals`; a routine whose planned minutes the goal takes over in `changed.items`) | validation, not_found, storage | yes | no |
+| `goal.edit` | `op_id`, `id`, `floor?`, `target?`, `ceiling?` (the full tier; an omitted floor or ceiling is none; without `target` the tier is unchanged), `include?`, `exclude?` (full replacement `[ScopeTarget]` lists; an omitted list is kept), `kind?` (null clears), `expected_version?`; at least `target`, `include`, `exclude` or `kind` | mutation result (`changed.goals`: the same goal, version bumped) | validation, not_found, conflict, storage | yes | yes |
 | `goal.end` | `op_id`, `id`, `expected_version?` | mutation result (`changed.goals`) | validation, not_found, conflict, storage | yes | yes |
 | `goal.remove` | `op_id`, `id`, `expected_version?` (only during the goal's first period) | mutation result (`changed.deleted`) | validation, not_found, conflict, storage | yes | yes |
 | `config.get` | — | `Config` | config | — | — |
@@ -180,15 +176,17 @@ store-wide counter, never a precondition.
 
 The `entry.*`, `timer.*`, `history.get`, `export`, and `import` methods of the
 first planner model are gone and answer `-32601`, as do `horizon.set` (the single
-horizon, replaced by `horizon.add`/`horizon.edit` on 2026-12-03) and `day.excuse` /
-`day.unexcuse` (excused days were removed on 2026-12-03). The golden responses of every
+horizon, replaced by `horizon.add`/`horizon.edit` on 2026-12-03), `day.excuse` /
+`day.unexcuse` (excused days were removed on 2026-12-03) and `project.join`,
+`project.membership_edit`, `project.leave`, `project.membership_remove` (schema v11: a
+horizon contains its goals; its projects come from them). The golden responses of every
 method live in `crates/salah-cli/tests/fixtures/rpc/` and are the reference
 shapes for clients.
 
 A mutation result is `{revision, op_id, changed}`. `changed` always carries
 every list — `items` (`ItemView`: the stored item plus `schedule_text` and
 `next_occurrence`), `sessions` (`SessionView`), `projects`, `epics`, `resources`, `goals` (`GoalView`),
-`horizons` (`Horizon`), `memberships` (`Membership`),
+`horizons` (`Horizon`),
 `checkpoint_reviews` (`CheckpointReview`), `tags`, `metrics`,
 `marks`, and `deleted` (removed ids) — so clients never guard for a missing key.
 
@@ -337,7 +335,8 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   live tags in name order (then id), like the tag breakdowns. Removing a tag
   detaches it from tasks and projects and bumps the affected versions; its result
   lists the re-versioned live tasks in `changed.items`.
-- A `GoalView` has `id`, `period` (`day`, `week` or `month`), `metric_id` (`null`:
+- A `GoalView` has `id`, `horizon_id` and `horizon_name` (the horizon that contains
+  it), `kind` (`growth`/`maintenance`/`process`/`limit` or `null`), `period` (`day`, `week` or `month`), `metric_id` (`null`:
   minutes), `direction` (`at_least`/`at_most`), `starts_on` (first day of its first
   period), `ends_on` (last day of its last period, `null` while active), `position`,
   sync fields, the tier in force for the viewed period (`floor`, `target`, `ceiling`;
@@ -351,8 +350,7 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   `project_id` the project it belongs to now (the project itself, an epic's or a
   routine's project; `null` for a routine without one). Entries are ordered projects,
   epics, routines, each by label. `all_work` is true without include entries.
-  `shared` is true when the include entries lie in more than one project (report and
-  checkpoint lists then show the goal under each of them). Request entries
+  `shared` is true when the include entries lie in more than one project. Request entries
   are `ScopeTarget {project_id} | {epic_id} | {item_id}` (exactly one key; `item_id` a
   routine).
 - Derived for compatibility: `project_id`, `epic_id`, `item_id` are set only when the
@@ -386,8 +384,11 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   entry must name a routine; a one-time task's work counts toward its project. A
   target may not be both included and excluded (`validation`, field `exclude`); a
   request entry naming zero or two ids is `validation` (field `include`/`exclude`).
-  One goal per scope set (order-insensitive), period and measure: a second goal on
-  the same rule is rejected while an active goal exists or an ended goal still
+  It needs `horizon_id`: a live horizon that has not ended (`validation`, field
+  `horizon_id`, or `not_found`); the goal stays in that horizon (no move is offered)
+  and its `kind` is optional and editable with `goal.edit`. One goal per horizon,
+  scope set (order-insensitive), period and measure: a second goal of the same horizon
+  on the same rule is rejected while an active goal exists or an ended goal still
   covers the new goal's first period (`validation`, field `scope`); a scope edit
   onto another goal's rule is rejected the same way. Only a goal whose scope is
   exactly one included routine is a routine goal: its day goal scores only the
@@ -409,9 +410,10 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   other targets keep running. `goals.history` reads one row per period with the
   tier and scope that period had. Dates are strict `YYYY-MM-DD`. Fixtures are
   `goals_list.json`, `goal_add.json`, `goal_edit_tiers.json`, `goals_history.json`
-  and `status_goals.json`. CLI: `salah goal add … [--include KIND:NAME]…
+  and `status_goals.json`. CLI: `salah goal add --horizon H [--kind K] … [--include KIND:NAME]…
   [--exclude KIND:NAME]… [--no-exclude]` and `salah goal edit ID [--target …]
-  [--include …] [--exclude …] [--remove …] [--all-work] [--no-exclude]` (`KIND` is
+  [--include …] [--exclude …] [--remove …] [--all-work] [--no-exclude] [--kind K |
+  --clear-kind]` (`KIND` is
   `project`, `epic` or `routine`; a bare name is a project; projects and epics resolve
   by id, id prefix or name, routines by id or prefix); `salah goal list` shows
   "Literature + Quran" or "All work except KillingTime, Work".
@@ -504,29 +506,29 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   its own Day N (`d − start_day + 1`), blocks (block k covers Days `block_days·(k−1)+1 …
   block_days·k`), checkpoints, reports and reviews. A horizon **runs** on `d` when it is
   live, `start_day ≤ d` and (`ended_on` is null or `d ≤ ended_on`). Every field stays
-  editable: moving `start_day` moves the spans that joined on the old start; checkpoints
-  are recomputed and past reviews stay as history. `horizon.remove` soft-deletes the
-  horizon, its spans and its reviews; sessions, projects, tasks and goals are untouched.
+  editable; checkpoints are recomputed and past reviews stay as history. **A horizon
+  contains its goals** (schema v11): every goal has one `horizon_id`. Ending a horizon
+  (`horizon.end`, or `ended_on` in `horizon.edit`) ends its goals that day (a week or
+  month goal with the period containing it; a goal not yet begun with its first
+  period); reopening does not resurrect them. `horizon.remove` soft-deletes the horizon,
+  its goals and its reviews; sessions, projects and tasks are untouched.
   `HorizonView` = `Horizon` + `day`, `block` (null unless it runs today),
   `effective_block_days` (`block_days`, or `length_days` when that is shorter), `starts_in`
   (days to Day 1, null from Day 1), `ends_on` (date of Day L, null when open-ended),
   `next_checkpoint: {checkpoint, date, days_left, final} | null` (the first on or after
-  today; null once ended or past L) and `checkpoints_due`. CLI: `salah horizon [list
-  [--all]]`, `salah horizon show H [--include-left]`, `salah horizon add NAME --start
+  today; null once ended or past L), `checkpoints_due`, `goal_count` (its live goals,
+  ended ones included: what `horizon.remove` deletes) and `projects: [{id, name, color,
+  via_goal_ids}]`: **derived, read-only** — the projects its goals count (include
+  entries, an epic's project, a routine's project; an all-work goal adds every live
+  non-archived project it does not exclude), from the goals not ended before today (or
+  before its last day once ended), by name, each with the goals that bring it. CLI:
+  `salah horizon [list [--all]]`, `salah horizon show H [--all]` (its goals and
+  projects; `--all` adds ended goals), `salah horizon add NAME --start
   YYYY-MM-DD [--length N | --open] [--every N] [--block-days N] [--outcome TEXT]`, `salah
   horizon edit H [--name] [--start] [--length N | --open] [--every N] [--block-days N]
   [--outcome TEXT | --clear-outcome] [--position N] [--ended-on DAY | --reopen]`, `salah
   horizon end H [--on DAY]`, `salah horizon remove|delete H` (H: id, unique id prefix or
   exact name; among same-named horizons the one not ended wins).
-- `Membership {id, horizon_id, project_id, kind, joined_on, left_on, position,
-  created_at, updated_at, deleted_at, version}` is one span of a project attached to a
-  horizon; its days count while it covers them (`joined_on ≤ d ≤ left_on`) and the
-  horizon runs. A project may be attached to several horizons, with one open span per
-  horizon. `MemberView` = `Membership` + `project {id, name, color}`. CLI: `salah project
-  join|attach PROJECT --horizon H --type K [--from DAY] [--position N]`, `salah project
-  membership-edit|attachment-edit PROJECT --horizon H [--type K] [--from DAY] [--left-on
-  DAY | --reopen] [--position N]`, `salah project leave|detach PROJECT --horizon H`,
-  `salah project membership-remove|attachment-remove PROJECT --horizon H`.
 - Checkpoints are computed per horizon, never stored. With `I = checkpoint_every` and `L =
   length_days`: every multiple of `I` below `L` (all multiples when open-ended) plus `L`;
   when `L ≤ I`, `ceil(L/2)` and `L`. Checkpoint `c` falls on `start_day + c − 1` ("Quran
@@ -542,121 +544,110 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   read this one rule.
 - `DaySummary {horizons: [{id, name, day, block, starts_in, length_days}] (live horizons
   not ended before the day, position order), colour, over, streak}`.
-- **Day colour** (global): the worst state over the day goals active that day with an
-  include entry whose project (the project, an epic's project, or the routine's project
-  as it stood on day `d + settle_days`, capped at today — the same day its sessions'
-  stored assignment settled, so moving a routine recolours only days inside the settle
-  buffer) is attached that day to any running horizon, plus every all-work day goal
-  (no include entries) on days some horizon runs. Each goal counts once however many
-  of its projects or horizons qualify. A goal belongs to every horizon that has one of
-  its included projects attached (Block/Horizon adherence); all-work goals to all. `red` < `yellow` < `green`; `over` counts as
-  green and sets `day_over`/`over`. `none` (a metric goal without a value, or a routine's
-  unscheduled day) and `paused` are neutral; no scoring goal or a day no horizon runs has
-  colour null. Projects attached to no horizon (Work) never colour a day.
+- **Day colour** (global): the worst state over the day goals active that day whose
+  own horizon runs that day; each goal counts once however many projects it includes.
+  Goals of ended or not-yet-started horizons do not count. `red` < `yellow` < `green`;
+  `over` counts as green and sets `day_over`/`over`. `none` (a metric goal without a
+  value, or a routine's unscheduled day) and `paused` are neutral; no scoring goal or a
+  day no horizon runs has colour null. Projects no goal of a running horizon counts
+  (Work) never colour a day.
 - **Streak**: consecutive closed (before today) days back from yesterday whose colour is
   not red, while some horizon runs; a day with colour null counts. Today adds 1 once its
   colour is not red and never breaks the streak before it ends. `day.get.horizon.streak`
   reads the same rule with the requested day as "today". 0 on a day no horizon runs.
   Excused days were removed on 2026-12-03: a day with no work is simply red.
-- **Reports** (slice 1.2) read the same session rows as `stats.table`: each project's
-  `minutes`/`sessions` are the `stats.table` `group: "project"` row over the same range
-  (0 without one), `distractions_per_hour` the row's value, and `all_work.minutes` the
-  range's minutes without projects excluded from all work (`stats.get.totals.all_work_minutes`).
-  Projects are those attached to a running horizon on the day (any day of the week),
-  one row each in horizon and span order, with `horizons: [{membership_id, horizon_id,
-  horizon_name, kind}]`; `membership_id` and `kind` are the first attachment's.
-  Unattached projects (Work) are left out. A goal is listed under each attached
-  project its include entries lay in on the report's day (as for the day colour), so
-  a shared goal appears under each of them with the same `scope`; a project's own
-  colour counts it; all-work goals go to `all_work.goals`. CLI: `salah report day|week [YYYY-MM-DD] [--json]`.
-  - `DayReport {day, available, horizon: DaySummary | null, projects: [ProjectDay],
-    all_work: {minutes, goals: [GoalView]}}`. `available`: some horizon runs that day.
-    `ProjectDay {membership_id, project: {id, name, color}, kind, horizons, minutes,
-    sessions, goals:
-    [GoalView] (day goals of the project, its epics and routines, viewed at the day),
-    colour, over (the project's own worst state), planned_minutes, routines: [PlanRow],
-    tasks: [PlanRow]}`. Plan rows come from the day's plan (the frozen snapshot of a past
-    day): `PlanRow {item_id, title, planned_minutes, minutes (the item's sessions that
-    day), done (a tick that day)}`, grouped by the project the line was planned under.
+- **Reports** (slices 1.2 and 1.4; reshaped for schema v11) read the same session rows
+  as `stats.table`: `all_work_minutes` is the range's minutes without projects
+  excluded from all work (`stats.get.totals.all_work_minutes`), and each goal's
+  `progress` reads the same sessions. Day, Week and Month are global and group goals
+  by horizon; Block and Horizon read one horizon's goals. `HorizonDay {id, name, day,
+  block, starts_in, length_days}` (as in `DaySummary`, at the report's day or range
+  end). CLI: `salah report day|week [YYYY-MM-DD]`, `salah report month [YYYY-MM]`,
+  `salah report block [N] --horizon H`, `salah report horizon --horizon H` (each
+  `--json`).
+  - `DayReport {day, available, horizon: DaySummary | null, horizons: [DayHorizon],
+    all_work_minutes}`. `available`: some horizon runs that day. `horizons` lists the
+    live horizons not ended before the day, in position order. `DayHorizon` =
+    `HorizonDay` + `running` (it runs that day: only then do its goals colour the day),
+    `colour`, `over` (the worst state of its day goals; null when it does not run or
+    nothing scores) and `goals: [GoalView]` (its day goals live that day, viewed at it).
   - `WeekReport {week (Monday), to (Sunday), available, days: [{date, colour, over}],
-    colours: ColourCounts, projects: [ProjectWeek], all_work: {minutes, goals}}`.
-    `available` is true once the earliest horizon has completed its first week (today ≥
-    its Day 8); the data is returned either way and clients hide the report until then.
-    `days` covers the week's running days through today. `ColourCounts {red, yellow,
-    green (over included), over, none}`. `ProjectWeek {membership_id, project, kind, horizons,
-    planned_minutes (plan lines of the project over the week's seven days), minutes,
-    sessions, distractions_per_hour, goals: [GoalView] (week goals), colours:
-    ColourCounts}`; a project's colour on a day is the worst state of its own day goals,
-    counted over its attached days so far.
-- **Month, Block and Horizon reports** (slice 1.4) follow the same rules: minutes are the
-  `stats.table` project rows over the same range, projects are those attached in the range
-  (one row per project; `membership_id` is its latest span in its first horizon),
-  colours count attached days through today. Month is global; Block and Horizon read one
-  horizon (its projects and spans only). CLI: `salah report month [YYYY-MM]`, `salah
-  report block [N] --horizon H`, `salah report horizon --horizon H` (each `--json`).
-  - `MonthReport {month ("YYYY-MM"), from, to, available, colours: ColourCounts, projects:
-    [ProjectMonth], all_work: {minutes, previous_minutes, change_minutes, goals}}`.
-    `available` once today ≥ the earliest Day 1 plus one calendar month. `ProjectMonth
-    {membership_id, project, kind, horizons, minutes, sessions, distractions_per_hour, previous_minutes (the whole
-    previous month), change_minutes (minutes − previous_minutes), goals: [GoalView] (month
-    goals of the project's scope), colours: ColourCounts}`.
+    colours: ColourCounts, horizons: [PeriodHorizon], all_work_minutes}`. `available` is
+    true once the earliest horizon has completed its first week (today ≥ its Day 8);
+    the data is returned either way and clients hide the report until then. `days`
+    covers the week's running days through today (the global day colour).
+    `ColourCounts {red, yellow, green (over included), over, none}`. `PeriodHorizon` =
+    `HorizonDay` + `colours: ColourCounts` (that horizon's own day colour over its
+    running days of the range through today) + `goals: [GoalView]` (its week goals;
+    month goals in the Month report), for each live horizon running on some day of the
+    range.
+  - `MonthReport {month ("YYYY-MM"), from, to, available, colours: ColourCounts,
+    horizons: [PeriodHorizon], all_work: {minutes, previous_minutes (the whole previous
+    month), change_minutes}}`. `available` once today ≥ the earliest Day 1 plus one
+    calendar month.
   - `Adherence` = `ColourCounts` + `scored` (red + yellow + green days) and
     `green_percent`, `yellow_percent`, `red_percent` (share of `scored`, one decimal; null
     when nothing scored). Days without a scoring goal are left out of the denominator and
-    counted in `none`.
+    counted in `none`. `StateCounts {red, yellow, green, over, none, paused}` counts a
+    goal's scored periods.
   - `BlockReport {horizon: HorizonView, block, from, to, available, adherence: Adherence
-    (the horizon's colour each running day: the day goals of its attached projects plus
-    all-work goals), projects: [ProjectBlock], all_work_minutes}`. Block k covers Days
+    (the horizon's colour each running day: its own day goals), goals: [GoalPeriods],
+    tests: [OutcomeTest], all_work_minutes}`. Block k covers Days
     `effective_block_days·(k−1)+1 … effective_block_days·k` of that horizon; `available`
-    once its block 1 has ended (today > its last day). When a horizon is shorter than its block size, its Block report covers its whole length. `ProjectBlock {membership_id, project, kind, minutes, sessions, hours
-    (minutes/60, one decimal), adherence, tests: [OutcomeTest]}`.
+    once its block 1 has ended (today > its last day). When a horizon is shorter than
+    its block size, its Block report covers its whole length. `GoalPeriods` = `GoalView`
+    + `periods: [{from, to, value, state, floor, target, ceiling}]` (its periods in the
+    block through today) + `counts: StateCounts`. `tests` are the outcome tests on the
+    horizon's projects.
   - `OutcomeTest {day, session_id, item_id, title, project_id, minutes, values: [{metric_id,
     name, unit, value}]}`: a finished live session on a task marked `outcome_test`, stored
     on the project, oldest first. Lists cover the report's range.
   - `HorizonReport {available (today ≥ its Day 1), horizon: HorizonView, checkpoints:
     [CheckpointView], adherence: [{block, from, to} + Adherence] (the horizon's colours per
-    block through today or its end), projects: [HorizonProject]}`; one entry per span,
-    open spans first, each in position order. `HorizonProject {membership_id, project,
-    kind, joined_on, left_on, adherence: [{block, from, to} + Adherence] (each block the
-    span has been attached in, over its days there through today), tests: [OutcomeTest]
-    (the span through today)}`.
+    block through today or its end), goals: [HorizonGoal], tests: [OutcomeTest]}`.
+    `HorizonGoal` = `GoalView` + `blocks: [{block, from, to} + StateCounts]` +
+    `counts: StateCounts` (each over the goal's periods through today).
 - **Checkpoint review** (per horizon). One review per horizon checkpoint covers all that
-  horizon's attached projects. `CheckpointReview {id, horizon_id, horizon_name,
-  checkpoint, date (of the checkpoint), final, day (the day it was held), note,
-  focus_project_id, focus_project: {id, name, color} | null, horizon_decision:
-  "renew"|"end"|null, renew_length_days, created_at, updated_at, deleted_at, version,
-  decisions: [{membership_id, project, decision, note}]}`. `adjust` only records the
-  decision (edit tiers with `goal.edit`). Per-project `end` and `replace` close the span
-  as `project.leave` does (`left_on` = yesterday, or `joined_on` when it began today); at
-  the final checkpoint on the date of Day L. At the final checkpoint `end` ends the
-  horizon on Day L (`ended_on`; its open spans close that day however late the review);
-  `renew` does the same and creates a successor horizon starting the next day with the
-  same name, outcome, interval, block length and position, length `renew_length_days`
-  (or open-ended with `renew_open`; default the old length), and the horizon's still-open
-  projects re-attached with the same kinds. The focus project is the horizon's latest
-  review's until the next. `checkpoint.edit` and `checkpoint.remove` change only the
-  review's record: spans it closed, the horizon it ended and a successor it created stay
-  (each is edited on its own); a removed review's checkpoint can be due again while the
+  horizon's goals. `CheckpointReview {id, horizon_id, horizon_name, checkpoint, date (of
+  the checkpoint), final, day (the day it was held), note, focus_project_id,
+  focus_project: {id, name, color} | null, horizon_decision: "renew"|"end"|null,
+  renew_length_days, created_at, updated_at, deleted_at, version, decisions:
+  [{goal_id, label (the goal's include labels or "All work"), kind, period, decision,
+  note, floor, target, ceiling}]}` (decisions in goal order). Per-goal decisions:
+  `keep` only records; `adjust` records and, with tiers, applies them like `goal.edit`
+  (from the current period); `end` and `replace` end the goal like `goal.end` (at the
+  final checkpoint on the date of Day L); the new goal of a `replace` is added
+  separately. At the final checkpoint `end` ends the horizon on Day L (`ended_on`; its
+  goals end that day however late the review); `renew` does the same and creates a
+  successor horizon starting the next day with the same name, outcome, interval, block
+  length and position, length `renew_length_days` (or open-ended with `renew_open`;
+  default the old length), and a copy of each goal still active after the decisions
+  (scope, current tiers, kind, measure), each starting on the first period start on or
+  after the successor's Day 1. The focus project is the horizon's latest review's until
+  the next. `checkpoint.edit` and `checkpoint.remove` change only the review's record:
+  goals it ended or adjusted, the horizon it ended and a successor it created stay (each
+  is edited on its own); a removed review's checkpoint can be due again while the
   horizon runs. CLI: `salah checkpoint [--horizon H] [--json]` (pending), `salah
-  checkpoint review --horizon H [--checkpoint N] [--decide PROJECT=DECISION[:NOTE] …]
-  [--horizon-decision renew|end] [--renew-length N | --renew-open] [--note TEXT] [--focus
-  PROJECT]` (default the latest due checkpoint), `salah checkpoint reviews [--horizon H]`,
-  `salah checkpoint edit REVIEW [--decide … | --clear-decisions] [--horizon-decision D |
-  --clear-horizon-decision] [--renew-length N] [--note T | --clear-note] [--focus P |
-  --clear-focus]`, `salah checkpoint remove|delete REVIEW`.
+  checkpoint review --horizon H [--checkpoint N] [--decide GOAL=DECISION[:NOTE] …]
+  [--tiers GOAL=FLOOR/TARGET/CEILING …] [--horizon-decision renew|end] [--renew-length
+  N | --renew-open] [--note TEXT] [--focus PROJECT]` (GOAL: goal id, unique prefix or
+  label; `--tiers` makes the decision `adjust`; default the latest due checkpoint),
+  `salah checkpoint reviews [--horizon H]`, `salah checkpoint edit REVIEW [--decide … |
+  --clear-decisions] [--horizon-decision D | --clear-horizon-decision] [--renew-length
+  N] [--note T | --clear-note] [--focus P | --clear-focus]`, `salah checkpoint
+  remove|delete REVIEW`.
   - `CheckpointPending {day, available (some checkpoint is due), horizons:
     [PendingHorizon]}`. `PendingHorizon {horizon: HorizonView, checkpoint (the latest due),
     date, final, passed: [checkpoint] (earlier due checkpoints this review passes),
-    decisions: [allowed per project], horizon_decisions: ["renew", "end"] at the final
-    checkpoint else [], previous: {checkpoint, date, review_id} | null, since, adherence:
-    Adherence (the horizon's colours in the window), focus, last_review: {id, checkpoint,
-    day} | null, projects: [PendingProject]}`. `PendingProject {membership_id, project,
-    kind, joined_on, adherence, minutes, sessions, tests: [OutcomeTest], previous_tests:
-    [OutcomeTest] (the window that ended at the previous checkpoint)}` for each open span.
-    The window runs from `since` (the day after the previous checkpoint, or Day 1)
-    through `date` (a project's from its `joined_on` when later); `minutes`/`sessions` are
-    the `stats.table` project row over it (summed over consecutive ranges when longer
-    than 730 days).
+    decisions: ["keep", "adjust", "end", "replace"], horizon_decisions: ["renew", "end"]
+    at the final checkpoint else [], previous: {checkpoint, date, review_id} | null,
+    since, adherence: Adherence (the horizon's colours in the window), focus,
+    last_review: {id, checkpoint, day} | null, goals: [PendingGoal], tests:
+    [OutcomeTest], previous_tests: [OutcomeTest] (the window that ended at the previous
+    checkpoint), all_work_minutes}`. `PendingGoal` = `GoalView` (its active goals) +
+    `counts: StateCounts` over the window. The window runs from `since` (the day after
+    the previous checkpoint, or Day 1) through `date`; tests are on the horizon's
+    projects.
 - Items carry `outcome_test` (default false): only a one-time task with a project
   may be marked; its sessions' values are outcome-test results and its minutes
   count toward the project as usual. CLI: `salah item add … --outcome-test`,
@@ -961,8 +952,8 @@ Notifications have no `id`:
 
 `changed` is an invalidation, not a patch: refetch `status.get` or `day.get`.
 `days` and `op_id` may be omitted; each scope is one of `items`, `sessions`,
-`projects`, `epics`, `resources`, `goals`, `reviews`, `horizon` (horizons and their
-member spans), `checkpoint_reviews`, `tags`, `metrics`, `marks`, `config`. The daemon emits these from its `data_version` watcher; a
+`projects`, `epics`, `resources`, `goals`, `reviews`, `horizon` (horizons),
+`checkpoint_reviews`, `tags`, `metrics`, `marks`, `config`. The daemon emits these from its `data_version` watcher; a
 notification may cover more than one commit observed in the same poll, so
 clients treat its `revision` as the newest state to fetch and de-duplicate by
 revision.

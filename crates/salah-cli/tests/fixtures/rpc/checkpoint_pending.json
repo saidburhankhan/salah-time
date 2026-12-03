@@ -1,5 +1,5 @@
 {
-  "id": 4,
+  "id": 5,
   "jsonrpc": "2.0",
   "result": {
     "available": true,
@@ -17,6 +17,7 @@
           "yellow": 0,
           "yellow_percent": 0.0
         },
+        "all_work_minutes": 0,
         "checkpoint": 40,
         "date": "2027-02-23",
         "decisions": [
@@ -27,6 +28,112 @@
         ],
         "final": true,
         "focus": null,
+        "goals": [
+          {
+            "ceiling": null,
+            "counts": {
+              "green": 0,
+              "none": 0,
+              "over": 0,
+              "paused": 0,
+              "red": 20,
+              "yellow": 0
+            },
+            "created_at": "2027-01-01T07:00:00Z",
+            "deleted_at": null,
+            "direction": "at_least",
+            "ends_on": null,
+            "epic_id": null,
+            "floor": 30.0,
+            "horizon_id": "<id:2>",
+            "horizon_name": "Career season",
+            "id": "<id:6>",
+            "item_id": null,
+            "kind": "growth",
+            "metric_id": null,
+            "paused": false,
+            "paused_project": null,
+            "period": "day",
+            "position": 2,
+            "progress": {
+              "from": "2027-02-23",
+              "state": "red",
+              "to": "2027-02-23",
+              "value": 0.0
+            },
+            "project_id": "<id:4>",
+            "scope": {
+              "all_work": false,
+              "exclude": [],
+              "include": [
+                {
+                  "id": "<id:4>",
+                  "kind": "project",
+                  "label": "Career",
+                  "project_id": "<id:4>"
+                }
+              ],
+              "shared": false
+            },
+            "scope_label": "Career",
+            "starts_on": "2027-01-01",
+            "target": 60.0,
+            "updated_at": "2027-01-01T07:00:00Z",
+            "version": 1
+          },
+          {
+            "ceiling": null,
+            "counts": {
+              "green": 0,
+              "none": 0,
+              "over": 0,
+              "paused": 0,
+              "red": 20,
+              "yellow": 0
+            },
+            "created_at": "2027-01-01T07:00:00Z",
+            "deleted_at": null,
+            "direction": "at_least",
+            "ends_on": null,
+            "epic_id": null,
+            "floor": 5.0,
+            "horizon_id": "<id:2>",
+            "horizon_name": "Career season",
+            "id": "<id:7>",
+            "item_id": null,
+            "kind": "growth",
+            "metric_id": null,
+            "paused": false,
+            "paused_project": null,
+            "period": "day",
+            "position": 3,
+            "progress": {
+              "from": "2027-02-23",
+              "state": "red",
+              "to": "2027-02-23",
+              "value": 0.0
+            },
+            "project_id": "<id:5>",
+            "scope": {
+              "all_work": false,
+              "exclude": [],
+              "include": [
+                {
+                  "id": "<id:5>",
+                  "kind": "project",
+                  "label": "Health",
+                  "project_id": "<id:5>"
+                }
+              ],
+              "shared": false
+            },
+            "scope_label": "Health",
+            "starts_on": "2027-01-01",
+            "target": 20.0,
+            "updated_at": "2027-01-01T07:00:00Z",
+            "version": 1
+          }
+        ],
         "horizon": {
           "block": 2,
           "block_days": 100,
@@ -38,12 +145,31 @@
           "effective_block_days": 40,
           "ended_on": null,
           "ends_on": "2027-02-23",
+          "goal_count": 2,
           "id": "<id:2>",
           "length_days": 40,
           "name": "Career season",
           "next_checkpoint": null,
           "outcome": null,
           "position": 1,
+          "projects": [
+            {
+              "color": "#4c8bf5",
+              "id": "<id:4>",
+              "name": "Career",
+              "via_goal_ids": [
+                "<id:6>"
+              ]
+            },
+            {
+              "color": "#4c8bf5",
+              "id": "<id:5>",
+              "name": "Health",
+              "via_goal_ids": [
+                "<id:7>"
+              ]
+            }
+          ],
           "start_day": "2027-01-15",
           "starts_in": null,
           "updated_at": "2027-01-01T07:00:00Z",
@@ -62,59 +188,9 @@
           "date": "2027-02-03",
           "review_id": null
         },
-        "projects": [
-          {
-            "adherence": {
-              "green": 0,
-              "green_percent": null,
-              "none": 20,
-              "over": 0,
-              "red": 0,
-              "red_percent": null,
-              "scored": 0,
-              "yellow": 0,
-              "yellow_percent": null
-            },
-            "joined_on": "2027-01-15",
-            "kind": "growth",
-            "membership_id": "<id:6>",
-            "minutes": 0,
-            "previous_tests": [],
-            "project": {
-              "color": "#4c8bf5",
-              "id": "<id:4>",
-              "name": "Career"
-            },
-            "sessions": 0,
-            "tests": []
-          },
-          {
-            "adherence": {
-              "green": 0,
-              "green_percent": 0.0,
-              "none": 0,
-              "over": 0,
-              "red": 20,
-              "red_percent": 100.0,
-              "scored": 20,
-              "yellow": 0,
-              "yellow_percent": 0.0
-            },
-            "joined_on": "2027-01-15",
-            "kind": "growth",
-            "membership_id": "<id:7>",
-            "minutes": 0,
-            "previous_tests": [],
-            "project": {
-              "color": "#4c8bf5",
-              "id": "<id:5>",
-              "name": "Health"
-            },
-            "sessions": 0,
-            "tests": []
-          }
-        ],
-        "since": "2027-02-04"
+        "previous_tests": [],
+        "since": "2027-02-04",
+        "tests": []
       }
     ]
   }

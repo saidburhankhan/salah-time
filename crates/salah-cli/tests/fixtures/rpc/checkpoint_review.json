@@ -1,5 +1,5 @@
 {
-  "id": 9,
+  "id": 12,
   "jsonrpc": "2.0",
   "result": {
     "changed": {
@@ -11,14 +11,15 @@
           "day": "2027-02-24",
           "decisions": [
             {
+              "ceiling": null,
               "decision": "keep",
-              "membership_id": "<id:6>",
+              "floor": null,
+              "goal_id": "<id:6>",
+              "kind": "growth",
+              "label": "Career",
               "note": null,
-              "project": {
-                "color": "#4c8bf5",
-                "id": "<id:4>",
-                "name": "Career"
-              }
+              "period": "day",
+              "target": null
             }
           ],
           "deleted_at": null,
@@ -45,7 +46,6 @@
       "horizons": [],
       "items": [],
       "marks": [],
-      "memberships": [],
       "metrics": [],
       "projects": [],
       "resources": [],
@@ -54,6 +54,6 @@
       "tags": []
     },
     "op_id": "r20",
-    "revision": 13
+    "revision": 12
   }
 }

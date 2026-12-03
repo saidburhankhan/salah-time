@@ -30,14 +30,16 @@ layer at a time.
 - **Sessions** are timed or logged work on a task, epic or project. A session
   can record metrics (focus, quality, distractions and custom metrics such as
   pages read), a main note and timed notes.
-- **Goals** set a day, week or month promise in minutes or in a metric, for all
-  work or for a project, epic or routine: a floor (bad-day minimum), a target and a
-  ceiling, scored red / yellow / green / over. Editing the tiers applies from the
-  current period and never rewrites the past.
-- **Horizon**: a shared day count (Day N, 100-day blocks). Projects join it as
-  long-term goals with their own length and checkpoints; the day colour and streak
-  come from their goals, and Day / Week / Month / Block / Horizon reports and
-  checkpoint reviews follow.
+- **Horizons** are long-term stretches ("Quran 1000", "Health", "Career season
+  100"), each with a start, a length or open end, its own Day N, blocks,
+  checkpoints and checkpoint reviews. Several run at once.
+- **Goals** live in a horizon and set a day, week or month promise in minutes or
+  in a metric, for all work or for the projects, epics and routines it counts: a
+  floor (bad-day minimum), a target and a ceiling, scored red / yellow / green /
+  over. Editing the tiers applies from the current period and never rewrites the
+  past. A horizon's projects come from its goals. The day colour and streak come
+  from the goals of the horizons running that day; Day / Week / Month / Block /
+  Horizon reports group goals by horizon.
 - **Resources** are notes, links and reminders attached to tasks and epics.
 
 ## Command line
@@ -66,6 +68,7 @@ salah day
 salah stats --days 30
 salah insights --json
 salah goal list
+salah horizon show "Quran 1000"
 salah review show
 ```
 

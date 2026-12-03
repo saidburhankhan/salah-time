@@ -12,6 +12,8 @@ use std::collections::HashMap;
 fn goal(row: &Row) -> rusqlite::Result<Goal> {
     Ok(Goal {
         id: row.get("id")?,
+        horizon_id: row.get("horizon_id")?,
+        kind: codec::get_optional_name(row, "kind")?,
         period: codec::get_name(row, "period")?,
         metric_id: row.get("metric_id")?,
         direction: codec::get_name(row, "direction")?,
@@ -274,15 +276,42 @@ impl Store {
             .collect())
     }
 
-    /// Whether another live goal with the same scope set, period and measure
-    /// still covers `from` (an active goal, or an ended one whose last period
-    /// reaches it), comparing its scope in force on `from`.
+    /// Live goals of a horizon in position order; with `include_ended`, ended
+    /// ones too.
+    pub fn horizon_goals(&self, horizon_id: &str, include_ended: bool) -> Result<Vec<Goal>, Error> {
+        self.goals(
+            "SELECT * FROM goals WHERE horizon_id=?1 AND deleted_at IS NULL
+             AND (?2 OR ends_on IS NULL) ORDER BY position,starts_on,id",
+            params![horizon_id, include_ended],
+        )
+    }
+
+    /// The number of live goals (ended ones included) of a horizon.
+    pub fn horizon_goal_count(&self, horizon_id: &str) -> Result<i64, Error> {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM goals WHERE horizon_id=?1 AND deleted_at IS NULL",
+                [horizon_id],
+                |r| r.get(0),
+            )
+            .map_err(codec::storage_error)
+    }
+
+    /// Whether another live goal of the same horizon with the same scope set,
+    /// period and measure still covers `from` (an active goal, or an ended one
+    /// whose last period reaches it), comparing its scope in force on `from`.
     pub fn goal_rule_taken(&self, g: &Goal, scope: &Scope, from: NaiveDate) -> Result<bool, Error> {
         Ok(self
             .goals(
-                "SELECT * FROM goals WHERE deleted_at IS NULL AND id<>?1
+                "SELECT * FROM goals WHERE deleted_at IS NULL AND id<>?1 AND horizon_id=?5
                 AND period=?2 AND metric_id IS ?3 AND (ends_on IS NULL OR ends_on>=?4)",
-                params![g.id, codec::name(&g.period), g.metric_id, codec::day(from)],
+                params![
+                    g.id,
+                    codec::name(&g.period),
+                    g.metric_id,
+                    codec::day(from),
+                    g.horizon_id
+                ],
             )?
             .iter()
             .any(|o| o.scope_at(from.max(o.starts_on)) == *scope))
@@ -464,13 +493,13 @@ impl WriteTx<'_> {
         if self.goal_rule_taken(g, &scope, g.starts_on)? {
             return Err(Error::validation(
                 "scope",
-                "a goal on this scope, period and measure already covers this period",
+                "a goal of this horizon on this scope, period and measure already covers this period",
             ));
         }
         self.execute(
-            "INSERT INTO goals (id, period, metric_id, direction, starts_on, position,
-                created_at, updated_at, version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, 1)",
+            "INSERT INTO goals (id, horizon_id, kind, period, metric_id, direction, starts_on,
+                position, created_at, updated_at, version)
+             VALUES (?1, ?8, ?9, ?2, ?3, ?4, ?5, ?6, ?7, ?7, 1)",
             params![
                 g.id,
                 codec::name(&g.period),
@@ -478,7 +507,9 @@ impl WriteTx<'_> {
                 codec::name(&g.direction),
                 codec::day(g.starts_on),
                 g.position,
-                codec::timestamp(g.created_at)
+                codec::timestamp(g.created_at),
+                g.horizon_id,
+                g.kind.as_ref().map(codec::name)
             ],
         )?;
         for t in &g.tiers {
@@ -554,8 +585,9 @@ impl WriteTx<'_> {
     }
 
     /// Writes (or replaces) the tier and/or scope of the period starting on
-    /// their `from_day` and bumps the goal's version so `changed.goals`
-    /// carries the edit. A scope change must keep the rule unique.
+    /// their `from_day`, stores `g.kind` and bumps the goal's version so
+    /// `changed.goals` carries the edit. A scope change must keep the rule
+    /// unique within the horizon.
     pub fn edit_goal(
         &self,
         g: &Goal,
@@ -571,15 +603,20 @@ impl WriteTx<'_> {
             if self.goal_rule_taken(g, &r.scope, r.from_day)? {
                 return Err(Error::validation(
                     "scope",
-                    "a goal on this scope, period and measure already covers this period",
+                    "a goal of this horizon on this scope, period and measure already covers this period",
                 ));
             }
             self.write_scope(g, r)?;
         }
         let (version, op) = self.next_version("goals", &g.id, g.deleted_at)?;
         self.execute(
-            "UPDATE goals SET updated_at=?2, version=?3 WHERE id=?1",
-            params![g.id, codec::timestamp(now), version],
+            "UPDATE goals SET updated_at=?2, version=?3, kind=?4 WHERE id=?1",
+            params![
+                g.id,
+                codec::timestamp(now),
+                version,
+                g.kind.as_ref().map(codec::name)
+            ],
         )?;
         self.log_change("goals", &g.id, op, version)
     }

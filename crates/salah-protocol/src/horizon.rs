@@ -1,4 +1,4 @@
-//! Horizons, projects attached to them, checkpoint reviews and the reports.
+//! Horizons (each containing its goals), checkpoint reviews and the reports.
 use crate::{
     dispatcher::{Call, Context, parse, to_value},
     error::RpcError,
@@ -9,9 +9,7 @@ use salah_core::{
     checkpoints::{self, NewReview, ReviewChanges},
     day,
     goals::parse_day,
-    horizon::{
-        self, HorizonChanges, MemberTarget, MembershipChanges, NewHorizon, NewMembership, Written,
-    },
+    horizon::{self, HorizonChanges, NewHorizon, Written},
     reports,
 };
 use serde::Deserialize;
@@ -29,7 +27,7 @@ struct List {
 struct Get {
     id: String,
     #[serde(default)]
-    include_left: bool,
+    include_ended: bool,
 }
 
 #[derive(Deserialize)]
@@ -68,35 +66,10 @@ struct Remove {
     expected_version: Option<i64>,
 }
 
-#[derive(Deserialize)]
-struct Join {
-    op_id: String,
-    #[serde(flatten)]
-    membership: NewMembership,
-}
-
-#[derive(Deserialize)]
-struct MembershipEdit {
-    op_id: String,
-    #[serde(flatten)]
-    target: MemberTarget,
-    expected_version: Option<i64>,
-    #[serde(flatten)]
-    changes: MembershipChanges,
-}
-
-#[derive(Deserialize)]
-struct Leave {
-    op_id: String,
-    #[serde(flatten)]
-    target: MemberTarget,
-    expected_version: Option<i64>,
-}
-
 fn changed(written: Written) -> Changed {
     Changed {
         horizons: written.horizons,
-        memberships: written.memberships,
+        goals: written.goals,
         deleted: written.removed,
         ..Changed::default()
     }
@@ -111,7 +84,7 @@ pub(crate) fn list(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcEr
 pub(crate) fn get(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
     let p: Get = parse(call.params)?;
     let today = day::current(&ctx.config.load()?, ctx.now())?;
-    to_value(horizon::get(ctx.store, &p.id, today, p.include_left)?)
+    to_value(horizon::get(ctx.store, &p.id, today, p.include_ended)?)
 }
 
 pub(crate) fn add(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
@@ -128,6 +101,7 @@ pub(crate) fn add(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcErr
 pub(crate) fn edit(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
     let p: Edit = parse(call.params)?;
     let now = ctx.now();
+    let today = day::current(&ctx.config.load()?, now)?;
     mutate(ctx.store, call.method, &p.op_id, |tx| {
         Ok(changed(horizon::edit(
             tx,
@@ -135,6 +109,7 @@ pub(crate) fn edit(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcEr
             p.changes.clone(),
             p.expected_version,
             now,
+            today,
         )?))
     })
 }
@@ -170,66 +145,6 @@ pub(crate) fn remove(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, Rpc
             p.expected_version,
             now,
         )?))
-    })
-}
-
-pub(crate) fn join(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
-    let p: Join = parse(call.params)?;
-    let (now, ids) = (ctx.now(), ctx.ids);
-    let today = day::current(&ctx.config.load()?, now)?;
-    mutate(ctx.store, call.method, &p.op_id, |tx| {
-        Ok(Changed {
-            memberships: vec![horizon::join(tx, p.membership.clone(), now, today, ids)?],
-            ..Changed::default()
-        })
-    })
-}
-
-pub(crate) fn membership_edit(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
-    let p: MembershipEdit = parse(call.params)?;
-    let now = ctx.now();
-    mutate(ctx.store, call.method, &p.op_id, |tx| {
-        Ok(Changed {
-            memberships: vec![horizon::edit_membership(
-                tx,
-                &p.target,
-                p.changes.clone(),
-                p.expected_version,
-                now,
-            )?],
-            ..Changed::default()
-        })
-    })
-}
-
-pub(crate) fn leave(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
-    let p: Leave = parse(call.params)?;
-    let now = ctx.now();
-    let today = day::current(&ctx.config.load()?, now)?;
-    mutate(ctx.store, call.method, &p.op_id, |tx| {
-        Ok(changed(horizon::leave(
-            tx,
-            &p.target,
-            p.expected_version,
-            now,
-            today,
-        )?))
-    })
-}
-
-pub(crate) fn membership_remove(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
-    let p: Leave = parse(call.params)?;
-    let now = ctx.now();
-    mutate(ctx.store, call.method, &p.op_id, |tx| {
-        Ok(Changed {
-            deleted: vec![horizon::remove_membership(
-                tx,
-                &p.target,
-                p.expected_version,
-                now,
-            )?],
-            ..Changed::default()
-        })
     })
 }
 
@@ -287,7 +202,7 @@ pub(crate) fn colours(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, Rp
     let today = day::current(&config, ctx.now())?;
     let from = parse_day("from", &p.from)?;
     let to = parse_day("to", &p.to)?;
-    to_value(reports::colours(ctx.store, &config, from, to, today)?)
+    to_value(reports::colours(ctx.store, from, to, today)?)
 }
 
 #[derive(Deserialize)]

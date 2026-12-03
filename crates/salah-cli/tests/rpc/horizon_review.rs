@@ -23,6 +23,19 @@ fn checkpoint_dates(rpc: &mut Session, id: &str) -> Vec<(u64, String)> {
         .collect()
 }
 
+/// The goal of `horizon` among `goals.list` that counts `project`.
+fn goal_of(rpc: &mut Session, horizon: &str, project: &str) -> String {
+    good(rpc, "goals.list", json!({"include_ended":true}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["horizon_id"] == horizon && g["project_id"] == project)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
 #[test]
 fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
     let h = Harness::new();
@@ -39,22 +52,23 @@ fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
         ));
     }
     let (quran, career, health) = (&projects[0], &projects[1], &projects[2]);
-    for (op, hz, project) in [
-        ("a1", &quran_h, quran),
-        ("a2", &career_h, career),
-        ("a3", &quran_h, health),
-        ("a4", &career_h, health),
+    // Each horizon has its own goals; the Health rule exists in both.
+    for (op, hz, project, floor, target) in [
+        ("g1", &quran_h, quran, 15, 60),
+        ("g2", &quran_h, health, 10, 30),
+        ("g3", &career_h, career, 30, 60),
+        ("g4", &career_h, health, 5, 20),
     ] {
         good(
             &mut rpc,
-            "project.join",
-            json!({"op_id":op,"horizon_id":hz,"project_id":project,"kind":"growth"}),
+            "goal.add",
+            json!({"op_id":op,"horizon_id":hz,"kind":"growth","project_id":project,
+                   "period":"day","floor":floor,"target":target}),
         );
     }
-    good(
-        &mut rpc,
-        "goal.add",
-        json!({"op_id":"g","project_id":health,"period":"day","floor":10,"target":30}),
+    let (career_goal, career_health) = (
+        goal_of(&mut rpc, &career_h, career),
+        goal_of(&mut rpc, &career_h, health),
     );
     // Separate Day N and checkpoints.
     let status = good(&mut rpc, "status.get", json!({}));
@@ -62,13 +76,20 @@ fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|h| (h["name"].clone(), h["day"].clone(), h["starts_in"].clone()))
+        .map(|h| {
+            (
+                h["name"].clone(),
+                h["day"].clone(),
+                h["starts_in"].clone(),
+                h["goal_count"].clone(),
+            )
+        })
         .collect();
     assert_eq!(
         days,
         [
-            (json!("Quran 1000"), json!(1), Value::Null),
-            (json!("Career season"), Value::Null, json!(14)),
+            (json!("Quran 1000"), json!(1), Value::Null, json!(2)),
+            (json!("Career season"), Value::Null, json!(14), json!(2)),
         ]
     );
     assert_eq!(
@@ -103,22 +124,44 @@ fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
     assert_eq!(status["horizons"][1]["day"], 41);
     assert_eq!(status["horizons"][0]["checkpoints_due"], 0);
     assert_eq!(status["horizons"][1]["checkpoints_due"], 2);
-    // A project attached to both horizons is listed and coloured once.
+    // Each horizon colours its days with its own goals only.
     let week = good(&mut rpc, "report.week", json!({"week":"2027-01-20"}));
-    let health_rows: Vec<_> = week["projects"]
+    let colours: Vec<_> = week["horizons"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|p| p["project"]["id"] == *health)
+        .map(|h| (h["id"].clone(), h["colours"]["red"].clone()))
         .collect();
-    assert_eq!(health_rows.len(), 1);
-    assert_eq!(health_rows[0]["horizons"].as_array().unwrap().len(), 2);
     assert_eq!(
-        (
-            &health_rows[0]["colours"]["green"],
-            &health_rows[0]["colours"]["red"]
-        ),
-        (&json!(1), &json!(6))
+        colours,
+        [(json!(quran_h), json!(7)), (json!(career_h), json!(7))]
+    );
+    let day = good(&mut rpc, "report.day", json!({"day":"2027-01-20"}));
+    let per_horizon: Vec<_> = day["horizons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| {
+            h["goals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|g| (g["horizon_id"].clone(), g["progress"]["state"].clone()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(
+        per_horizon,
+        [
+            vec![
+                (json!(quran_h), json!("red")),
+                (json!(quran_h), json!("green"))
+            ],
+            vec![
+                (json!(career_h), json!("red")),
+                (json!(career_h), json!("green"))
+            ],
+        ]
     );
     let mut fixtures = Fixtures::with_ids(&[&quran_h, &career_h, quran, career, health]);
     let pending = fixtures.check(
@@ -143,6 +186,13 @@ fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
         pending["horizons"][0]["horizon_decisions"],
         json!(["renew", "end"])
     );
+    let pending_goals: Vec<_> = pending["horizons"][0]["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(pending_goals, [career_goal.clone(), career_health.clone()]);
     assert_eq!(
         good(
             &mut rpc,
@@ -151,17 +201,6 @@ fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
         )["available"],
         false
     );
-    let spans = good(&mut rpc, "horizon.get", json!({"id":career_h}))["members"].clone();
-    let span = |project: &str| {
-        spans
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|m| m["project_id"] == project)
-            .unwrap()["id"]
-            .clone()
-    };
-    let (career_span, health_span) = (span(career), span(health));
     // The intermediate checkpoint takes no horizon decision; Quran has none due.
     bad(
         &mut rpc,
@@ -177,13 +216,31 @@ fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
         "validation",
         Some("checkpoint"),
     );
+    // A decision names a goal of that horizon; tiers go with adjust only.
+    let quran_goal = goal_of(&mut rpc, &quran_h, quran);
+    bad(
+        &mut rpc,
+        "checkpoint.review",
+        json!({"op_id":"r0c","horizon_id":career_h,"checkpoint":20,
+               "decisions":[{"goal_id":quran_goal,"decision":"keep"}]}),
+        "not_found",
+        None,
+    );
+    bad(
+        &mut rpc,
+        "checkpoint.review",
+        json!({"op_id":"r0d","horizon_id":career_h,"checkpoint":20,
+               "decisions":[{"goal_id":career_goal,"decision":"keep","target":90}]}),
+        "validation",
+        Some("decisions"),
+    );
     let first = fixtures.check(
         "checkpoint_review",
         rpc.request(
             "checkpoint.review",
             json!({"op_id":"r20","horizon_id":career_h,"checkpoint":20,
                    "note":"Steady","focus_project_id":career,
-                   "decisions":[{"membership_id":career_span,"decision":"keep"}]}),
+                   "decisions":[{"goal_id":career_goal,"decision":"keep"}]}),
         ),
     );
     let first_id = first["changed"]["checkpoint_reviews"][0]["id"].clone();
@@ -195,12 +252,19 @@ fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
         "validation",
         Some("horizon_decision"),
     );
-    let renewed = good(
-        &mut rpc,
-        "checkpoint.review",
-        json!({"op_id":"r40","horizon_id":career_h,"checkpoint":40,
-               "horizon_decision":"renew","renew_length_days":60,
-               "decisions":[{"membership_id":health_span,"decision":"end"}]}),
+    // Renew with Career adjusted (new tiers) and Health ended: the successor
+    // starts with a copy of the Career goal only, at its new tiers.
+    let renewed = fixtures.check(
+        "checkpoint_review_renew",
+        rpc.request(
+            "checkpoint.review",
+            json!({"op_id":"r40","horizon_id":career_h,"checkpoint":40,
+                   "horizon_decision":"renew","renew_length_days":60,
+                   "decisions":[
+                       {"goal_id":career_health,"decision":"end"},
+                       {"goal_id":career_goal,"decision":"adjust","floor":45,"target":90,
+                        "note":"Harder"}]}),
+        ),
     );
     let horizons = renewed["changed"]["horizons"].as_array().unwrap();
     assert_eq!(
@@ -216,19 +280,51 @@ fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
         ),
         (&json!("Career season"), &json!("2027-02-24"), &json!(60))
     );
+    let decided = &renewed["changed"]["checkpoint_reviews"][0]["decisions"];
+    assert_eq!(decided[0]["goal_id"], career_goal.as_str());
+    assert_eq!(decided[0]["target"], 90.0);
     let next = good(&mut rpc, "horizon.get", json!({"id":successor}));
-    let members: Vec<_> = next["members"]
+    let copies: Vec<_> = next["goals"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|m| (m["project_id"].clone(), m["joined_on"].clone()))
+        .map(|g| {
+            (
+                g["project_id"].clone(),
+                g["kind"].clone(),
+                g["floor"].clone(),
+                g["target"].clone(),
+                g["starts_on"].clone(),
+                g["horizon_name"].clone(),
+            )
+        })
         .collect();
     assert_eq!(
-        members,
-        [(json!(career), json!("2027-02-24"))],
-        "Health ended; Career is carried"
+        copies,
+        [(
+            json!(career),
+            json!("growth"),
+            json!(45.0),
+            json!(90.0),
+            json!("2027-02-24"),
+            json!("Career season")
+        )],
+        "Health ended; Career is carried with its new tiers"
     );
     assert_eq!(next["horizon"]["day"], 1);
+    // The old horizon's goals ended with it.
+    let old = good(
+        &mut rpc,
+        "horizon.get",
+        json!({"id":career_h,"include_ended":true}),
+    );
+    assert!(
+        old["goals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|g| g["ends_on"] == "2027-02-23")
+    );
     // Reviews stay per horizon.
     assert_eq!(
         good(
@@ -250,7 +346,7 @@ fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
         rpc.request(
             "checkpoint.edit",
             json!({"op_id":"e1","id":first_id,"note":"Kept going","focus_project_id":null,
-                   "decisions":[{"membership_id":career_span,"decision":"adjust","note":"More reading"}],
+                   "decisions":[{"goal_id":career_goal,"decision":"adjust","note":"More reading"}],
                    "expected_version":1}),
         ),
     );
@@ -320,7 +416,7 @@ fn edits_after_a_review_keep_due_reads_consistent_and_end_closes_the_horizon() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, "2031-01-01T12:00:00+05:00");
     let hz = add_horizon(&mut rpc, "h", "Quran 1000", "2031-01-01", Some(1000));
-    let mut spans = Vec::new();
+    let mut goals = Vec::new();
     for name in ["Quran", "Health"] {
         let project = added(
             &mut rpc,
@@ -328,12 +424,12 @@ fn edits_after_a_review_keep_due_reads_consistent_and_end_closes_the_horizon() {
             "projects",
             json!({"op_id":format!("p{name}"),"name":name}),
         );
-        spans.push(added(
+        goals.push(added(
             &mut rpc,
-            "project.join",
-            "memberships",
-            json!({"op_id":format!("j{name}"),"horizon_id":hz,"project_id":project,
-                   "kind":"growth"}),
+            "goal.add",
+            "goals",
+            json!({"op_id":format!("g{name}"),"horizon_id":hz,"project_id":project,
+                   "period":"day","target":30}),
         ));
     }
     // Day 100 (2031-04-10): checkpoint 100 is reviewed.
@@ -342,7 +438,7 @@ fn edits_after_a_review_keep_due_reads_consistent_and_end_closes_the_horizon() {
         &mut rpc,
         "checkpoint.review",
         json!({"op_id":"r100","horizon_id":hz,"checkpoint":100,
-               "decisions":[{"membership_id":spans[0],"decision":"keep"}]}),
+               "decisions":[{"goal_id":goals[0],"decision":"keep"}]}),
     );
     assert_eq!(due_everywhere(&mut rpc, &hz), (vec![], vec![], json!(0)));
     // Day 152 (2031-06-01): edits are always allowed. Every 30 days: 120 and
@@ -394,26 +490,27 @@ fn edits_after_a_review_keep_due_reads_consistent_and_end_closes_the_horizon() {
         ]
     );
     // Ended at the final checkpoint, however late: the horizon and its
-    // projects close on Day 50.
+    // goals end on Day 50.
     let ended = good(
         &mut rpc,
         "checkpoint.review",
         json!({"op_id":"r50","horizon_id":hz,"checkpoint":50,"horizon_decision":"end",
-               "decisions":[{"membership_id":spans[0],"decision":"end"}]}),
+               "decisions":[{"goal_id":goals[0],"decision":"end"}]}),
     );
     assert_eq!(ended["changed"]["horizons"][0]["ended_on"], "2031-02-19");
-    let left: Vec<_> = ended["changed"]["memberships"]
+    let left: Vec<_> = ended["changed"]["goals"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|m| m["left_on"].clone())
+        .map(|g| g["ends_on"].clone())
         .collect();
     assert_eq!(left, [json!("2031-02-19"), json!("2031-02-19")]);
     assert_eq!(ended["changed"]["horizons"].as_array().unwrap().len(), 1);
     let status = good(&mut rpc, "status.get", json!({}));
     assert_eq!(status["horizons"], json!([]));
     assert_eq!(status["checkpoints_due"], 0);
-    // An intermediate end closes the project yesterday.
+    // An intermediate replace ends the goal like `goal.end` (its last full
+    // period); the new goal is added separately.
     let other = add_horizon(&mut rpc, "h2", "Short", "2031-05-01", Some(20));
     let project = added(
         &mut rpc,
@@ -421,20 +518,24 @@ fn edits_after_a_review_keep_due_reads_consistent_and_end_closes_the_horizon() {
         "projects",
         json!({"op_id":"p3","name":"Walk"}),
     );
-    let span = added(
+    drop(rpc);
+    let mut rpc = Session::open(&h, "2031-05-20T12:00:00+05:00");
+    let walk = added(
         &mut rpc,
-        "project.join",
-        "memberships",
-        json!({"op_id":"j3","horizon_id":other,"project_id":project,"kind":"process",
-               "joined_on":"2031-05-01"}),
+        "goal.add",
+        "goals",
+        json!({"op_id":"g3","horizon_id":other,"kind":"process","project_id":project,
+               "period":"day","target":20}),
     );
+    drop(rpc);
+    let mut rpc = Session::open(&h, "2031-06-01T12:00:00+05:00");
     let closed = good(
         &mut rpc,
         "checkpoint.review",
         json!({"op_id":"r10","horizon_id":other,"checkpoint":10,
-               "decisions":[{"membership_id":span,"decision":"replace"}]}),
+               "decisions":[{"goal_id":walk,"decision":"replace"}]}),
     );
-    assert_eq!(closed["changed"]["memberships"][0]["left_on"], "2031-05-31");
+    assert_eq!(closed["changed"]["goals"][0]["ends_on"], "2031-05-31");
 }
 
 #[test]
@@ -466,33 +567,26 @@ fn month_block_and_horizon_reports_match_fixtures_and_stats_table() {
         "projects",
         json!({"op_id":"k","name":"KillingTime","color":"#aa3333","in_all_work":false}),
     );
-    good(
-        &mut rpc,
-        "project.join",
-        json!({"op_id":"j1","horizon_id":hz,"project_id":quran,"kind":"growth"}),
-    );
-    good(
-        &mut rpc,
-        "project.join",
-        json!({"op_id":"j2","horizon_id":hz,"project_id":killing,"kind":"limit"}),
-    );
     for (op, params) in [
         (
             "g1",
-            json!({"project_id":quran,"period":"day","floor":15,"target":60}),
+            json!({"kind":"growth","project_id":quran,"period":"day","floor":15,"target":60}),
         ),
         (
             "g2",
-            json!({"project_id":killing,"period":"day","direction":"at_most","target":30,"ceiling":60}),
+            json!({"kind":"limit","project_id":killing,"period":"day","direction":"at_most",
+                   "target":30,"ceiling":60}),
         ),
         (
             "g3",
-            json!({"project_id":quran,"period":"month","floor":600,"target":1200}),
+            json!({"kind":"growth","project_id":quran,"period":"month","floor":600,
+                   "target":1200}),
         ),
         ("g4", json!({"period":"month","target":3000})),
     ] {
         let mut params = params;
         params["op_id"] = json!(op);
+        params["horizon_id"] = json!(hz);
         good(&mut rpc, "goal.add", params);
     }
     let score = added(
@@ -552,33 +646,18 @@ fn month_block_and_horizon_reports_match_fixtures_and_stats_table() {
         )
     );
     assert_eq!(month["available"], true);
-    let names: Vec<_> = month["projects"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| p["project"]["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(names, ["Quran", "KillingTime"], "Work is not a member");
-    for p in month["projects"].as_array().unwrap() {
-        let id = p["project"]["id"].as_str().unwrap();
-        assert_eq!(
-            p["minutes"],
-            table_minutes(&mut rpc, "2031-05-01", "2031-05-31", id)
-        );
-        assert_eq!(
-            p["previous_minutes"],
-            table_minutes(&mut rpc, "2031-04-01", "2031-04-30", id)
-        );
-    }
-    let q = &month["projects"][0];
+    let horizons = month["horizons"].as_array().unwrap();
+    assert_eq!(horizons.len(), 1);
+    let goals = horizons[0]["goals"].as_array().unwrap();
+    assert_eq!(goals.len(), 2, "its month goals");
     assert_eq!(
-        (&q["minutes"], &q["previous_minutes"]),
-        (&json!(110), &json!(90))
+        goals[0]["progress"]["value"],
+        json!(table_minutes(&mut rpc, "2031-05-01", "2031-05-31", &quran).as_f64())
     );
-    assert_eq!(q["change_minutes"], 20);
-    assert_eq!(q["goals"][0]["progress"]["value"], 110.0);
-    assert_eq!(q["goals"][0]["progress"]["state"], "red");
-    assert_eq!(q["colours"]["green"], 1, "05-12 reached 60");
+    assert_eq!(goals[0]["progress"]["value"], 110.0);
+    assert_eq!(goals[0]["progress"]["state"], "red");
+    assert_eq!(goals[0]["kind"], "growth");
+    assert_eq!(horizons[0]["colours"]["green"], 1, "05-12 reached 60");
     let stats = good(
         &mut rpc,
         "stats.get",
@@ -589,7 +668,8 @@ fn month_block_and_horizon_reports_match_fixtures_and_stats_table() {
         stats["totals"]["all_work_minutes"]
     );
     assert_eq!(month["all_work"]["minutes"], 350, "KillingTime is excluded");
-    assert_eq!(month["all_work"]["goals"][0]["progress"]["value"], 350.0);
+    assert_eq!(month["all_work"]["previous_minutes"], 90);
+    assert_eq!(goals[1]["progress"]["value"], 350.0);
 
     // Block 3 of 30 days: 2031-04-30 .. 2031-05-29.
     let block = fixtures.check(
@@ -610,26 +690,24 @@ fn month_block_and_horizon_reports_match_fixtures_and_stats_table() {
             &json!(true)
         )
     );
-    for p in block["projects"].as_array().unwrap() {
-        let id = p["project"]["id"].as_str().unwrap();
-        assert_eq!(
-            p["minutes"],
-            table_minutes(&mut rpc, "2031-04-30", "2031-05-29", id)
-        );
-    }
-    let q = &block["projects"][0];
-    assert_eq!(q["hours"], 1.8);
-    assert_eq!(q["tests"][0]["title"], "Block test");
-    assert_eq!(q["tests"][0]["values"][0]["value"], 8.0);
+    let goals = block["goals"].as_array().unwrap();
+    assert_eq!(goals.len(), 4);
+    assert_eq!(block["tests"][0]["title"], "Block test");
+    assert_eq!(block["tests"][0]["values"][0]["value"], 8.0);
     // 15 days so far: 05-02 yellow, 05-12 green, today 05-14 yellow, the rest red.
-    let a = &q["adherence"];
+    let c = &goals[0]["counts"];
+    assert_eq!(
+        (&c["green"], &c["yellow"], &c["red"]),
+        (&json!(1), &json!(2), &json!(12))
+    );
+    let k = &goals[1]["counts"];
+    assert_eq!((&k["yellow"], &k["green"]), (&json!(1), &json!(14)));
+    // The horizon's own day colours: the worst of both goals each day.
+    let a = &block["adherence"];
     assert_eq!(
         (&a["green"], &a["yellow"], &a["red"], &a["scored"]),
         (&json!(1), &json!(2), &json!(12), &json!(15))
     );
-    assert_eq!(a["red_percent"], 80.0);
-    let k = &block["projects"][1]["adherence"];
-    assert_eq!((&k["yellow"], &k["green"]), (&json!(1), &json!(14)));
     let first = good(&mut rpc, "report.block", json!({"horizon_id":hz,"block":1}));
     assert_eq!(
         (&first["from"], &first["to"]),
@@ -669,8 +747,8 @@ fn month_block_and_horizon_reports_match_fixtures_and_stats_table() {
         ),
         (&json!(75), &json!(100))
     );
-    let q = &horizon["projects"][0];
-    let blocks: Vec<_> = q["adherence"]
+    let q = &horizon["goals"][0];
+    let blocks: Vec<_> = q["blocks"]
         .as_array()
         .unwrap()
         .iter()
@@ -684,7 +762,8 @@ fn month_block_and_horizon_reports_match_fixtures_and_stats_table() {
         .map(|c| c["checkpoint"].as_i64().unwrap())
         .collect();
     assert_eq!(checkpoints, [30, 60, 90, 100]);
-    assert_eq!(q["tests"].as_array().unwrap().len(), 1);
+    assert_eq!(horizon["tests"].as_array().unwrap().len(), 1);
+    assert_eq!(horizon["goals"].as_array().unwrap().len(), 4);
     assert_eq!(horizon["adherence"].as_array().unwrap().len(), 3);
 
     // A horizon in its first month offers neither report yet; Horizon from Day 1.

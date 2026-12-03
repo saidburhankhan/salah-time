@@ -331,15 +331,15 @@ pub fn notes(local: &mut Local<'_>, command: NotesCommand) -> Result<(), String>
 
 #[derive(Subcommand)]
 pub enum ReportCommand {
-    /// Each attached project's day: minutes against its day goals, planned vs done
+    /// Each horizon's day: its day goals against floor / standard / ceiling
     Day(ReportArgs),
-    /// Each attached project's week: planned vs done, week goals, day colours
+    /// Each horizon's week: its day colours and week goals
     Week(ReportArgs),
-    /// Each attached project's month: totals, trend, month goals, day colours
+    /// Each horizon's month: its day colours and month goals, all-work trend
     Month(MonthArgs),
-    /// One block of a horizon: % green/yellow/red days, hours, outcome tests
+    /// One block of a horizon: % green/yellow/red days, its goals, outcome tests
     Block(BlockArgs),
-    /// One whole horizon: checkpoints, adherence per block, projects and tests
+    /// One whole horizon: checkpoints, adherence per block, its goals and tests
     Horizon(HorizonReportArgs),
 }
 

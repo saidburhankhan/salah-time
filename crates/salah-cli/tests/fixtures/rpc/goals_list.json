@@ -10,8 +10,11 @@
       "ends_on": null,
       "epic_id": null,
       "floor": null,
-      "id": "<id:1>",
+      "horizon_id": "<id:1>",
+      "horizon_name": "Goals",
+      "id": "<id:2>",
       "item_id": null,
+      "kind": null,
       "metric_id": null,
       "paused": false,
       "paused_project": null,
@@ -44,8 +47,11 @@
       "ends_on": null,
       "epic_id": null,
       "floor": null,
-      "id": "<id:2>",
+      "horizon_id": "<id:1>",
+      "horizon_name": "Goals",
+      "id": "<id:3>",
       "item_id": null,
+      "kind": null,
       "metric_id": null,
       "paused": false,
       "paused_project": null,
@@ -57,16 +63,16 @@
         "to": "2031-05-14",
         "value": 50.0
       },
-      "project_id": "<id:3>",
+      "project_id": "<id:4>",
       "scope": {
         "all_work": false,
         "exclude": [],
         "include": [
           {
-            "id": "<id:3>",
+            "id": "<id:4>",
             "kind": "project",
             "label": "Study",
-            "project_id": "<id:3>"
+            "project_id": "<id:4>"
           }
         ],
         "shared": false
@@ -83,10 +89,13 @@
       "deleted_at": null,
       "direction": "at_least",
       "ends_on": null,
-      "epic_id": "<id:4>",
+      "epic_id": "<id:5>",
       "floor": null,
-      "id": "<id:5>",
+      "horizon_id": "<id:1>",
+      "horizon_name": "Goals",
+      "id": "<id:6>",
       "item_id": null,
+      "kind": null,
       "metric_id": null,
       "paused": false,
       "paused_project": null,
@@ -104,10 +113,10 @@
         "exclude": [],
         "include": [
           {
-            "id": "<id:4>",
+            "id": "<id:5>",
             "kind": "epic",
             "label": "Book",
-            "project_id": "<id:3>"
+            "project_id": "<id:4>"
           }
         ],
         "shared": false
@@ -126,8 +135,11 @@
       "ends_on": null,
       "epic_id": null,
       "floor": null,
-      "id": "<id:6>",
-      "item_id": "<id:7>",
+      "horizon_id": "<id:1>",
+      "horizon_name": "Goals",
+      "id": "<id:7>",
+      "item_id": "<id:8>",
+      "kind": null,
       "metric_id": null,
       "paused": false,
       "paused_project": null,
@@ -145,10 +157,10 @@
         "exclude": [],
         "include": [
           {
-            "id": "<id:7>",
+            "id": "<id:8>",
             "kind": "routine",
             "label": "Read",
-            "project_id": "<id:3>"
+            "project_id": "<id:4>"
           }
         ],
         "shared": false
@@ -167,8 +179,11 @@
       "ends_on": null,
       "epic_id": null,
       "floor": null,
-      "id": "<id:8>",
+      "horizon_id": "<id:1>",
+      "horizon_name": "Goals",
+      "id": "<id:9>",
       "item_id": null,
+      "kind": null,
       "metric_id": "focus",
       "paused": false,
       "paused_project": null,
@@ -201,8 +216,11 @@
       "ends_on": null,
       "epic_id": null,
       "floor": null,
-      "id": "<id:9>",
+      "horizon_id": "<id:1>",
+      "horizon_name": "Goals",
+      "id": "<id:10>",
       "item_id": null,
+      "kind": null,
       "metric_id": "distractions",
       "paused": false,
       "paused_project": null,
@@ -214,16 +232,16 @@
         "to": "2031-05-18",
         "value": 3.0
       },
-      "project_id": "<id:3>",
+      "project_id": "<id:4>",
       "scope": {
         "all_work": false,
         "exclude": [],
         "include": [
           {
-            "id": "<id:3>",
+            "id": "<id:4>",
             "kind": "project",
             "label": "Study",
-            "project_id": "<id:3>"
+            "project_id": "<id:4>"
           }
         ],
         "shared": false

@@ -4,6 +4,7 @@ use rusqlite::{Connection, types::Value};
 use std::{fs, path::PathBuf};
 
 mod goal_scopes;
+mod goals_in_horizons;
 mod horizon;
 mod many_horizons;
 mod phase3;
@@ -175,9 +176,9 @@ fn fresh_database_runs_all_steps_and_skips_the_empty_version_zero_backup() {
 
     let store = Store::open(&db.path).unwrap();
     assert_eq!(store.version().unwrap(), crate::schema_version());
-    let v7 = db.backup(7);
-    assert!(v7.table_exists(None, "project_pauses").unwrap());
-    assert!(!v7.table_exists(None, "horizons").unwrap());
+    let v8 = db.backup(8);
+    assert!(v8.table_exists(None, "horizons").unwrap());
+    assert!(!v8.table_exists(None, "goal_scope").unwrap());
     check_integrity(&store.conn);
     let paths = db.backups();
     assert_eq!(paths.len(), 3);
@@ -185,7 +186,9 @@ fn fresh_database_runs_all_steps_and_skips_the_empty_version_zero_backup() {
         .iter()
         .map(|path| user_version(&Connection::open(path).unwrap()).unwrap())
         .collect();
-    assert_eq!(versions, [7, 8, 9]);
+    let mut versions = versions;
+    versions.sort_unstable();
+    assert_eq!(versions, [8, 9, 10]);
     drop(Store::open(&db.path).unwrap());
     assert_eq!(db.backups(), paths);
 }

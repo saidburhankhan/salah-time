@@ -89,7 +89,7 @@ pub fn get(store: &Store, week: NaiveDate, today: NaiveDate) -> Result<Review, E
         let mut by_project = store.assignment_minutes(&scope, AssignmentGroup::Project)?;
         let mut by_epic = store.assignment_minutes(&scope, AssignmentGroup::Epic)?;
         let mut goals_met = goals::reached_between(store, week, end.min(today))?;
-        let mut goal_periods = goals::periods_between(store, week, end, today)?;
+        let mut goal_periods = goals::periods_between(store, None, week, end, today)?;
         let goals_count = goal_periods.len();
         let excluded = store.excluded_from_all_work()?;
         let all_work_minutes = by_project

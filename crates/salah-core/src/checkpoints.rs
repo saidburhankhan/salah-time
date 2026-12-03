@@ -1,19 +1,22 @@
-//! Checkpoint reviews: one review per horizon checkpoint covers every project
-//! attached to that horizon, with a note, the focus project until the next
-//! review and, at the final checkpoint, the horizon decision (`renew` starts
-//! a successor horizon the next day; `end` ends it on its last day).
+//! Checkpoint reviews: one review per horizon checkpoint decides about each
+//! goal of that horizon (`keep` / `adjust` / `end` / `replace`), with a note,
+//! the focus project until the next review and, at the final checkpoint, the
+//! horizon decision (`renew` starts a successor horizon the next day with
+//! copies of the active goals; `end` ends it on its last day).
 use crate::{
     Store, WriteTx,
     config::Config,
+    goals::{self, GoalEdit, StateCounts, Tiers},
     guard::{ensure_version, not_found},
-    horizon::{self, HorizonView, ProjectRef, Settle, Written, due_for, horizon_view, project_ref},
-    reports::{Adherence, DayColours, Minutes},
+    horizon::{self, HorizonView, ProjectRef, Written, due_for, horizon_view, project_ref},
+    reports::{Adherence, DayColours, Minutes, horizon_tests},
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use salah_domain::{
     error::Error,
+    goal::{Goal, GoalView, Period},
     horizon::{
-        CheckpointDecision, CheckpointReview, Decision, Horizon, HorizonDecision, Kind, Membership,
+        CheckpointDecision, CheckpointReview, Decision, Horizon, HorizonDecision, Kind,
         OutcomeTest, REVIEW_NOTE_MAX, validate_length,
     },
     runtime::IdGenerator,
@@ -21,13 +24,30 @@ use salah_domain::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// A recorded decision with its project.
+/// A recorded decision with its goal: the goal's label (its include list,
+/// or "All work"), kind and period, and the tiers an `adjust` applied.
 #[derive(Clone, Debug, Serialize)]
 pub struct DecisionView {
-    pub membership_id: String,
-    pub project: ProjectRef,
+    pub goal_id: String,
+    pub label: String,
+    pub kind: Option<Kind>,
+    pub period: Period,
     pub decision: Decision,
     pub note: Option<String>,
+    pub floor: Option<f64>,
+    pub target: Option<f64>,
+    pub ceiling: Option<f64>,
+}
+
+/// A goal's label: its include labels joined with " + ", or "All work".
+fn goal_label(store: &Store, g: &Goal) -> Result<String, Error> {
+    let view = store.goal_scope_view(&g.current_scope())?;
+    let labels: Vec<&str> = view.include.iter().map(|t| t.label.as_str()).collect();
+    Ok(if labels.is_empty() {
+        "All work".to_owned()
+    } else {
+        labels.join(" + ")
+    })
 }
 
 /// A checkpoint review as clients read it.
@@ -64,14 +84,19 @@ pub fn review_view(store: &Store, r: CheckpointReview) -> Result<ReviewView, Err
         .decisions
         .into_iter()
         .map(|d| {
-            let m = store
-                .membership(&d.membership_id)?
-                .ok_or_else(|| not_found("membership", &d.membership_id))?;
+            let g = store
+                .goal(&d.goal_id)?
+                .ok_or_else(|| not_found("goal", &d.goal_id))?;
             Ok(DecisionView {
-                project: project_ref(store, &m.project_id)?,
-                membership_id: d.membership_id,
+                label: goal_label(store, &g)?,
+                kind: g.kind,
+                period: g.period,
+                goal_id: d.goal_id,
                 decision: d.decision,
                 note: d.note,
+                floor: d.floor,
+                target: d.target,
+                ceiling: d.ceiling,
             })
         })
         .collect::<Result<_, Error>>()?;
@@ -123,20 +148,14 @@ pub struct PreviousCheckpoint {
     pub review_id: Option<String>,
 }
 
-/// One attached project in the review: the window's adherence, minutes and
-/// outcome-test values, next to the previous window's test values.
+/// One goal of the horizon in the review: its view on the checkpoint day
+/// (or today, if earlier) and the states of its scored periods in the
+/// window.
 #[derive(Clone, Debug, Serialize)]
-pub struct PendingProject {
-    pub membership_id: String,
-    pub project: ProjectRef,
-    pub kind: Kind,
-    pub joined_on: NaiveDate,
-    pub adherence: Adherence,
-    /// Every session stored on the project in the window (`stats.table`).
-    pub minutes: i64,
-    pub sessions: i64,
-    pub tests: Vec<OutcomeTest>,
-    pub previous_tests: Vec<OutcomeTest>,
+pub struct PendingGoal {
+    #[serde(flatten)]
+    pub goal: GoalView,
+    pub counts: StateCounts,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -158,7 +177,7 @@ pub struct PendingHorizon {
     pub is_final: bool,
     /// Earlier due checkpoints that pass with this one.
     pub passed: Vec<u32>,
-    /// Allowed per project.
+    /// Allowed per goal.
     pub decisions: Vec<Decision>,
     /// Required at the final checkpoint, empty elsewhere.
     pub horizon_decisions: Vec<HorizonDecision>,
@@ -166,12 +185,20 @@ pub struct PendingHorizon {
     /// The window: the day after the previous checkpoint (or Day 1) through
     /// this checkpoint's date.
     pub since: NaiveDate,
-    /// The horizon's day colours in the window (its projects and all work).
+    /// The horizon's day colours in the window (its own day goals).
     pub adherence: Adherence,
     /// The focus chosen at the horizon's last review, until the next one.
     pub focus: Option<ProjectRef>,
     pub last_review: Option<LastReview>,
-    pub projects: Vec<PendingProject>,
+    /// The horizon's goals live in the window and not ended before it, in
+    /// position order.
+    pub goals: Vec<PendingGoal>,
+    /// Outcome-test sessions on the horizon's projects in the window and in
+    /// the previous window.
+    pub tests: Vec<OutcomeTest>,
+    pub previous_tests: Vec<OutcomeTest>,
+    /// All-work minutes in the window (`stats.table`).
+    pub all_work_minutes: i64,
 }
 
 /// `checkpoint.pending`: every horizon with a checkpoint due (or one).
@@ -206,7 +233,6 @@ pub fn pending(
     today: NaiveDate,
     horizon_id: Option<&str>,
 ) -> Result<Pending, Error> {
-    let settle = Settle::new(config, today);
     let mut page = store.read_snapshot(|store| {
         let horizons = match horizon_id {
             Some(id) => vec![horizon::find(store, id)?],
@@ -226,27 +252,27 @@ pub fn pending(
             let previous_window = prev
                 .map(|p| window(&h, before.iter().rev().nth(1).copied(), p))
                 .transpose()?;
-            let colouring = DayColours::load(store, since, date, settle)?;
-            let mut projects = Vec::new();
-            for m in store.memberships(&h.id, false)? {
-                let from = since.max(m.joined_on);
-                projects.push(PendingProject {
-                    adherence: colouring
-                        .project(&m.project_id, Some(&h.id), from, date)
-                        .into(),
-                    minutes: 0,
-                    sessions: 0,
-                    tests: store.outcome_tests(from, date, Some(&m.project_id))?,
-                    previous_tests: match previous_window {
-                        Some((a, b)) => store.outcome_tests(a, b, Some(&m.project_id))?,
-                        None => vec![],
-                    },
-                    project: project_ref(store, &m.project_id)?,
-                    membership_id: m.id,
-                    kind: m.kind,
-                    joined_on: m.joined_on,
+            let colouring = DayColours::load(store, since, date)?;
+            let at = date.min(today);
+            let mut goals = Vec::new();
+            for g in store.horizon_goals(&h.id, true)? {
+                if g.starts_on > date || g.ends_on.is_some_and(|end| end < since) {
+                    continue;
+                }
+                let mut counts = StateCounts::default();
+                for (_, _, state) in goals::scored_states(store, &g, since, at)? {
+                    counts.add(state);
+                }
+                goals.push(PendingGoal {
+                    goal: goals::view(store, g, at)?,
+                    counts,
                 });
             }
+            let tests = horizon_tests(store, &h, since, at, today)?;
+            let previous_tests = match previous_window {
+                Some((a, b)) => horizon_tests(store, &h, a, b, today)?,
+                None => vec![],
+            };
             let last = reviews.first();
             let is_final = cps.is_final(checkpoint);
             out.push(PendingHorizon {
@@ -283,7 +309,10 @@ pub fn pending(
                     checkpoint: r.checkpoint,
                     day: r.day,
                 }),
-                projects,
+                goals,
+                tests,
+                previous_tests,
+                all_work_minutes: 0,
                 horizon: horizon_view(store, h, today)?,
             });
         }
@@ -295,22 +324,27 @@ pub fn pending(
     })?;
     // `stats.table` reads its own snapshot.
     for h in &mut page.horizons {
-        let minutes = Minutes::load_span(store, config, today, h.since, h.date)?;
-        for p in &mut h.projects {
-            (p.minutes, p.sessions, _) = minutes.of(&p.project.id);
-        }
+        h.all_work_minutes = Minutes::load_span(store, config, today, h.since, h.date)?.all_work;
     }
     Ok(page)
 }
 
-/// One project's decision in a review.
+/// One goal's decision in a review. An `adjust` may give new tiers
+/// (`target`, with optional `floor` / `ceiling`), applied like `goal.edit`
+/// from the current period.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DecisionInput {
-    pub membership_id: String,
+    pub goal_id: String,
     pub decision: Decision,
     #[serde(default)]
     pub note: Option<String>,
+    #[serde(default)]
+    pub floor: Option<f64>,
+    #[serde(default)]
+    pub target: Option<f64>,
+    #[serde(default)]
+    pub ceiling: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -334,7 +368,7 @@ pub struct NewReview {
 }
 
 /// What a review wrote: the review, the horizons it ended or created and
-/// the spans it closed or opened.
+/// the goals it adjusted, ended or copied.
 pub struct Reviewed {
     pub review: ReviewView,
     pub written: Written,
@@ -368,51 +402,79 @@ fn focus(store: &Store, id: Option<String>) -> Result<Option<String>, Error> {
     Ok(id)
 }
 
-/// Checks decisions: each names a span of the horizon (open ones only with
-/// `open_only`), once.
+/// Checks decisions: each names a live goal of the horizon, once; tiers go
+/// with `adjust` only. With `active_only` (a new review), a decision that
+/// changes the goal (`end`, `replace`, `adjust` with tiers) needs it active.
 fn decisions(
     store: &Store,
     h: &Horizon,
     inputs: Vec<DecisionInput>,
-    open_only: bool,
-) -> Result<Vec<(Membership, CheckpointDecision)>, Error> {
+    active_only: bool,
+) -> Result<Vec<(Goal, CheckpointDecision)>, Error> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for d in inputs {
-        if !seen.insert(d.membership_id.clone()) {
+        if !seen.insert(d.goal_id.clone()) {
             return Err(Error::validation(
                 "decisions",
-                "one decision per project in a review",
+                "one decision per goal in a review",
             ));
         }
-        let m = store
-            .membership(&d.membership_id)?
-            .filter(|m| m.deleted_at.is_none() && m.horizon_id == h.id)
-            .ok_or_else(|| not_found("membership", &d.membership_id))?;
-        if open_only && m.left_on.is_some() {
+        let g = store
+            .goal(&d.goal_id)?
+            .filter(|g| g.deleted_at.is_none() && g.horizon_id == h.id)
+            .ok_or_else(|| not_found("goal", &d.goal_id))?;
+        let tiers = d.floor.is_some() || d.target.is_some() || d.ceiling.is_some();
+        if tiers && d.decision != Decision::Adjust {
             return Err(Error::validation(
-                "membership_id",
-                "the project has left the horizon",
+                "decisions",
+                "only an adjust decision carries tiers",
             ));
+        }
+        if d.target.is_none() && tiers {
+            return Err(Error::validation(
+                "target",
+                "a tier edit gives the full tier",
+            ));
+        }
+        if active_only && (tiers || d.decision.closes()) && g.ends_on.is_some() {
+            return Err(Error::validation("goal_id", "the goal has ended"));
         }
         let note = crate::guard::note(d.note)?;
         out.push((
-            m,
+            g,
             CheckpointDecision {
-                membership_id: d.membership_id,
+                goal_id: d.goal_id,
                 decision: d.decision,
                 note,
+                floor: d.floor,
+                target: d.target,
+                ceiling: d.ceiling,
             },
         ));
     }
     Ok(out)
 }
 
-/// Saves the review of one due checkpoint of a horizon. Per-project `end`
-/// and `replace` close the span (yesterday; on the final day at the final
-/// checkpoint). At the final checkpoint the horizon decision is required:
-/// `end` ends the horizon on its last day, `renew` also starts a successor
-/// the next day with the same name, outcome, interval, blocks and projects.
+/// Keeps the last view of each goal in `written.goals`.
+fn dedupe(written: &mut Written) {
+    let mut seen = BTreeSet::new();
+    let mut goals: Vec<GoalView> = std::mem::take(&mut written.goals)
+        .into_iter()
+        .rev()
+        .filter(|g| seen.insert(g.goal.id.clone()))
+        .collect();
+    goals.reverse();
+    written.goals = goals;
+}
+
+/// Saves the review of one due checkpoint of a horizon. Per goal: `keep`
+/// only records; `adjust` records and applies its tiers (if given) from the
+/// current period; `end` and `replace` end the goal (the replacement is added
+/// separately). At the final checkpoint the horizon decision is required:
+/// `end` ends the horizon and its goals on its last day, `renew` also starts a
+/// successor the next day with the same name, outcome, interval and blocks
+/// and copies of the goals still active.
 pub fn review(
     tx: &WriteTx<'_>,
     new: NewReview,
@@ -471,29 +533,38 @@ pub fn review(
     let last_day = h.date_of(new.checkpoint)?;
     let mut written = Written::default();
     let mut recorded = Vec::new();
-    for (mut m, d) in checked {
-        if d.decision.closes() {
-            let left = if is_final {
-                last_day.max(m.joined_on)
-            } else {
-                today.pred_opt().unwrap_or(today).max(m.joined_on)
+    for (g, d) in checked {
+        if let Some(target) = d.target {
+            let changes = GoalEdit {
+                tiers: Some(Tiers {
+                    floor: d.floor,
+                    target,
+                    ceiling: d.ceiling,
+                }),
+                ..GoalEdit::default()
             };
-            m.left_on = Some(left);
-            m.updated_at = now;
-            tx.put_membership(&mut m)?;
-            written.memberships.push(m);
+            written
+                .goals
+                .push(goals::edit(tx, &g.id, changes, None, now, today)?);
+        }
+        if d.decision.closes() {
+            let view = if is_final {
+                let ended = goals::end_with_horizon(tx, g, last_day, now)?;
+                goals::view(tx, ended, today)?
+            } else {
+                goals::end(tx, &g.id, None, today, now)?
+            };
+            written.goals.push(view);
         }
         recorded.push(d);
     }
     if let Some(decision) = new.horizon_decision {
-        let carried: Vec<Membership> = tx.memberships(&h.id, false)?;
+        let carried: Vec<Goal> = tx.horizon_goals(&h.id, false)?;
         h.ended_on = Some(last_day);
         h.updated_at = now;
-        for mut m in carried.clone() {
-            m.left_on = Some(last_day.max(m.joined_on));
-            m.updated_at = now;
-            tx.put_membership(&mut m)?;
-            written.memberships.push(m);
+        for g in carried.clone() {
+            let ended = goals::end_with_horizon(tx, g, last_day, now)?;
+            written.goals.push(goals::view(tx, ended, today)?);
         }
         tx.put_horizon(&mut h)?;
         written.horizons.push(h.clone());
@@ -513,24 +584,20 @@ pub fn review(
                 ..h.clone()
             };
             tx.put_horizon(&mut next)?;
-            for m in carried {
-                let mut span = Membership {
-                    id: ids.new_id(),
-                    horizon_id: next.id.clone(),
-                    joined_on: start,
-                    left_on: None,
-                    created_at: now,
-                    updated_at: now,
-                    deleted_at: None,
-                    version: 1,
-                    ..m
-                };
-                tx.put_membership(&mut span)?;
-                written.memberships.push(span);
+            for g in carried {
+                // The latest tiers (an adjust above included) carry over.
+                let g = tx.goal(&g.id)?.ok_or_else(|| not_found("goal", &g.id))?;
+                match goals::copy_into(tx, &g, &next.id, start, now, ids) {
+                    Ok(copy) => written.goals.push(goals::view(tx, copy, today)?),
+                    // A goal whose project, epic or routine is gone is not copied.
+                    Err(Error::Validation { .. } | Error::NotFound { .. }) => {}
+                    Err(e) => return Err(e),
+                }
             }
             written.horizons.push(next);
         }
     }
+    dedupe(&mut written);
     let mut r = CheckpointReview {
         id: ids.new_id(),
         horizon_id: h.id.clone(),
@@ -547,15 +614,17 @@ pub fn review(
         decisions: recorded,
     };
     tx.put_checkpoint_review(&mut r)?;
+    // Read back: decisions in goal order.
+    let r = live_review(tx, &r.id)?;
     Ok(Reviewed {
         review: review_view(tx, r)?,
         written,
     })
 }
 
-/// A review edit rewrites only what the review records: spans it closed,
-/// the horizon it ended and a successor it created stay (each is edited on
-/// its own).
+/// A review edit rewrites only what the review records: goals it adjusted
+/// or ended, the horizon it ended and a successor it created stay (each is
+/// edited on its own); tiers in edited decisions are recorded, not applied.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct ReviewChanges {
     #[serde(default, deserialize_with = "crate::guard::nullable")]
@@ -612,11 +681,11 @@ pub fn edit(
     }
     r.updated_at = now;
     tx.put_checkpoint_review(&mut r)?;
-    review_view(tx, r)
+    review_view(tx, live_review(tx, &r.id)?)
 }
 
 /// Deletes a review (soft delete). Only the record goes: a successor horizon
-/// its `renew` created and spans it closed stay. Its checkpoint can be due
+/// its `renew` created and goals it changed stay. Its checkpoint can be due
 /// again while the horizon runs.
 pub fn remove(
     tx: &WriteTx<'_>,

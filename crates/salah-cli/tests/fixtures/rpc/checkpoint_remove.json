@@ -1,5 +1,5 @@
 {
-  "id": 17,
+  "id": 21,
   "jsonrpc": "2.0",
   "result": {
     "changed": {
@@ -12,7 +12,6 @@
       "horizons": [],
       "items": [],
       "marks": [],
-      "memberships": [],
       "metrics": [],
       "projects": [],
       "resources": [],
@@ -21,6 +20,6 @@
       "tags": []
     },
     "op_id": "d1",
-    "revision": 16
+    "revision": 15
   }
 }

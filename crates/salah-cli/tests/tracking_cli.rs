@@ -728,6 +728,10 @@ fn repeatable_task_tags_replace_and_clear_the_set() {
 #[test]
 fn goal_scopes_are_added_edited_and_listed_by_label() {
     let fixture = Fixture::new();
+    fixture.added(
+        "horizons",
+        &["horizon", "add", "Goals", "--start", "2031-05-01", "--json"],
+    );
     for name in ["Quran", "Literature", "Work", "KillingTime"] {
         fixture.added("projects", &["project", "add", name, "--json"]);
     }
@@ -750,6 +754,8 @@ fn goal_scopes_are_added_edited_and_listed_by_label() {
         &[
             "goal",
             "add",
+            "--horizon",
+            "Goals",
             "--period",
             "day",
             "--target",
@@ -766,6 +772,8 @@ fn goal_scopes_are_added_edited_and_listed_by_label() {
         &[
             "goal",
             "add",
+            "--horizon",
+            "Goals",
             "--period",
             "week",
             "--target",
@@ -786,6 +794,8 @@ fn goal_scopes_are_added_edited_and_listed_by_label() {
     let again = fixture.run(&[
         "goal",
         "add",
+        "--horizon",
+        "Goals",
         "--period",
         "day",
         "--target",
@@ -820,9 +830,23 @@ fn goal_scopes_are_added_edited_and_listed_by_label() {
 #[test]
 fn goals_are_added_listed_edited_ended_and_removed() {
     let fixture = Fixture::new();
+    fixture.added(
+        "horizons",
+        &["horizon", "add", "Goals", "--start", "2031-05-01", "--json"],
+    );
     let goal = fixture.added(
         "goals",
-        &["goal", "add", "--period", "day", "--target", "60", "--json"],
+        &[
+            "goal",
+            "add",
+            "--horizon",
+            "Goals",
+            "--period",
+            "day",
+            "--target",
+            "60",
+            "--json",
+        ],
     );
     let plain = fixture.run(&["goal", "list"]);
     let text = String::from_utf8_lossy(&plain.stdout).into_owned();
@@ -872,7 +896,17 @@ fn goals_are_added_listed_edited_ended_and_removed() {
 
     let removable = fixture.added(
         "goals",
-        &["goal", "add", "--period", "week", "--target", "5", "--json"],
+        &[
+            "goal",
+            "add",
+            "--horizon",
+            "Goals",
+            "--period",
+            "week",
+            "--target",
+            "5",
+            "--json",
+        ],
     );
     assert!(
         fixture
@@ -893,7 +927,16 @@ fn goals_are_added_listed_edited_ended_and_removed() {
     assert!(fixture.run(&["goal", "end", &successor]).status.success());
     assert!(
         !fixture
-            .run(&["goal", "add", "--period", "year", "--target", "1"])
+            .run(&[
+                "goal",
+                "add",
+                "--horizon",
+                "Goals",
+                "--period",
+                "year",
+                "--target",
+                "1"
+            ])
             .status
             .success()
     );

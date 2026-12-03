@@ -144,8 +144,32 @@ impl Session {
         session
     }
 
-    /// Sends one request and returns the whole response object.
-    fn request(&mut self, method: &str, params: Value) -> Value {
+    /// Sends one request and returns the whole response object. A `goal.add`
+    /// without `horizon_id` goes to the harness's default open-ended horizon
+    /// "Goals" (Day 1 = 2000-01-01), created once by a fixed `op_id`.
+    fn request(&mut self, method: &str, mut params: Value) -> Value {
+        if method == "goal.add"
+            && let Some(map) = params.as_object_mut()
+            && !map.contains_key("horizon_id")
+        {
+            let horizon = self.default_horizon();
+            params["horizon_id"] = json!(horizon);
+        }
+        self.send(method, params)
+    }
+
+    fn default_horizon(&mut self) -> String {
+        let added = self.send(
+            "horizon.add",
+            json!({"op_id":"default-goals-horizon","name":"Goals","start_day":"2000-01-01"}),
+        );
+        added["result"]["changed"]["horizons"][0]["id"]
+            .as_str()
+            .expect("default horizon")
+            .to_owned()
+    }
+
+    fn send(&mut self, method: &str, params: Value) -> Value {
         self.next_id += 1;
         let request = json!({"jsonrpc":"2.0","id":self.next_id,"method":method,"params":params});
         writeln!(self.input, "{request}").unwrap();

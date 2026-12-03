@@ -60,7 +60,7 @@
         "time": "23:00"
       }
     ],
-    "checkpoints_due": 0,
+    "checkpoints_due": 114,
     "current_block": {
       "block": {
         "day": "2031-05-13",
@@ -95,8 +95,11 @@
         "ends_on": null,
         "epic_id": null,
         "floor": null,
+        "horizon_id": "<id:8>",
+        "horizon_name": "Goals",
         "id": "<id:7>",
         "item_id": null,
+        "kind": null,
         "metric_id": null,
         "paused": false,
         "paused_project": null,
@@ -122,7 +125,48 @@
         "version": 1
       }
     ],
-    "horizons": [],
+    "horizons": [
+      {
+        "block": 115,
+        "block_days": 100,
+        "checkpoint_every": 100,
+        "checkpoints_due": 114,
+        "created_at": "2031-05-12T04:30:00Z",
+        "day": 11456,
+        "deleted_at": null,
+        "effective_block_days": 100,
+        "ended_on": null,
+        "ends_on": null,
+        "goal_count": 4,
+        "id": "<id:8>",
+        "length_days": null,
+        "name": "Goals",
+        "next_checkpoint": {
+          "checkpoint": 11500,
+          "date": "2031-06-26",
+          "days_left": 44,
+          "final": false
+        },
+        "outcome": null,
+        "position": 0,
+        "projects": [
+          {
+            "color": "#4c8bf5",
+            "id": "<id:1>",
+            "name": "Study",
+            "via_goal_ids": [
+              "<id:4>",
+              "<id:5>",
+              "<id:6>"
+            ]
+          }
+        ],
+        "start_day": "2000-01-01",
+        "starts_in": null,
+        "updated_at": "2031-05-12T04:30:00Z",
+        "version": 1
+      }
+    ],
     "label": "☾ Dhuhr 2h 49m",
     "location": "Tashkent",
     "method": "mwl",
@@ -138,7 +182,14 @@
       "remaining_short": "2h 49m",
       "time": "12:19"
     },
-    "next_checkpoint": null,
+    "next_checkpoint": {
+      "checkpoint": 11500,
+      "date": "2031-06-26",
+      "days_left": 44,
+      "final": false,
+      "horizon_id": "<id:8>",
+      "horizon_name": "Goals"
+    },
     "planner": {
       "block": "fajr",
       "current": [],
@@ -211,6 +262,6 @@
     "source": "calculated",
     "source_name": "Muslim World League",
     "source_updated": null,
-    "streak": 0
+    "streak": 11456
   }
 }

@@ -261,7 +261,7 @@ fn a_scope_edit_applies_from_the_current_period_and_past_periods_keep_theirs() {
 }
 
 #[test]
-fn shared_goals_belong_to_each_included_horizon_project_and_colour_a_day_once() {
+fn a_multi_project_goal_lives_in_one_horizon_and_colours_a_day_once() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, NOW);
     let quran = project(&mut rpc, "q", "Quran");
@@ -269,21 +269,11 @@ fn shared_goals_belong_to_each_included_horizon_project_and_colour_a_day_once() 
     let work = project(&mut rpc, "w", "Work");
     let spiritual_h = add_horizon(&mut rpc, "h1", "Quran 1000", "2031-05-01", None);
     let reading_h = add_horizon(&mut rpc, "h2", "Reading", "2031-05-01", None);
-    for (op, hz, p) in [
-        ("j1", &spiritual_h, &quran),
-        ("j2", &reading_h, &literature),
-    ] {
-        good(
-            &mut rpc,
-            "project.join",
-            json!({"op_id":op,"horizon_id":hz,"project_id":p,"kind":"growth"}),
-        );
-    }
     let spiritual = added(
         &mut rpc,
         "goal.add",
         "goals",
-        json!({"op_id":"g","period":"day","floor":10,"target":60,
+        json!({"op_id":"g","horizon_id":spiritual_h,"period":"day","floor":10,"target":60,
                "include":[{"project_id":quran},{"project_id":literature},{"project_id":work}]}),
     );
     log(&mut rpc, "log-q", json!({"project_id":quran,"minutes":20}));
@@ -291,25 +281,37 @@ fn shared_goals_belong_to_each_included_horizon_project_and_colour_a_day_once() 
     let day = good(&mut rpc, "day.get", json!({"date":"2031-05-14"}));
     assert_eq!(day["horizon"]["colour"], "yellow");
     let report = good(&mut rpc, "report.day", json!({"day":"2031-05-14"}));
-    let projects = report["projects"].as_array().unwrap();
-    assert_eq!(projects.len(), 2, "Work is attached to no horizon");
-    for p in projects {
-        let goals = p["goals"].as_array().unwrap();
-        assert_eq!(goals.len(), 1, "{p}");
-        assert_eq!(goals[0]["id"], spiritual.as_str());
-        assert_eq!(goals[0]["scope"]["include"].as_array().unwrap().len(), 3);
-        assert_eq!(goals[0]["scope"]["shared"], true);
-        assert_eq!(p["colour"], "yellow");
-    }
-    assert!(report["all_work"]["goals"].as_array().unwrap().is_empty());
+    let horizons = report["horizons"].as_array().unwrap();
+    assert_eq!(horizons.len(), 2);
+    let goals = horizons[0]["goals"].as_array().unwrap();
+    assert_eq!(goals.len(), 1);
+    assert_eq!(goals[0]["id"], spiritual.as_str());
+    assert_eq!(goals[0]["scope"]["include"].as_array().unwrap().len(), 3);
+    assert_eq!(goals[0]["scope"]["shared"], true);
+    assert_eq!(horizons[0]["colour"], "yellow");
+    // The goal appears in its own horizon only.
+    assert_eq!(horizons[1]["goals"], json!([]));
+    assert!(horizons[1]["colour"].is_null());
+    // Its horizon's projects come from its Counts list.
+    let detail = good(&mut rpc, "horizon.get", json!({"id":spiritual_h}));
+    let names: Vec<_> = detail["horizon"]["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Literature", "Quran", "Work"]);
     let week = good(&mut rpc, "report.week", json!({"week":"2031-05-12"}));
     assert_eq!(week["colours"]["yellow"], 1);
-    // Each horizon counts the shared goal (one of its projects is attached).
-    for hz in [&spiritual_h, &reading_h] {
-        let report = good(&mut rpc, "report.horizon", json!({"horizon_id":hz}));
-        assert_eq!(report["adherence"][0]["yellow"], 1, "{report}");
-        assert_eq!(report["adherence"][0]["red"], 0, "{report}");
-    }
+    let report = good(
+        &mut rpc,
+        "report.horizon",
+        json!({"horizon_id":spiritual_h}),
+    );
+    assert_eq!(report["adherence"][0]["yellow"], 1, "{report}");
+    let other = good(&mut rpc, "report.horizon", json!({"horizon_id":reading_h}));
+    assert_eq!(other["adherence"][0]["yellow"], 0, "{other}");
+    assert_eq!(other["goals"], json!([]));
     // Paused only when every included project is paused.
     good(
         &mut rpc,

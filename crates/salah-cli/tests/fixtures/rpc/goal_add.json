@@ -1,5 +1,5 @@
 {
-  "id": 6,
+  "id": 7,
   "jsonrpc": "2.0",
   "result": {
     "changed": {
@@ -15,8 +15,11 @@
           "ends_on": null,
           "epic_id": null,
           "floor": null,
-          "id": "<id:1>",
+          "horizon_id": "<id:1>",
+          "horizon_name": "Goals",
+          "id": "<id:2>",
           "item_id": null,
+          "kind": null,
           "metric_id": null,
           "paused": false,
           "paused_project": null,
@@ -45,7 +48,6 @@
       "horizons": [],
       "items": [],
       "marks": [],
-      "memberships": [],
       "metrics": [],
       "projects": [],
       "resources": [],
@@ -54,6 +56,6 @@
       "tags": []
     },
     "op_id": "all",
-    "revision": 5
+    "revision": 6
   }
 }

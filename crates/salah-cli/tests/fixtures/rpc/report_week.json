@@ -1,53 +1,8 @@
 {
-  "id": 19,
+  "id": 17,
   "jsonrpc": "2.0",
   "result": {
-    "all_work": {
-      "goals": [
-        {
-          "ceiling": null,
-          "created_at": "2031-05-14T04:30:00Z",
-          "deleted_at": null,
-          "direction": "at_least",
-          "ends_on": null,
-          "epic_id": null,
-          "floor": null,
-          "id": "<id:14>",
-          "item_id": null,
-          "metric_id": null,
-          "paused": false,
-          "paused_project": null,
-          "period": "week",
-          "position": 7,
-          "progress": {
-            "from": "2031-05-12",
-            "state": "red",
-            "to": "2031-05-18",
-            "value": 285.0
-          },
-          "project_id": null,
-          "scope": {
-            "all_work": true,
-            "exclude": [
-              {
-                "id": "<id:2>",
-                "kind": "project",
-                "label": "KillingTime",
-                "project_id": "<id:2>"
-              }
-            ],
-            "include": [],
-            "shared": false
-          },
-          "scope_label": null,
-          "starts_on": "2031-05-12",
-          "target": 600.0,
-          "updated_at": "2031-05-14T04:30:00Z",
-          "version": 1
-        }
-      ],
-      "minutes": 285
-    },
+    "all_work_minutes": 285,
     "available": true,
     "colours": {
       "green": 0,
@@ -73,16 +28,17 @@
         "over": false
       }
     ],
-    "projects": [
+    "horizons": [
       {
+        "block": 1,
         "colours": {
           "green": 0,
           "none": 0,
           "over": 0,
-          "red": 1,
-          "yellow": 2
+          "red": 2,
+          "yellow": 1
         },
-        "distractions_per_hour": 0.8888888888888888,
+        "day": 14,
         "goals": [
           {
             "ceiling": 900.0,
@@ -92,8 +48,11 @@
             "ends_on": null,
             "epic_id": null,
             "floor": 210.0,
-            "id": "<id:15>",
+            "horizon_id": "<id:1>",
+            "horizon_name": "Horizon",
+            "id": "<id:13>",
             "item_id": null,
+            "kind": null,
             "metric_id": null,
             "paused": false,
             "paused_project": null,
@@ -124,28 +83,59 @@
             "target": 420.0,
             "updated_at": "2031-05-14T04:30:00Z",
             "version": 1
-          }
-        ],
-        "horizons": [
+          },
           {
-            "horizon_id": "<id:3>",
+            "ceiling": null,
+            "created_at": "2031-05-14T04:30:00Z",
+            "deleted_at": null,
+            "direction": "at_least",
+            "ends_on": null,
+            "epic_id": null,
+            "floor": null,
+            "horizon_id": "<id:1>",
             "horizon_name": "Horizon",
-            "kind": "growth",
-            "membership_id": "<id:8>"
+            "id": "<id:14>",
+            "item_id": null,
+            "kind": null,
+            "metric_id": null,
+            "paused": false,
+            "paused_project": null,
+            "period": "week",
+            "position": 7,
+            "progress": {
+              "from": "2031-05-12",
+              "state": "red",
+              "to": "2031-05-18",
+              "value": 285.0
+            },
+            "project_id": null,
+            "scope": {
+              "all_work": true,
+              "exclude": [
+                {
+                  "id": "<id:9>",
+                  "kind": "project",
+                  "label": "KillingTime",
+                  "project_id": "<id:9>"
+                }
+              ],
+              "include": [],
+              "shared": false
+            },
+            "scope_label": null,
+            "starts_on": "2031-05-12",
+            "target": 600.0,
+            "updated_at": "2031-05-14T04:30:00Z",
+            "version": 1
           }
         ],
-        "kind": "growth",
-        "membership_id": "<id:8>",
-        "minutes": 135,
-        "planned_minutes": 170,
-        "project": {
-          "color": "#4c8bf5",
-          "id": "<id:5>",
-          "name": "Quran"
-        },
-        "sessions": 5
+        "id": "<id:1>",
+        "length_days": null,
+        "name": "Horizon",
+        "starts_in": null
       },
       {
+        "block": 1,
         "colours": {
           "green": 0,
           "none": 3,
@@ -153,7 +143,7 @@
           "red": 0,
           "yellow": 0
         },
-        "distractions_per_hour": null,
+        "day": 14,
         "goals": [
           {
             "ceiling": null,
@@ -163,8 +153,11 @@
             "ends_on": null,
             "epic_id": null,
             "floor": null,
-            "id": "<id:16>",
+            "horizon_id": "<id:2>",
+            "horizon_name": "Health",
+            "id": "<id:15>",
             "item_id": null,
+            "kind": "maintenance",
             "metric_id": null,
             "paused": false,
             "paused_project": null,
@@ -176,16 +169,16 @@
               "to": "2031-05-18",
               "value": 30.0
             },
-            "project_id": "<id:11>",
+            "project_id": "<id:16>",
             "scope": {
               "all_work": false,
               "exclude": [],
               "include": [
                 {
-                  "id": "<id:11>",
+                  "id": "<id:16>",
                   "kind": "project",
                   "label": "Health",
-                  "project_id": "<id:11>"
+                  "project_id": "<id:16>"
                 }
               ],
               "shared": false
@@ -197,53 +190,10 @@
             "version": 1
           }
         ],
-        "horizons": [
-          {
-            "horizon_id": "<id:3>",
-            "horizon_name": "Horizon",
-            "kind": "maintenance",
-            "membership_id": "<id:10>"
-          }
-        ],
-        "kind": "maintenance",
-        "membership_id": "<id:10>",
-        "minutes": 30,
-        "planned_minutes": 0,
-        "project": {
-          "color": "#2e7d32",
-          "id": "<id:11>",
-          "name": "Health"
-        },
-        "sessions": 1
-      },
-      {
-        "colours": {
-          "green": 2,
-          "none": 0,
-          "over": 0,
-          "red": 0,
-          "yellow": 1
-        },
-        "distractions_per_hour": null,
-        "goals": [],
-        "horizons": [
-          {
-            "horizon_id": "<id:3>",
-            "horizon_name": "Horizon",
-            "kind": "limit",
-            "membership_id": "<id:13>"
-          }
-        ],
-        "kind": "limit",
-        "membership_id": "<id:13>",
-        "minutes": 45,
-        "planned_minutes": 0,
-        "project": {
-          "color": "#aa3333",
-          "id": "<id:2>",
-          "name": "KillingTime"
-        },
-        "sessions": 1
+        "id": "<id:2>",
+        "length_days": null,
+        "name": "Health",
+        "starts_in": null
       }
     ],
     "to": "2031-05-18",

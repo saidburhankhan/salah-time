@@ -1,5 +1,5 @@
 {
-  "id": 14,
+  "id": 18,
   "jsonrpc": "2.0",
   "result": [
     {
@@ -9,14 +9,26 @@
       "day": "2027-02-24",
       "decisions": [
         {
+          "ceiling": null,
+          "decision": "adjust",
+          "floor": 45.0,
+          "goal_id": "<id:6>",
+          "kind": "growth",
+          "label": "Career",
+          "note": "Harder",
+          "period": "day",
+          "target": 90.0
+        },
+        {
+          "ceiling": null,
           "decision": "end",
-          "membership_id": "<id:7>",
+          "floor": null,
+          "goal_id": "<id:7>",
+          "kind": "growth",
+          "label": "Health",
           "note": null,
-          "project": {
-            "color": "#4c8bf5",
-            "id": "<id:5>",
-            "name": "Health"
-          }
+          "period": "day",
+          "target": null
         }
       ],
       "deleted_at": null,
@@ -39,14 +51,15 @@
       "day": "2027-02-24",
       "decisions": [
         {
+          "ceiling": null,
           "decision": "keep",
-          "membership_id": "<id:6>",
+          "floor": null,
+          "goal_id": "<id:6>",
+          "kind": "growth",
+          "label": "Career",
           "note": null,
-          "project": {
-            "color": "#4c8bf5",
-            "id": "<id:4>",
-            "name": "Career"
-          }
+          "period": "day",
+          "target": null
         }
       ],
       "deleted_at": null,

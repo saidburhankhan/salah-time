@@ -1,15 +1,15 @@
-//! Horizons, their project memberships and checkpoint reviews. Both horizon
-//! tables log their changes as entity `horizon`.
+//! Horizons and their checkpoint reviews. A horizon's goals live in
+//! `goals.horizon_id` (see `goals.rs`).
 use crate::{Store, WriteTx, codec};
 use chrono::NaiveDate;
 use rusqlite::{Row, params};
 use salah_domain::{
     error::Error,
     goal::{Target, TargetKind},
-    horizon::{CheckpointDecision, CheckpointReview, Horizon, Membership, OutcomeTest, TestValue},
+    horizon::{CheckpointDecision, CheckpointReview, Horizon, OutcomeTest, TestValue},
 };
 
-/// The change-log entity of `horizons` and `horizon_projects` rows.
+/// The change-log entity of `horizons` rows.
 pub const ENTITY: &str = "horizon";
 /// The change-log entity of `checkpoint_reviews` rows (with their decisions).
 pub const REVIEW_ENTITY: &str = "checkpoint_reviews";
@@ -50,22 +50,6 @@ fn horizon(row: &Row) -> rusqlite::Result<Horizon> {
     })
 }
 
-fn membership(row: &Row) -> rusqlite::Result<Membership> {
-    Ok(Membership {
-        id: row.get("id")?,
-        horizon_id: row.get("horizon_id")?,
-        project_id: row.get("project_id")?,
-        kind: codec::get_name(row, "kind")?,
-        joined_on: codec::get_day(row, "joined_on")?,
-        left_on: codec::get_optional_day(row, "left_on")?,
-        position: row.get("position")?,
-        created_at: codec::get_timestamp(row, "created_at")?,
-        updated_at: codec::get_timestamp(row, "updated_at")?,
-        deleted_at: codec::get_optional_timestamp(row, "deleted_at")?,
-        version: row.get("version")?,
-    })
-}
-
 impl Store {
     /// Live horizons in position order; with `include_ended`, ended ones too.
     pub fn horizons(&self, include_ended: bool) -> Result<Vec<Horizon>, Error> {
@@ -87,64 +71,6 @@ impl Store {
             .query_row(
                 "SELECT COALESCE(MAX(position)+1,0) FROM horizons",
                 [],
-                |r| r.get(0),
-            )
-            .map_err(codec::storage_error)
-    }
-
-    /// Every live span of every live horizon, in horizon and span order.
-    pub fn all_memberships(&self) -> Result<Vec<Membership>, Error> {
-        self.all(
-            "SELECT m.* FROM horizon_projects m JOIN horizons h ON h.id=m.horizon_id
-             WHERE m.deleted_at IS NULL AND h.deleted_at IS NULL
-             ORDER BY h.position, h.start_day, h.id, m.position, m.joined_on, m.id",
-            [],
-            membership,
-        )
-    }
-
-    /// Live membership spans of a horizon in position order; with
-    /// `include_left`, closed spans too.
-    pub fn memberships(
-        &self,
-        horizon_id: &str,
-        include_left: bool,
-    ) -> Result<Vec<Membership>, Error> {
-        self.all(
-            "SELECT * FROM horizon_projects WHERE horizon_id=?1 AND deleted_at IS NULL
-             AND (?2 OR left_on IS NULL) ORDER BY position, joined_on, id",
-            params![horizon_id, include_left],
-            membership,
-        )
-    }
-
-    pub fn membership(&self, id: &str) -> Result<Option<Membership>, Error> {
-        self.one(
-            "SELECT * FROM horizon_projects WHERE id=?1",
-            [id],
-            membership,
-        )
-    }
-
-    /// The project's open span in the horizon, if any.
-    pub fn open_membership(
-        &self,
-        horizon_id: &str,
-        project_id: &str,
-    ) -> Result<Option<Membership>, Error> {
-        self.one(
-            "SELECT * FROM horizon_projects WHERE horizon_id=?1 AND project_id=?2
-             AND left_on IS NULL AND deleted_at IS NULL",
-            [horizon_id, project_id],
-            membership,
-        )
-    }
-
-    pub fn next_membership_position(&self, horizon_id: &str) -> Result<i64, Error> {
-        self.conn
-            .query_row(
-                "SELECT COALESCE(MAX(position)+1,0) FROM horizon_projects WHERE horizon_id=?1",
-                [horizon_id],
                 |r| r.get(0),
             )
             .map_err(codec::storage_error)
@@ -189,16 +115,18 @@ impl Store {
 
     fn with_decisions(&self, mut r: CheckpointReview) -> Result<CheckpointReview, Error> {
         r.decisions = self.all(
-            "SELECT d.horizon_project_id, d.decision, d.note
-             FROM checkpoint_decisions d
-             JOIN horizon_projects m ON m.id=d.horizon_project_id
-             WHERE d.review_id=?1 ORDER BY m.position, m.joined_on, m.id",
+            "SELECT d.goal_id, d.decision, d.note, d.floor, d.target, d.ceiling
+             FROM checkpoint_decisions d JOIN goals g ON g.id=d.goal_id
+             WHERE d.review_id=?1 ORDER BY g.position, g.starts_on, g.id",
             [&r.id],
             |row| {
                 Ok(CheckpointDecision {
-                    membership_id: row.get(0)?,
+                    goal_id: row.get(0)?,
                     decision: codec::get_name(row, "decision")?,
                     note: row.get(2)?,
+                    floor: row.get(3)?,
+                    target: row.get(4)?,
+                    ceiling: row.get(5)?,
                 })
             },
         )?;
@@ -302,9 +230,17 @@ impl WriteTx<'_> {
         )?;
         for d in &r.decisions {
             self.execute(
-                "INSERT INTO checkpoint_decisions (review_id, horizon_project_id, decision, note)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![r.id, d.membership_id, codec::name(&d.decision), d.note],
+                "INSERT INTO checkpoint_decisions (review_id, goal_id, decision, note, floor,
+                    target, ceiling) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    r.id,
+                    d.goal_id,
+                    codec::name(&d.decision),
+                    d.note,
+                    d.floor,
+                    d.target,
+                    d.ceiling
+                ],
             )?;
         }
         r.version = self.log_change(REVIEW_ENTITY, &r.id, op, version)?;
@@ -344,35 +280,6 @@ impl WriteTx<'_> {
             ],
         )?;
         h.version = self.log_change(ENTITY, &h.id, op, version)?;
-        Ok(())
-    }
-
-    /// Inserts or updates a membership span and sets its new version.
-    pub fn put_membership(&self, m: &mut Membership) -> Result<(), Error> {
-        let (version, op) = self.next_version("horizon_projects", &m.id, m.deleted_at)?;
-        self.execute(
-            "INSERT INTO horizon_projects (id, horizon_id, project_id, kind, joined_on, left_on,
-                position, created_at, updated_at, deleted_at, version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-             ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, joined_on=excluded.joined_on,
-                left_on=excluded.left_on, position=excluded.position,
-                updated_at=excluded.updated_at, deleted_at=excluded.deleted_at,
-                version=excluded.version",
-            params![
-                m.id,
-                m.horizon_id,
-                m.project_id,
-                codec::name(&m.kind),
-                codec::day(m.joined_on),
-                m.left_on.map(codec::day),
-                m.position,
-                codec::timestamp(m.created_at),
-                codec::timestamp(m.updated_at),
-                m.deleted_at.map(codec::timestamp),
-                version
-            ],
-        )?;
-        m.version = self.log_change(ENTITY, &m.id, op, version)?;
         Ok(())
     }
 }

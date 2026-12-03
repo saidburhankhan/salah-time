@@ -1,6 +1,7 @@
-//! Horizons (many, each with its own Day N, length, checkpoints and blocks),
-//! projects attached to them, and the day colour and streak read from day
-//! goals of every attached project.
+//! Horizons (many, each with its own Day N, length, checkpoints and blocks)
+//! that contain their goals, and the day colour and streak read from the day
+//! goals of every horizon running that day. A horizon's projects are derived
+//! from its goals' include lists.
 use crate::{
     Store, WriteTx,
     guard::{ensure_version, label, not_found},
@@ -8,15 +9,15 @@ use crate::{
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use salah_domain::{
     error::Error,
-    goal::{Goal, Period, State, Target, TargetKind},
+    goal::{GoalView, Period, State, TargetKind},
     horizon::{
-        self, Colour, DEFAULT_BLOCK_DAYS, DEFAULT_CHECKPOINT_EVERY, Horizon, HorizonDecision, Kind,
-        Membership, NAME_MAX, OUTCOME_MAX, day_colour,
+        self, Colour, DEFAULT_BLOCK_DAYS, DEFAULT_CHECKPOINT_EVERY, Horizon, HorizonDecision,
+        NAME_MAX, OUTCOME_MAX, day_colour,
     },
     runtime::IdGenerator,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Days of colours read per step while walking the streak back.
 const STREAK_CHUNK: u64 = 100;
@@ -47,8 +48,85 @@ pub struct NextCheckpoint {
     pub is_final: bool,
 }
 
+/// A project a horizon covers, derived from its goals: the projects their
+/// include lists name (an epic's or routine's project), and for an all-work
+/// goal every live project outside its Except list. `via_goal_ids` lists the
+/// goals that bring it in.
+#[derive(Clone, Debug, Serialize)]
+pub struct DerivedProject {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub via_goal_ids: Vec<String>,
+}
+
+/// The projects of a horizon, read from its goals not ended before `at`
+/// (today, or the horizon's last day once it has ended), with their scope
+/// in force then; by name.
+pub fn derived_projects(
+    store: &Store,
+    h: &Horizon,
+    today: NaiveDate,
+) -> Result<Vec<DerivedProject>, Error> {
+    let at = h.ended_on.map_or(today, |end| end.min(today));
+    let projects: Vec<_> = store
+        .projects()?
+        .into_iter()
+        .filter(|p| p.deleted_at.is_none())
+        .collect();
+    let mut out: Vec<DerivedProject> = Vec::new();
+    for g in store.horizon_goals(&h.id, true)? {
+        if g.ends_on.is_some_and(|end| end < at) {
+            continue;
+        }
+        let scope = g.scope_at(g.period.bounds(at.max(g.starts_on))?.0);
+        let ids: Vec<String> = if scope.all_work() {
+            projects
+                .iter()
+                .filter(|p| {
+                    !p.archived
+                        && !scope
+                            .exclude
+                            .iter()
+                            .any(|t| t.kind == TargetKind::Project && t.id == p.id)
+                })
+                .map(|p| p.id.clone())
+                .collect()
+        } else {
+            let mut ids = Vec::new();
+            for t in &scope.include {
+                if let Some(p) = store.goal_scope_project(t)?
+                    && !ids.contains(&p)
+                {
+                    ids.push(p);
+                }
+            }
+            ids
+        };
+        for id in ids {
+            match out.iter_mut().find(|d| d.id == id) {
+                Some(d) => d.via_goal_ids.push(g.id.clone()),
+                None => {
+                    let Some(p) = projects.iter().find(|p| p.id == id) else {
+                        continue;
+                    };
+                    out.push(DerivedProject {
+                        id: p.id.clone(),
+                        name: p.name.clone(),
+                        color: p.color.clone(),
+                        via_goal_ids: vec![g.id.clone()],
+                    });
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| (a.name.to_lowercase(), &a.id).cmp(&(b.name.to_lowercase(), &b.id)));
+    Ok(out)
+}
+
 /// A horizon as clients list it: its fields, Day N, block and countdown of
-/// `today`, its last day, next checkpoint and the number of checkpoints due.
+/// `today`, its last day, next checkpoint, the number of checkpoints due,
+/// its live goals (ended ones included) and the projects its goals cover.
 /// `day` and `block` are null outside its running days; `starts_in` counts
 /// the days to Day 1.
 #[derive(Clone, Debug, Serialize)]
@@ -64,6 +142,10 @@ pub struct HorizonView {
     pub ends_on: Option<NaiveDate>,
     pub next_checkpoint: Option<NextCheckpoint>,
     pub checkpoints_due: usize,
+    /// Live goals, ended ones included: `horizon.remove` deletes them all.
+    pub goal_count: i64,
+    /// Read-only: derived from the goals.
+    pub projects: Vec<DerivedProject>,
 }
 
 /// The checkpoints of a horizon due on `today` given the checkpoints its live
@@ -122,6 +204,8 @@ pub fn horizon_view(store: &Store, h: Horizon, today: NaiveDate) -> Result<Horiz
         ends_on: h.last_day()?,
         next_checkpoint: next_checkpoint(&h, today)?,
         checkpoints_due: due_for(store, &h, today)?.len(),
+        goal_count: store.horizon_goal_count(&h.id)?,
+        projects: derived_projects(store, &h, today)?,
         horizon: h,
     })
 }
@@ -208,25 +292,22 @@ pub struct DueCheckpoint {
     pub is_final: bool,
 }
 
-/// An attached project span.
-#[derive(Clone, Debug, Serialize)]
-pub struct MemberView {
-    #[serde(flatten)]
-    pub membership: Membership,
-    pub project: ProjectRef,
-}
-
-/// `horizon.get`: one horizon, its checkpoints, the ones due and its
-/// attached projects.
+/// `horizon.get`: one horizon, its checkpoints, the ones due and its goals
+/// (active ones; ended ones too with `include_ended`) viewed today.
 #[derive(Clone, Debug, Serialize)]
 pub struct Detail {
     pub horizon: HorizonView,
     pub checkpoints: Vec<CheckpointView>,
     pub due: Vec<DueCheckpoint>,
-    pub members: Vec<MemberView>,
+    pub goals: Vec<GoalView>,
 }
 
-pub fn get(store: &Store, id: &str, today: NaiveDate, include_left: bool) -> Result<Detail, Error> {
+pub fn get(
+    store: &Store,
+    id: &str,
+    today: NaiveDate,
+    include_ended: bool,
+) -> Result<Detail, Error> {
     store.read_snapshot(|store| {
         let h = find(store, id)?;
         let cps = h.checkpoints();
@@ -240,156 +321,30 @@ pub fn get(store: &Store, id: &str, today: NaiveDate, include_left: bool) -> Res
                 })
             })
             .collect::<Result<_, Error>>()?;
-        let members = store
-            .memberships(&h.id, include_left)?
+        let goals = store
+            .horizon_goals(&h.id, true)?
             .into_iter()
-            .map(|m| {
-                Ok(MemberView {
-                    project: project_ref(store, &m.project_id)?,
-                    membership: m,
-                })
-            })
+            .filter(|g| include_ended || g.ends_on.is_none_or(|end| end >= today))
+            .map(|g| crate::goals::view(store, g, today))
             .collect::<Result<_, Error>>()?;
         Ok(Detail {
             checkpoints: checkpoint_views(store, &h, today)?,
             due,
-            members,
+            goals,
             horizon: horizon_view(store, h, today)?,
         })
     })
 }
 
-/// How past days read a moved routine: the settle buffer (`settle_days`)
-/// and the current tracking day.
-#[derive(Clone, Copy, Debug)]
-pub struct Settle {
-    pub days: u32,
-    pub today: NaiveDate,
-}
-
-impl Settle {
-    pub fn new(config: &crate::config::Config, today: NaiveDate) -> Self {
-        Self {
-            days: config.settle_days,
-            today,
-        }
-    }
-
-    /// The day whose assignment `day` reads: a move re-stamps the sessions of
-    /// the last `settle_days` days, so day `d` follows every move made by
-    /// `d + settle_days` (and never one after today).
-    fn as_of(self, day: NaiveDate) -> NaiveDate {
-        day.checked_add_days(Days::new(u64::from(self.days)))
-            .unwrap_or(day)
-            .min(self.today)
-            .max(day)
-    }
-}
-
-/// The project a goal's scope belonged to on a given day. A project scope is
-/// fixed and an epic never changes project; a routine is read from its
-/// history as it stood when that day settled, like its sessions' stored
-/// assignment, so a move recolours only days inside the settle buffer.
-/// A routine's history (oldest first) and its current project.
-type RoutineHistory = (
-    Vec<(NaiveDate, salah_domain::tracking::Item)>,
-    Option<String>,
-);
-
-pub(crate) struct ScopeProject {
-    fixed: Option<String>,
-    routine: Option<RoutineHistory>,
-    settle: Settle,
-}
-
-impl ScopeProject {
-    pub(crate) fn load(store: &Store, target: &Target, settle: Settle) -> Result<Self, Error> {
-        let routine = match target.kind {
-            TargetKind::Routine => Some((
-                store.item_history(&target.id)?,
-                store.item(&target.id)?.and_then(|item| item.project_id),
-            )),
-            _ => None,
-        };
-        Ok(Self {
-            fixed: if routine.is_some() {
-                None
-            } else {
-                store.goal_scope_project(target)?
-            },
-            routine,
-            settle,
-        })
-    }
-
-    pub(crate) fn on(&self, day: NaiveDate) -> Option<&str> {
-        let Some((history, current)) = &self.routine else {
-            return self.fixed.as_deref();
-        };
-        let at = self.settle.as_of(day);
-        history
-            .iter()
-            .find(|(until, _)| *until > at)
-            .map(|(_, item)| item.project_id.as_deref())
-            .unwrap_or(current.as_deref())
-    }
-}
-
-/// The projects a goal's included targets lay in on `day` (each once, in
-/// target order); `None` for an all-work goal that day.
-pub(crate) struct GoalProjects {
-    targets: HashMap<Target, ScopeProject>,
-    settle: Settle,
-}
-
-impl GoalProjects {
-    pub(crate) fn new(settle: Settle) -> Self {
-        Self {
-            targets: HashMap::new(),
-            settle,
-        }
-    }
-
-    pub(crate) fn on(
-        &mut self,
-        store: &Store,
-        g: &Goal,
-        day: NaiveDate,
-    ) -> Result<Option<Vec<String>>, Error> {
-        let scope = g.scope_at(g.period.bounds(day)?.0);
-        if scope.all_work() {
-            return Ok(None);
-        }
-        let mut projects: Vec<String> = Vec::new();
-        for t in &scope.include {
-            if !self.targets.contains_key(t) {
-                self.targets
-                    .insert(t.clone(), ScopeProject::load(store, t, self.settle)?);
-            }
-            if let Some(p) = self.targets[t].on(day)
-                && !projects.iter().any(|q| q == p)
-            {
-                projects.push(p.to_owned());
-            }
-        }
-        Ok(Some(projects))
-    }
-}
-
-/// The attached projects a goal state counts for (`None`: an all-work goal).
-pub(crate) type Colouring = Option<Vec<String>>;
-
-/// Which horizons run on a day and which projects are attached through them.
+/// Which horizons exist (ended ones included) and which run on a day.
 pub(crate) struct Coverage {
     horizons: Vec<Horizon>,
-    spans: Vec<Membership>,
 }
 
 impl Coverage {
     pub(crate) fn load(store: &Store) -> Result<Self, Error> {
         Ok(Self {
             horizons: store.horizons(true)?,
-            spans: store.all_memberships()?,
         })
     }
 
@@ -402,50 +357,11 @@ impl Coverage {
         self.horizons.iter().any(|h| h.runs(day))
     }
 
-    fn runs(&self, horizon_id: &str, day: NaiveDate) -> bool {
+    /// The horizon runs on `day`.
+    pub(crate) fn runs(&self, horizon_id: &str, day: NaiveDate) -> bool {
         self.horizons
             .iter()
             .any(|h| h.id == horizon_id && h.runs(day))
-    }
-
-    /// The span counts on `day`: it covers the day and its horizon runs.
-    pub(crate) fn counts(&self, m: &Membership, day: NaiveDate) -> bool {
-        m.covers(day) && self.runs(&m.horizon_id, day)
-    }
-
-    /// The project is attached on `day` (through `horizon`, or any horizon).
-    pub(crate) fn attached(&self, project: &str, horizon: Option<&str>, day: NaiveDate) -> bool {
-        self.spans.iter().any(|m| {
-            m.project_id == project
-                && horizon.is_none_or(|h| m.horizon_id == h)
-                && self.counts(m, day)
-        })
-    }
-
-    /// Spans that count on some day of `from..=to`, in horizon and span
-    /// order; of one horizon with `horizon`.
-    pub(crate) fn spans_between(
-        &self,
-        horizon: Option<&str>,
-        from: NaiveDate,
-        to: NaiveDate,
-    ) -> Vec<&Membership> {
-        self.spans
-            .iter()
-            .filter(|m| horizon.is_none_or(|h| m.horizon_id == h))
-            .filter(|m| {
-                let Some(h) = self.horizons.iter().find(|h| h.id == m.horizon_id) else {
-                    return false;
-                };
-                let first = from.max(m.joined_on).max(h.start_day);
-                let last = [Some(to), m.left_on, h.ended_on]
-                    .into_iter()
-                    .flatten()
-                    .min()
-                    .unwrap_or(to);
-                first <= last
-            })
-            .collect()
     }
 
     pub(crate) fn horizon(&self, id: &str) -> Option<&Horizon> {
@@ -454,17 +370,15 @@ impl Coverage {
 }
 
 /// The states of the day goals that colour each running day in `from..=to`
-/// (a day some horizon runs), each with the attached project it counts for:
-/// goals whose scope lay inside a project attached that day (through any
-/// horizon; a project counts once), plus all-work day goals.
+/// (a day some horizon runs), each with its goal's horizon: a goal counts
+/// (once) only on the days its own horizon runs.
 pub(crate) fn colouring_states(
     store: &Store,
     coverage: &Coverage,
     from: NaiveDate,
     to: NaiveDate,
-    settle: Settle,
-) -> Result<BTreeMap<NaiveDate, Vec<(Colouring, State)>>, Error> {
-    let mut by_day: BTreeMap<NaiveDate, Vec<(Colouring, State)>> = BTreeMap::new();
+) -> Result<BTreeMap<NaiveDate, Vec<(String, State)>>, Error> {
+    let mut by_day: BTreeMap<NaiveDate, Vec<(String, State)>> = BTreeMap::new();
     if from > to {
         return Ok(by_day);
     }
@@ -488,25 +402,12 @@ pub(crate) fn colouring_states(
         if g.period != Period::Day {
             continue;
         }
-        let mut projects = GoalProjects::new(settle);
         for (day, state) in crate::goals::day_states(store, &g, first, last)? {
-            let Some(states) = by_day.get_mut(&day) else {
+            if !coverage.runs(&g.horizon_id, day) {
                 continue;
-            };
-            // Each goal counts once a day, for every attached project it
-            // includes (or for all work).
-            let counted = match projects.on(store, &g, day)? {
-                None => Some(None),
-                Some(list) => {
-                    let attached: Vec<String> = list
-                        .into_iter()
-                        .filter(|p| coverage.attached(p, None, day))
-                        .collect();
-                    (!attached.is_empty()).then_some(Some(attached))
-                }
-            };
-            if let Some(owner) = counted {
-                states.push((owner, state));
+            }
+            if let Some(states) = by_day.get_mut(&day) {
+                states.push((g.horizon_id.clone(), state));
             }
         }
     }
@@ -514,16 +415,15 @@ pub(crate) fn colouring_states(
 }
 
 /// The colour of each running day in `from..=to`: the worst state over the
-/// day goals whose scope lies inside a project attached that day, plus
-/// all-work day goals. Days without a scoring goal have no colour.
+/// day goals of the horizons running that day. Days without a scoring goal
+/// have no colour.
 pub(crate) fn colours(
     store: &Store,
     coverage: &Coverage,
     from: NaiveDate,
     to: NaiveDate,
-    settle: Settle,
 ) -> Result<BTreeMap<NaiveDate, (Option<Colour>, bool)>, Error> {
-    Ok(colouring_states(store, coverage, from, to, settle)?
+    Ok(colouring_states(store, coverage, from, to)?
         .into_iter()
         .map(|(day, states)| (day, day_colour(states.into_iter().map(|(_, s)| s))))
         .collect())
@@ -551,23 +451,18 @@ pub struct DaySummary {
 }
 
 /// The summary of `day`; `None` without any live horizon.
-pub fn day_summary(
-    store: &Store,
-    day: NaiveDate,
-    settle: Settle,
-) -> Result<Option<DaySummary>, Error> {
+pub fn day_summary(store: &Store, day: NaiveDate) -> Result<Option<DaySummary>, Error> {
     let coverage = Coverage::load(store)?;
     if coverage.horizons.is_empty() {
         return Ok(None);
     }
-    summary(store, &coverage, day, settle).map(Some)
+    summary(store, &coverage, day).map(Some)
 }
 
 pub(crate) fn summary(
     store: &Store,
     coverage: &Coverage,
     day: NaiveDate,
-    settle: Settle,
 ) -> Result<DaySummary, Error> {
     let horizons = coverage
         .horizons
@@ -591,14 +486,14 @@ pub(crate) fn summary(
             ..DaySummary::default()
         });
     }
-    let (colour, over) = colours(store, coverage, day, day, settle)?
+    let (colour, over) = colours(store, coverage, day, day)?
         .remove(&day)
         .unwrap_or_default();
     Ok(DaySummary {
         horizons,
         colour,
         over,
-        streak: streak(store, coverage, day, colour, settle)?,
+        streak: streak(store, coverage, day, colour)?,
     })
 }
 
@@ -609,7 +504,6 @@ fn streak(
     coverage: &Coverage,
     day: NaiveDate,
     today: Option<Colour>,
-    settle: Settle,
 ) -> Result<u32, Error> {
     let Some(first) = coverage
         .horizons
@@ -627,7 +521,7 @@ fn streak(
             .checked_sub_days(Days::new(STREAK_CHUNK - 1))
             .unwrap_or(first)
             .max(first);
-        let chunk = colours(store, coverage, from, to, settle)?;
+        let chunk = colours(store, coverage, from, to)?;
         let mut d = to;
         loop {
             let Some((colour, _)) = chunk.get(&d) else {
@@ -668,7 +562,7 @@ pub struct StatusParts {
     pub summary: DaySummary,
 }
 
-pub fn status(store: &Store, today: NaiveDate, settle: Settle) -> Result<StatusParts, Error> {
+pub fn status(store: &Store, today: NaiveDate) -> Result<StatusParts, Error> {
     store.read_snapshot(|store| {
         let horizons = store
             .horizons(false)?
@@ -689,7 +583,7 @@ pub fn status(store: &Store, today: NaiveDate, settle: Settle) -> Result<StatusP
             });
         let checkpoints_due = horizons.iter().map(|v| v.checkpoints_due).sum();
         let coverage = Coverage::load(store)?;
-        let summary = summary(store, &coverage, today, settle)?;
+        let summary = summary(store, &coverage, today)?;
         Ok(StatusParts {
             horizons,
             next_checkpoint,
@@ -699,11 +593,12 @@ pub fn status(store: &Store, today: NaiveDate, settle: Settle) -> Result<StatusP
     })
 }
 
-/// The horizons, spans and reviews a write created, changed or removed.
+/// The horizons, goals and reviews a write created, changed or removed.
 #[derive(Default)]
 pub struct Written {
     pub horizons: Vec<Horizon>,
-    pub memberships: Vec<Membership>,
+    /// Goals a write ended, edited or created, viewed today.
+    pub goals: Vec<GoalView>,
     pub removed: Vec<String>,
 }
 
@@ -800,32 +695,24 @@ pub struct HorizonChanges {
     pub outcome: Option<Option<String>>,
     #[serde(default)]
     pub position: Option<i64>,
-    /// A day ends the horizon there (closing its open spans); `null` reopens
-    /// it.
+    /// A day ends the horizon there (ending its active goals); `null`
+    /// reopens it (ended goals stay ended).
     #[serde(default, deserialize_with = "crate::guard::nullable")]
     pub ended_on: Option<Option<NaiveDate>>,
 }
 
-/// Closes the open spans of `h` on `day`; a span that would begin after it
-/// never counted and is removed.
-fn close_spans(
+/// Ends the horizon's active goals on `day` (see `goals::end_with_horizon`).
+fn end_goals(
     tx: &WriteTx<'_>,
     h: &Horizon,
     day: NaiveDate,
     now: DateTime<Utc>,
+    today: NaiveDate,
     written: &mut Written,
 ) -> Result<(), Error> {
-    for mut m in tx.memberships(&h.id, false)? {
-        m.updated_at = now;
-        if m.joined_on > day {
-            m.deleted_at = Some(now);
-            tx.put_membership(&mut m)?;
-            written.removed.push(m.id);
-        } else {
-            m.left_on = Some(day);
-            tx.put_membership(&mut m)?;
-            written.memberships.push(m);
-        }
+    for g in tx.horizon_goals(&h.id, false)? {
+        let g = crate::goals::end_with_horizon(tx, g, day, now)?;
+        written.goals.push(crate::goals::view(tx, g, today)?);
     }
     Ok(())
 }
@@ -836,6 +723,7 @@ pub fn edit(
     changes: HorizonChanges,
     expected: Option<i64>,
     now: DateTime<Utc>,
+    today: NaiveDate,
 ) -> Result<Written, Error> {
     let mut h = find(tx, id)?;
     ensure_version("horizon", &h.id, h.version, expected)?;
@@ -860,18 +748,7 @@ pub fn edit(
     if let Some(value) = changes.position {
         h.position = value;
     }
-    if let Some(start) = changes.start_day
-        && start != h.start_day
-    {
-        // Spans that joined on Day 1 keep joining on Day 1.
-        for mut m in tx.memberships(&h.id, true)? {
-            if m.joined_on == h.start_day && m.left_on.is_none_or(|left| left >= start) {
-                m.joined_on = start;
-                m.updated_at = now;
-                tx.put_membership(&mut m)?;
-                written.memberships.push(m);
-            }
-        }
+    if let Some(start) = changes.start_day {
         h.start_day = start;
     }
     match changes.ended_on {
@@ -883,7 +760,7 @@ pub fn edit(
                 ));
             }
             h.ended_on = Some(day);
-            close_spans(tx, &h, day, now, &mut written)?;
+            end_goals(tx, &h, day, now, today, &mut written)?;
         }
         Some(None) => h.ended_on = None,
         _ => {}
@@ -901,7 +778,7 @@ pub fn edit(
 }
 
 /// Ends a horizon on `ended_on` (default yesterday, so today no longer
-/// counts) and closes its open spans that day.
+/// counts) and ends its active goals that day.
 pub fn end(
     tx: &WriteTx<'_>,
     id: &str,
@@ -925,15 +802,15 @@ pub fn end(
     let mut written = Written::default();
     h.ended_on = Some(day);
     h.updated_at = now;
-    close_spans(tx, &h, day, now, &mut written)?;
+    end_goals(tx, &h, day, now, today, &mut written)?;
     tx.put_horizon(&mut h)?;
     written.horizons.insert(0, h);
     Ok(written)
 }
 
-/// Removes a horizon with its spans and checkpoint reviews. Sessions,
-/// projects, tasks and goals are never touched; a successor a renewal
-/// created stays.
+/// Removes a horizon with its goals (their tiers and scope rows stay as
+/// history of the removed goals) and its checkpoint reviews. Sessions,
+/// projects and tasks are never touched; a successor a renewal created stays.
 pub fn remove(
     tx: &WriteTx<'_>,
     id: &str,
@@ -947,11 +824,11 @@ pub fn remove(
     h.deleted_at = Some(now);
     tx.put_horizon(&mut h)?;
     written.removed.push(h.id.clone());
-    for mut m in tx.memberships(&h.id, true)? {
-        m.updated_at = now;
-        m.deleted_at = Some(now);
-        tx.put_membership(&mut m)?;
-        written.removed.push(m.id);
+    for mut g in tx.horizon_goals(&h.id, true)? {
+        g.updated_at = now;
+        g.deleted_at = Some(now);
+        tx.close_goal(&g)?;
+        written.removed.push(g.id);
     }
     for mut r in tx.checkpoint_reviews(Some(&h.id))? {
         r.updated_at = now;
@@ -960,213 +837,4 @@ pub fn remove(
         written.removed.push(r.id);
     }
     Ok(written)
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct NewMembership {
-    pub horizon_id: String,
-    pub project_id: String,
-    pub kind: Kind,
-    /// Defaults to today, or the horizon's Day 1 if later.
-    #[serde(default)]
-    pub joined_on: Option<NaiveDate>,
-    #[serde(default)]
-    pub position: Option<i64>,
-}
-
-pub fn join(
-    tx: &WriteTx<'_>,
-    new: NewMembership,
-    now: DateTime<Utc>,
-    today: NaiveDate,
-    ids: &dyn IdGenerator,
-) -> Result<Membership, Error> {
-    let h = find(tx, &new.horizon_id)?;
-    if h.ended_on.is_some() {
-        return Err(Error::validation("horizon_id", "the horizon has ended"));
-    }
-    crate::projects::active(tx, &new.project_id)?;
-    if tx.open_membership(&h.id, &new.project_id)?.is_some() {
-        return Err(Error::validation(
-            "project_id",
-            "the project is already attached to this horizon",
-        ));
-    }
-    let joined_on = new.joined_on.unwrap_or(today.max(h.start_day));
-    if joined_on < h.start_day {
-        return Err(Error::validation(
-            "joined_on",
-            "a project joins on or after the horizon's Day 1",
-        ));
-    }
-    if tx
-        .memberships(&h.id, true)?
-        .iter()
-        .any(|m| m.project_id == new.project_id && m.left_on.is_some_and(|l| l >= joined_on))
-    {
-        return Err(Error::validation(
-            "joined_on",
-            "the project's previous span covers that day",
-        ));
-    }
-    let mut m = Membership {
-        id: ids.new_id(),
-        horizon_id: h.id.clone(),
-        project_id: new.project_id,
-        kind: new.kind,
-        joined_on,
-        left_on: None,
-        position: match new.position {
-            Some(p) => p,
-            None => tx.next_membership_position(&h.id)?,
-        },
-        created_at: now,
-        updated_at: now,
-        deleted_at: None,
-        version: 1,
-    };
-    tx.put_membership(&mut m)?;
-    Ok(m)
-}
-
-/// A span by its `id`, or by `horizon_id` + `project_id` (the open span; for
-/// an edit or removal the latest span when none is open).
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct MemberTarget {
-    #[serde(default)]
-    pub id: Option<String>,
-    #[serde(default)]
-    pub horizon_id: Option<String>,
-    #[serde(default)]
-    pub project_id: Option<String>,
-}
-
-fn span(store: &Store, target: &MemberTarget, open_only: bool) -> Result<Membership, Error> {
-    let m = match (&target.id, &target.horizon_id, &target.project_id) {
-        (Some(id), None, None) => store
-            .membership(id)?
-            .filter(|m| m.deleted_at.is_none())
-            .ok_or_else(|| not_found("membership", id))?,
-        (None, Some(horizon), Some(project)) => {
-            let h = find(store, horizon)?;
-            match store.open_membership(&h.id, project)? {
-                Some(m) => m,
-                None if !open_only => store
-                    .memberships(&h.id, true)?
-                    .into_iter()
-                    .filter(|m| m.project_id == *project)
-                    .max_by_key(|m| m.joined_on)
-                    .ok_or_else(|| not_found("membership", project))?,
-                None => return Err(not_found("membership", project)),
-            }
-        }
-        _ => {
-            return Err(Error::validation(
-                "id",
-                "give the span id, or horizon_id and project_id",
-            ));
-        }
-    };
-    if open_only && m.left_on.is_some() {
-        return Err(Error::validation("id", "the project has left the horizon"));
-    }
-    Ok(m)
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct MembershipChanges {
-    #[serde(default)]
-    pub kind: Option<Kind>,
-    #[serde(default)]
-    pub joined_on: Option<NaiveDate>,
-    /// `null` attaches the project again (reopens the span).
-    #[serde(default, deserialize_with = "crate::guard::nullable")]
-    pub left_on: Option<Option<NaiveDate>>,
-    #[serde(default)]
-    pub position: Option<i64>,
-}
-
-pub fn edit_membership(
-    tx: &WriteTx<'_>,
-    target: &MemberTarget,
-    changes: MembershipChanges,
-    expected: Option<i64>,
-    now: DateTime<Utc>,
-) -> Result<Membership, Error> {
-    let mut m = span(tx, target, false)?;
-    ensure_version("membership", &m.id, m.version, expected)?;
-    if let Some(kind) = changes.kind {
-        m.kind = kind;
-    }
-    if let Some(day) = changes.joined_on {
-        m.joined_on = day;
-    }
-    if let Some(left) = changes.left_on {
-        if left.is_none()
-            && m.left_on.is_some()
-            && tx.open_membership(&m.horizon_id, &m.project_id)?.is_some()
-        {
-            return Err(Error::validation(
-                "left_on",
-                "the project already has an open span in this horizon",
-            ));
-        }
-        m.left_on = left;
-    }
-    if m.left_on.is_some_and(|left| left < m.joined_on) {
-        return Err(Error::validation(
-            "left_on",
-            "a span leaves on or after the day it joined",
-        ));
-    }
-    if let Some(position) = changes.position {
-        m.position = position;
-    }
-    m.updated_at = now;
-    tx.put_membership(&mut m)?;
-    Ok(m)
-}
-
-/// Closes the open span: its last day is yesterday, so today no longer
-/// counts. A span that has not begun before today is removed instead.
-pub fn leave(
-    tx: &WriteTx<'_>,
-    target: &MemberTarget,
-    expected: Option<i64>,
-    now: DateTime<Utc>,
-    today: NaiveDate,
-) -> Result<Written, Error> {
-    let mut m = span(tx, target, true)?;
-    ensure_version("membership", &m.id, m.version, expected)?;
-    m.updated_at = now;
-    if m.joined_on >= today {
-        m.deleted_at = Some(now);
-        tx.put_membership(&mut m)?;
-        return Ok(Written {
-            removed: vec![m.id],
-            ..Written::default()
-        });
-    }
-    m.left_on = today.pred_opt();
-    tx.put_membership(&mut m)?;
-    Ok(Written {
-        memberships: vec![m],
-        ..Written::default()
-    })
-}
-
-/// Deletes a span (soft delete): its days no longer count for the horizon.
-/// Decisions reviews recorded on it stay as history.
-pub fn remove_membership(
-    tx: &WriteTx<'_>,
-    target: &MemberTarget,
-    expected: Option<i64>,
-    now: DateTime<Utc>,
-) -> Result<String, Error> {
-    let mut m = span(tx, target, false)?;
-    ensure_version("membership", &m.id, m.version, expected)?;
-    m.updated_at = now;
-    m.deleted_at = Some(now);
-    tx.put_membership(&mut m)?;
-    Ok(m.id)
 }

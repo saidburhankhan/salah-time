@@ -74,6 +74,9 @@ struct History {
 #[serde(deny_unknown_fields)]
 struct Add {
     op_id: String,
+    /// The horizon that contains the goal.
+    horizon_id: String,
+    kind: Option<salah_domain::horizon::Kind>,
     /// Shorthand for a one-entry `include` list.
     project_id: Option<String>,
     epic_id: Option<String>,
@@ -98,6 +101,9 @@ struct Edit {
     ceiling: Option<f64>,
     include: Option<Vec<TargetParam>>,
     exclude: Option<Vec<TargetParam>>,
+    /// `null` clears the kind.
+    #[serde(default, deserialize_with = "salah_core::nullable")]
+    kind: Option<Option<salah_domain::horizon::Kind>>,
     expected_version: Option<i64>,
 }
 
@@ -145,6 +151,8 @@ pub(crate) fn add(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcErr
         (None, list) => list.unwrap_or_default(),
     };
     let new = NewGoal {
+        horizon_id: p.horizon_id,
+        kind: p.kind,
         include,
         exclude: targets(p.exclude, "exclude")?,
         metric_id: p.metric_id,
@@ -186,6 +194,7 @@ pub(crate) fn edit(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcEr
         None => None,
     };
     let changes = GoalEdit {
+        kind: p.kind,
         tiers,
         include: targets(p.include, "include")?,
         exclude: targets(p.exclude, "exclude")?,

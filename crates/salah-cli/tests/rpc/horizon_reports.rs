@@ -12,7 +12,7 @@ fn colour(rpc: &mut Session, date: &str) -> Value {
 }
 
 #[test]
-fn moving_a_routine_recolours_only_days_inside_the_settle_buffer() {
+fn a_routine_goal_keeps_its_horizon_when_the_routine_moves() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, "2031-05-01T12:00:00+05:00");
     let hz = add_horizon(&mut rpc, "h", "Horizon", "2031-05-01", None);
@@ -28,11 +28,6 @@ fn moving_a_routine_recolours_only_days_inside_the_settle_buffer() {
         "projects",
         json!({"op_id":"w","name":"Work"}),
     );
-    good(
-        &mut rpc,
-        "project.join",
-        json!({"op_id":"j","horizon_id":hz,"project_id":quran,"kind":"growth"}),
-    );
     let routine = added(
         &mut rpc,
         "item.add",
@@ -42,22 +37,26 @@ fn moving_a_routine_recolours_only_days_inside_the_settle_buffer() {
     good(
         &mut rpc,
         "goal.add",
-        json!({"op_id":"g","item_id":routine,"period":"day","target":30}),
+        json!({"op_id":"g","horizon_id":hz,"item_id":routine,"period":"day","target":30}),
     );
     drop(rpc);
     let mut rpc = Session::open(&h, NOW);
     assert_eq!(colour(&mut rpc, "2031-05-02"), "red");
     assert_eq!(colour(&mut rpc, "2031-05-10"), "red");
+    let projects = |rpc: &mut Session| {
+        good(rpc, "horizon.get", json!({"id":hz}))["horizon"]["projects"][0]["name"].clone()
+    };
+    assert_eq!(projects(&mut rpc), "Quran");
     good(
         &mut rpc,
         "item.edit",
         json!({"op_id":"move","id":routine,"project_id":work}),
     );
-    // 05-02 settled before the move (05-14 − 7 days): it keeps the routine's
-    // project that day. 05-10 is inside the buffer and follows the move.
+    // The goal belongs to its horizon, not to a project: moving the routine
+    // changes the horizon's derived projects, not the colours.
     assert_eq!(colour(&mut rpc, "2031-05-02"), "red");
-    assert!(colour(&mut rpc, "2031-05-10").is_null());
-    assert!(colour(&mut rpc, "2031-05-14").is_null());
+    assert_eq!(colour(&mut rpc, "2031-05-10"), "red");
+    assert_eq!(projects(&mut rpc), "Work");
 }
 
 #[test]
@@ -82,13 +81,9 @@ fn horizon_colours_lists_each_day_from_day_one_through_today() {
     );
     good(
         &mut rpc,
-        "project.join",
-        json!({"op_id":"j","horizon_id":hz,"project_id":quran,"kind":"growth"}),
-    );
-    good(
-        &mut rpc,
         "goal.add",
-        json!({"op_id":"g","project_id":quran,"period":"day","floor":15,"target":60,"ceiling":150}),
+        json!({"op_id":"g","horizon_id":hz,"project_id":quran,"period":"day","floor":15,
+               "target":60,"ceiling":150}),
     );
     for (day, minutes) in [
         ("2031-05-10", 60),
@@ -182,6 +177,8 @@ fn day_and_week_reports_match_fixtures_and_stats_table() {
     let mut rpc = Session::open(&h, "2031-05-01T12:00:00+05:00");
     let mut fixtures = Fixtures::default();
     let hz = add_horizon(&mut rpc, "h", "Horizon", "2031-05-01", None);
+    let fit = add_horizon(&mut rpc, "h2", "Health", "2031-05-01", None);
+    let later = add_horizon(&mut rpc, "h3", "Later", "2031-06-01", None);
     let quran = added(
         &mut rpc,
         "project.add",
@@ -206,17 +203,6 @@ fn day_and_week_reports_match_fixtures_and_stats_table() {
         "projects",
         json!({"op_id":"k","name":"KillingTime","color":"#aa3333","in_all_work":false}),
     );
-    for (op, project, kind) in [
-        ("j1", &quran, "growth"),
-        ("j2", &health, "maintenance"),
-        ("j3", &killing, "limit"),
-    ] {
-        good(
-            &mut rpc,
-            "project.join",
-            json!({"op_id":op,"horizon_id":hz,"project_id":project,"kind":kind}),
-        );
-    }
     let routine = added(
         &mut rpc,
         "item.add",
@@ -227,18 +213,24 @@ fn day_and_week_reports_match_fixtures_and_stats_table() {
     for (op, params) in [
         (
             "g1",
-            json!({"project_id":quran,"period":"day","floor":15,"target":60,"ceiling":150}),
+            json!({"horizon_id":hz,"kind":"growth","project_id":quran,"period":"day",
+                   "floor":15,"target":60,"ceiling":150}),
         ),
         (
             "g2",
-            json!({"item_id":routine,"period":"day","floor":10,"target":20}),
+            json!({"horizon_id":hz,"item_id":routine,"period":"day","floor":10,"target":20}),
         ),
-        ("g3", json!({"project_id":work,"period":"day","target":480})),
+        // Work's goal lives in a horizon that has not begun.
+        (
+            "g3",
+            json!({"horizon_id":later,"project_id":work,"period":"day","target":480}),
+        ),
         (
             "g4",
-            json!({"project_id":killing,"period":"day","direction":"at_most","target":30,"ceiling":60}),
+            json!({"horizon_id":hz,"kind":"limit","project_id":killing,"period":"day",
+                   "direction":"at_most","target":30,"ceiling":60}),
         ),
-        ("g5", json!({"period":"day","target":120})),
+        ("g5", json!({"horizon_id":hz,"period":"day","target":120})),
     ] {
         let mut params = params;
         params["op_id"] = json!(op);
@@ -249,13 +241,15 @@ fn day_and_week_reports_match_fixtures_and_stats_table() {
     for (op, params) in [
         (
             "w1",
-            json!({"project_id":quran,"period":"week","floor":210,"target":420,"ceiling":900}),
+            json!({"horizon_id":hz,"project_id":quran,"period":"week","floor":210,
+                   "target":420,"ceiling":900}),
         ),
         (
             "w2",
-            json!({"project_id":health,"period":"week","target":210}),
+            json!({"horizon_id":fit,"kind":"maintenance","project_id":health,"period":"week",
+                   "target":210}),
         ),
-        ("w3", json!({"period":"week","target":600})),
+        ("w3", json!({"horizon_id":hz,"period":"week","target":600})),
     ] {
         let mut params = params;
         params["op_id"] = json!(op);
@@ -301,50 +295,58 @@ fn day_and_week_reports_match_fixtures_and_stats_table() {
     );
     assert_eq!(day["available"], true);
     assert_eq!(day["horizon"]["horizons"][0]["day"], 14);
-    let names: Vec<_> = day["projects"]
+    let names: Vec<_> = day["horizons"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| p["project"]["name"].as_str().unwrap())
+        .map(|h| {
+            (
+                h["name"].as_str().unwrap(),
+                h["running"].clone(),
+                h["goals"].as_array().unwrap().len(),
+            )
+        })
         .collect();
     assert_eq!(
         names,
-        ["Quran", "Health", "KillingTime"],
-        "Work is not a member"
+        [
+            ("Horizon", json!(true), 4),
+            ("Health", json!(true), 0),
+            ("Later", json!(false), 1)
+        ]
     );
-    for p in day["projects"].as_array().unwrap() {
-        let id = p["project"]["id"].as_str().unwrap();
-        assert_eq!(
-            p["minutes"],
-            table_minutes(&mut rpc, "2031-05-14", "2031-05-14", id)
-        );
-    }
-    let q = &day["projects"][0];
-    assert_eq!(q["minutes"], 55);
-    let project_goal = q["goals"]
+    let main = &day["horizons"][0];
+    let project_goal = main["goals"]
         .as_array()
         .unwrap()
         .iter()
         .find(|g| g["project_id"] == quran)
         .unwrap();
+    assert_eq!(
+        project_goal["progress"]["value"],
+        json!(table_minutes(&mut rpc, "2031-05-14", "2031-05-14", &quran).as_f64())
+    );
     assert_eq!(project_goal["progress"]["value"], 55.0);
     assert_eq!(project_goal["progress"]["state"], "yellow");
-    assert_eq!(q["routines"][0]["planned_minutes"], 20);
-    assert_eq!(q["routines"][0]["minutes"], 25);
-    assert_eq!(q["tasks"][0]["planned_minutes"], 30);
-    assert_eq!(q["planned_minutes"], 50);
-    assert_eq!(day["projects"][2]["colour"], "yellow");
+    assert_eq!(project_goal["kind"], "growth");
+    assert_eq!(main["colour"], "yellow");
+    // The not-yet-begun horizon's red Work goal leaves the day yellow.
+    assert_eq!(day["horizon"]["colour"], "yellow");
+    assert!(day["horizons"][2]["colour"].is_null());
     let stats = good(
         &mut rpc,
         "stats.get",
         json!({"from":"2031-05-14","to":"2031-05-14"}),
     );
-    assert_eq!(
-        day["all_work"]["minutes"],
-        stats["totals"]["all_work_minutes"]
-    );
-    assert_eq!(day["all_work"]["minutes"], 175);
-    assert_eq!(day["all_work"]["goals"][0]["progress"]["value"], 175.0);
+    assert_eq!(day["all_work_minutes"], stats["totals"]["all_work_minutes"]);
+    assert_eq!(day["all_work_minutes"], 175);
+    let all_work = main["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["scope"]["all_work"] == true)
+        .unwrap();
+    assert_eq!(all_work["progress"]["value"], 175.0);
 
     let week = fixtures.check(
         "report_week",
@@ -353,37 +355,27 @@ fn day_and_week_reports_match_fixtures_and_stats_table() {
     assert_eq!(week["week"], "2031-05-12");
     assert_eq!(week["available"], true);
     assert_eq!(week["days"].as_array().unwrap().len(), 3, "Monday to today");
-    for p in week["projects"].as_array().unwrap() {
-        let id = p["project"]["id"].as_str().unwrap();
-        assert_eq!(
-            p["minutes"],
-            table_minutes(&mut rpc, "2031-05-12", "2031-05-18", id)
-        );
-        for g in p["goals"].as_array().unwrap() {
-            assert_eq!(
-                g["progress"]["value"],
-                json!(p["minutes"].as_f64().unwrap())
-            );
-        }
-    }
-    let q = &week["projects"][0];
-    assert_eq!(q["minutes"], 135);
-    assert_eq!(q["goals"][0]["progress"]["state"], "red");
-    assert_eq!(q["distractions_per_hour"], 120.0 / 135.0);
-    // The routine planned 20 a day for the 7 days, plus the one task.
-    assert_eq!(q["planned_minutes"], 7 * 20 + 30);
+    let horizons = week["horizons"].as_array().unwrap();
+    assert_eq!(horizons.len(), 2, "Later begins after the week");
+    let q = &horizons[0]["goals"][0];
+    assert_eq!(
+        q["progress"]["value"],
+        json!(table_minutes(&mut rpc, "2031-05-12", "2031-05-18", &quran).as_f64())
+    );
+    assert_eq!(q["progress"]["value"], 135.0);
+    assert_eq!(q["progress"]["state"], "red");
+    assert_eq!(horizons[1]["goals"][0]["progress"]["value"], 30.0);
+    assert_eq!(horizons[0]["colours"]["yellow"], 1);
+    // Health has no day goals: its days have no colour.
+    assert_eq!(horizons[1]["colours"]["none"], 3);
 
     let review = good(&mut rpc, "review.get", json!({"week":"2031-05-12"}));
     let goals = review["summary"]["goals"].as_array().unwrap();
     assert_eq!(goals.len(), 8);
     assert!(goals.iter().all(|g| g["progress"]["state"].is_string()));
+    assert!(goals.iter().all(|g| g["horizon_name"].is_string()));
 
     // A horizon still in its first week: the week report is not offered yet.
-    good(
-        &mut rpc,
-        "project.leave",
-        json!({"op_id":"l","horizon_id":hz,"project_id":health}),
-    );
     let early = Harness::new();
     let mut fresh = Session::open(&early, NOW);
     add_horizon(&mut fresh, "h", "Horizon", "2031-05-10", None);

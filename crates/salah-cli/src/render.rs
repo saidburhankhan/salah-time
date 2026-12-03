@@ -82,19 +82,6 @@ pub fn mutation(result: &Value) -> String {
             every(&h["checkpoint_every"]),
         ));
     }
-    for m in rows(&changed["memberships"]) {
-        let state = if m["left_on"].is_null() {
-            format!("from {}", text(&m["joined_on"]))
-        } else {
-            format!("{} – {}", text(&m["joined_on"]), text(&m["left_on"]))
-        };
-        lines.push(format!(
-            "attached {}  horizon {}  {}  {state}",
-            short(&m["id"]),
-            short(&m["horizon_id"]),
-            text(&m["kind"]),
-        ));
-    }
     for r in rows(&changed["checkpoint_reviews"]) {
         lines.push(review_head(r));
         lines.extend(rows(&r["decisions"]).iter().map(decision_line));
@@ -142,11 +129,10 @@ fn clock(h: &Value) -> String {
         .map_or_else(|| "open".into(), |l| l.to_string());
     match h["day"].as_i64() {
         Some(day) => format!("Day {day}/{of} · block {}", h["block"]),
-        None if h["starts_in"].is_i64() => format!(
-            "starts in {} days ({})",
-            h["starts_in"],
-            text(&h["start_day"])
-        ),
+        None if h["starts_in"].is_i64() => match h["start_day"].as_str() {
+            Some(start) => format!("starts in {} days ({start})", h["starts_in"]),
+            None => format!("starts in {} days", h["starts_in"]),
+        },
         None => match h["ended_on"].as_str() {
             Some(end) => format!("ended {end}"),
             None => "not running".into(),
@@ -239,7 +225,8 @@ pub fn horizons(result: &Value) -> String {
     list.iter().map(horizon_line).collect::<Vec<_>>().join("\n")
 }
 
-/// `horizon.get`: the horizon, its checkpoints, the due ones and its projects.
+/// `horizon.get`: the horizon, its projects, goals, checkpoints and the due
+/// ones.
 pub fn horizon(result: &Value) -> String {
     let h = &result["horizon"];
     let mut lines = vec![horizon_line(h)];
@@ -251,16 +238,24 @@ pub fn horizon(result: &Value) -> String {
     if let Some(outcome) = h["outcome"].as_str() {
         lines.push(format!("  outcome: {outcome}"));
     }
-    for m in rows(&result["members"]) {
-        let state = match m["left_on"].as_str() {
-            Some(left) => format!("{} – {left}", text(&m["joined_on"])),
-            None => format!("from {}", text(&m["joined_on"])),
-        };
-        lines.push(format!(
-            "  {}  {}  {state}",
-            text(&m["project"]["name"]),
-            text(&m["kind"]),
-        ));
+    let projects = rows(&h["projects"])
+        .iter()
+        .map(|p| text(&p["name"]).to_owned())
+        .collect::<Vec<_>>();
+    lines.push(format!(
+        "  projects (from its goals): {}",
+        if projects.is_empty() {
+            "none".into()
+        } else {
+            projects.join(", ")
+        }
+    ));
+    let goals = rows(&result["goals"]);
+    if goals.is_empty() {
+        lines.push("  no goals; add one with `salah goal add --horizon NAME …`".into());
+    }
+    for g in goals {
+        lines.push(format!("  {}", kind_goal_line(g)));
     }
     for c in rows(&result["checkpoints"]) {
         lines.push(checkpoint_line(c));
@@ -322,6 +317,14 @@ fn goal_scope(row: &Value) -> String {
         scope.push_str(&format!(" except {}", exclude.join(", ")));
     }
     scope
+}
+
+/// A goal line with its kind first, when it has one.
+fn kind_goal_line(row: &Value) -> String {
+    match row["kind"].as_str() {
+        Some(kind) => format!("[{kind}] {}", goal_line(row)),
+        None => goal_line(row),
+    }
 }
 
 fn goal_line(row: &Value) -> String {
@@ -776,27 +779,18 @@ fn day_line(h: &Value) -> String {
     )
 }
 
-fn attached(p: &Value) -> String {
-    rows(&p["horizons"])
-        .iter()
-        .map(|a| format!("{} {}", text(&a["horizon_name"]), text(&a["kind"])))
-        .collect::<Vec<_>>()
-        .join(", ")
+/// One horizon of a day, week or month report: name, Day N, its colour
+/// (or colour counts) and its goals.
+fn horizon_goals(h: &Value, head: String, out: &mut Vec<String>) {
+    out.push(head);
+    let goals = rows(&h["goals"]);
+    if goals.is_empty() {
+        out.push("    no goals for this period".into());
+    }
+    out.extend(goals.iter().map(|g| format!("    {}", kind_goal_line(g))));
 }
 
-fn plan_line(kind: &str, row: &Value) -> String {
-    let planned = row["planned_minutes"]
-        .as_i64()
-        .map_or_else(|| "—".into(), |m| m.to_string());
-    let mark = if row["done"] == true { "x" } else { " " };
-    format!(
-        "    [{mark}] {kind} {}  {} / {planned} min",
-        text(&row["title"]),
-        row["minutes"]
-    )
-}
-
-/// `report.day`: Day N and colour, then each horizon project's goals and plan.
+/// `report.day`: Day N and colour, then each horizon's day goals.
 pub fn report_day(result: &Value) -> String {
     let mut out = vec![text(&result["day"]).to_owned()];
     let h = &result["horizon"];
@@ -807,30 +801,16 @@ pub fn report_day(result: &Value) -> String {
     } else {
         out.push("no horizon runs that day".into());
     }
-    for p in rows(&result["projects"]) {
-        out.push(format!(
-            "{}  ({})  {} min · planned {} min · {}",
-            text(&p["project"]["name"]),
-            attached(p),
-            p["minutes"],
-            p["planned_minutes"],
-            colour(&p["colour"], p["over"] == true)
-        ));
-        out.extend(
-            rows(&p["goals"])
-                .iter()
-                .map(|g| format!("    {}", goal_line(g))),
+    for h in rows(&result["horizons"]) {
+        let head = format!(
+            "{}  {} · {}",
+            text(&h["name"]),
+            clock(h),
+            colour(&h["colour"], h["over"] == true)
         );
-        out.extend(rows(&p["routines"]).iter().map(|r| plan_line("routine", r)));
-        out.extend(rows(&p["tasks"]).iter().map(|r| plan_line("task", r)));
+        horizon_goals(h, head, &mut out);
     }
-    let all = &result["all_work"];
-    out.push(format!("All work  {} min", all["minutes"]));
-    out.extend(
-        rows(&all["goals"])
-            .iter()
-            .map(|g| format!("    {}", goal_line(g))),
-    );
+    out.push(format!("All work  {} min", result["all_work_minutes"]));
     out.join("\n")
 }
 
@@ -841,7 +821,7 @@ fn colour_counts(c: &Value) -> String {
     )
 }
 
-/// `report.week`: day colours, then each horizon project's week.
+/// `report.week`: day colours, then each horizon's colours and week goals.
 pub fn report_week(result: &Value) -> String {
     let mut out = vec![format!(
         "Week {} – {}{}",
@@ -854,29 +834,16 @@ pub fn report_week(result: &Value) -> String {
         }
     )];
     out.push(format!("Days: {}", colour_counts(&result["colours"])));
-    for p in rows(&result["projects"]) {
-        out.push(format!(
-            "{}  ({})  {} / {} min planned · distractions {}",
-            text(&p["project"]["name"]),
-            attached(p),
-            p["minutes"],
-            p["planned_minutes"],
-            rate(&p["distractions_per_hour"])
-        ));
-        out.push(format!("    days: {}", colour_counts(&p["colours"])));
-        out.extend(
-            rows(&p["goals"])
-                .iter()
-                .map(|g| format!("    {}", goal_line(g))),
+    for h in rows(&result["horizons"]) {
+        let head = format!(
+            "{}  {} · days: {}",
+            text(&h["name"]),
+            clock(h),
+            colour_counts(&h["colours"])
         );
+        horizon_goals(h, head, &mut out);
     }
-    let all = &result["all_work"];
-    out.push(format!("All work  {} min", all["minutes"]));
-    out.extend(
-        rows(&all["goals"])
-            .iter()
-            .map(|g| format!("    {}", goal_line(g))),
-    );
+    out.push(format!("All work  {} min", result["all_work_minutes"]));
     out.join("\n")
 }
 
@@ -885,9 +852,14 @@ fn decision_line(d: &Value) -> String {
         .as_str()
         .map(|n| format!("  {n}"))
         .unwrap_or_default();
+    let tiers = if d["target"].is_null() {
+        String::new()
+    } else {
+        format!(" ({})", tiers(d))
+    };
     format!(
-        "  {}: {}{note}",
-        text(&d["project"]["name"]),
+        "  {}: {}{tiers}{note}",
+        text(&d["label"]),
         text(&d["decision"]),
     )
 }
@@ -953,7 +925,7 @@ fn test_lines(tests: &Value, indent: &str) -> Vec<String> {
         .collect()
 }
 
-/// `report.month`: day colours, then each horizon project's month and trend.
+/// `report.month`: day colours, then each horizon's colours and month goals.
 pub fn report_month(result: &Value) -> String {
     let mut out = vec![format!(
         "Month {}{}",
@@ -965,22 +937,14 @@ pub fn report_month(result: &Value) -> String {
         }
     )];
     out.push(format!("Days: {}", colour_counts(&result["colours"])));
-    for p in rows(&result["projects"]) {
-        out.push(format!(
-            "{}  ({})  {} min ({:+} vs {} last month) · distractions {}",
-            text(&p["project"]["name"]),
-            attached(p),
-            p["minutes"],
-            p["change_minutes"].as_i64().unwrap_or(0),
-            p["previous_minutes"],
-            rate(&p["distractions_per_hour"])
-        ));
-        out.push(format!("    days: {}", colour_counts(&p["colours"])));
-        out.extend(
-            rows(&p["goals"])
-                .iter()
-                .map(|g| format!("    {}", goal_line(g))),
+    for h in rows(&result["horizons"]) {
+        let head = format!(
+            "{}  {} · days: {}",
+            text(&h["name"]),
+            clock(h),
+            colour_counts(&h["colours"])
         );
+        horizon_goals(h, head, &mut out);
     }
     let all = &result["all_work"];
     out.push(format!(
@@ -989,15 +953,18 @@ pub fn report_month(result: &Value) -> String {
         all["change_minutes"].as_i64().unwrap_or(0),
         all["previous_minutes"]
     ));
-    out.extend(
-        rows(&all["goals"])
-            .iter()
-            .map(|g| format!("    {}", goal_line(g))),
-    );
     out.join("\n")
 }
 
-/// `report.block`: adherence, hours and outcome tests per horizon project.
+fn state_counts(c: &Value) -> String {
+    format!(
+        "green {} · over {} · yellow {} · red {} · none {} · paused {}",
+        c["green"], c["over"], c["yellow"], c["red"], c["none"], c["paused"]
+    )
+}
+
+/// `report.block`: the horizon's adherence, each goal's period states and
+/// the outcome tests.
 pub fn report_block(result: &Value) -> String {
     let mut out = vec![format!(
         "{}  Block {}  {} – {}{}",
@@ -1012,22 +979,17 @@ pub fn report_block(result: &Value) -> String {
         }
     )];
     out.push(format!("Days: {}", adherence(&result["adherence"])));
-    for p in rows(&result["projects"]) {
-        out.push(format!(
-            "{}  ({})  {} h",
-            text(&p["project"]["name"]),
-            text(&p["kind"]),
-            p["hours"]
-        ));
-        out.push(format!("    days: {}", adherence(&p["adherence"])));
-        out.extend(test_lines(&p["tests"], "    "));
+    for g in rows(&result["goals"]) {
+        out.push(kind_goal_line(g));
+        out.push(format!("    periods: {}", state_counts(&g["counts"])));
     }
+    out.extend(test_lines(&result["tests"], ""));
     out.push(format!("All work  {} min", result["all_work_minutes"]));
     out.join("\n")
 }
 
-/// `report.horizon`: the horizon with its checkpoints, adherence per block
-/// and every project's span, adherence and tests.
+/// `report.horizon`: the horizon with its checkpoints, adherence per block,
+/// every goal's period states per block and the outcome tests.
 pub fn report_horizon(result: &Value) -> String {
     let h = &result["horizon"];
     let mut out = vec![horizon_line(h)];
@@ -1040,22 +1002,13 @@ pub fn report_horizon(result: &Value) -> String {
     for b in rows(&result["adherence"]) {
         out.push(format!("  block {}: {}", b["block"], adherence(b)));
     }
-    for p in rows(&result["projects"]) {
-        let left = p["left_on"]
-            .as_str()
-            .map(|l| format!("  left after {l}"))
-            .unwrap_or_default();
-        out.push(format!(
-            "{}  {}  from {}{left}",
-            text(&p["project"]["name"]),
-            text(&p["kind"]),
-            text(&p["joined_on"])
-        ));
-        for b in rows(&p["adherence"]) {
-            out.push(format!("  block {}: {}", b["block"], adherence(b)));
+    for g in rows(&result["goals"]) {
+        out.push(kind_goal_line(g));
+        for b in rows(&g["blocks"]) {
+            out.push(format!("  block {}: {}", b["block"], state_counts(b)));
         }
-        out.extend(test_lines(&p["tests"], "  "));
     }
+    out.extend(test_lines(&result["tests"], ""));
     out.join("\n")
 }
 
@@ -1094,19 +1047,14 @@ pub fn checkpoint_pending(result: &Value) -> String {
             text(&h["since"]),
             adherence(&h["adherence"])
         ));
-        for p in rows(&h["projects"]) {
-            out.push(format!(
-                "  {}  ({})  {} min · {}",
-                text(&p["project"]["name"]),
-                text(&p["kind"]),
-                p["minutes"],
-                adherence(&p["adherence"])
-            ));
-            out.extend(test_lines(&p["tests"], "    "));
-            if !rows(&p["previous_tests"]).is_empty() {
-                out.push("    previous window:".into());
-                out.extend(test_lines(&p["previous_tests"], "      "));
-            }
+        for g in rows(&h["goals"]) {
+            out.push(format!("  {}", kind_goal_line(g)));
+            out.push(format!("      periods: {}", state_counts(&g["counts"])));
+        }
+        out.extend(test_lines(&h["tests"], "  "));
+        if !rows(&h["previous_tests"]).is_empty() {
+            out.push("  previous window:".into());
+            out.extend(test_lines(&h["previous_tests"], "    "));
         }
     }
     out.join("\n")

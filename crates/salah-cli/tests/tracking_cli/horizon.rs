@@ -85,33 +85,6 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
             "--json",
         ],
     );
-    for (name, horizon, kind) in [
-        ("Quran", "Quran 1000", "growth"),
-        ("Literature", "Quran 1000", "maintenance"),
-        ("Health", "Health", "maintenance"),
-        ("Career", "Career season", "growth"),
-        ("Family", "Family", "process"),
-        ("KillingTime", "Health", "limit"),
-        ("Health", "Family", "maintenance"),
-    ] {
-        let joined = f.json_at(
-            &now,
-            &[
-                "project",
-                "attach",
-                name,
-                "--horizon",
-                horizon,
-                "--type",
-                kind,
-                "--json",
-            ],
-        );
-        assert_eq!(
-            joined["changed"]["memberships"][0]["joined_on"],
-            "2031-06-01"
-        );
-    }
     f.json_at(
         &now,
         &[
@@ -123,24 +96,59 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
             "--json",
         ],
     );
-    let goal = |args: &[&str]| {
-        let mut all = vec!["goal", "add", "--json"];
+    // Each goal lives in one horizon and carries its kind; a horizon's
+    // projects come from its goals.
+    let goal = |horizon: &str, kind: &str, args: &[&str]| {
+        let mut all = vec![
+            "goal",
+            "add",
+            "--horizon",
+            horizon,
+            "--kind",
+            kind,
+            "--json",
+        ];
         all.extend_from_slice(args);
-        f.json_at(&now, &all);
+        let added = f.json_at(&now, &all);
+        assert_eq!(added["changed"]["goals"][0]["horizon_name"], horizon);
     };
     let tiers = [
-        ("Quran", "15", "60", Some("150"), "420"),
-        ("Literature", "10", "30", Some("60"), "210"),
-        ("Health", "10", "30", Some("60"), "210"),
-        ("Career", "0", "60", None, "420"),
+        (
+            "Quran",
+            "Quran 1000",
+            "growth",
+            "15",
+            "60",
+            Some("150"),
+            "420",
+        ),
+        (
+            "Literature",
+            "Quran 1000",
+            "maintenance",
+            "10",
+            "30",
+            Some("60"),
+            "210",
+        ),
+        (
+            "Health",
+            "Health",
+            "maintenance",
+            "10",
+            "30",
+            Some("60"),
+            "210",
+        ),
+        ("Career", "Career season", "growth", "0", "60", None, "420"),
     ];
-    for (name, floor, target, ceiling, week) in tiers {
+    for (name, horizon, kind, floor, target, ceiling, week) in tiers {
         let mut day = vec!["--period", "day", "--project", &ids[name], "--floor", floor];
         day.extend(["--target", target]);
         if let Some(ceiling) = ceiling {
             day.extend(["--ceiling", ceiling]);
         }
-        goal(&day);
+        goal(horizon, kind, &day);
         let mut weekly = vec![
             "--period",
             "week",
@@ -152,28 +160,49 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
         if name == "Career" {
             weekly.extend(["--ceiling", "900"]);
         }
-        goal(&weekly);
+        goal(horizon, kind, &weekly);
     }
-    goal(&[
-        "--period",
-        "month",
-        "--project",
-        &ids["Family"],
-        "--target",
-        "600",
-    ]);
-    goal(&[
-        "--period",
-        "day",
-        "--project",
-        &ids["KillingTime"],
-        "--direction",
-        "at_most",
-        "--target",
-        "30",
-        "--ceiling",
-        "60",
-    ]);
+    // The Health rule also lives in Family, as its own goal.
+    goal(
+        "Family",
+        "maintenance",
+        &[
+            "--period",
+            "week",
+            "--project",
+            &ids["Health"],
+            "--target",
+            "150",
+        ],
+    );
+    goal(
+        "Family",
+        "process",
+        &[
+            "--period",
+            "month",
+            "--project",
+            &ids["Family"],
+            "--target",
+            "600",
+        ],
+    );
+    goal(
+        "Health",
+        "limit",
+        &[
+            "--period",
+            "day",
+            "--project",
+            &ids["KillingTime"],
+            "--direction",
+            "at_most",
+            "--target",
+            "30",
+            "--ceiling",
+            "60",
+        ],
+    );
     let list = f.json_at(&now, &["horizon", "--json"]);
     let summary: Vec<_> = list
         .as_array()
@@ -198,21 +227,32 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
     let quran = f.json_at(&now, &["horizon", "show", "Quran 1000", "--json"]);
     assert_eq!(quran["horizon"]["outcome"], "Read classical Arabic");
     assert_eq!(quran["checkpoints"].as_array().unwrap().len(), 10);
-    let members: Vec<_> = quran["members"]
+    let projects: Vec<_> = quran["horizon"]["projects"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|m| {
-            (
-                m["project"]["name"].as_str().unwrap(),
-                m["kind"].as_str().unwrap(),
-            )
-        })
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(projects, ["Literature", "Quran"]);
+    let kinds: Vec<_> = quran["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| (g["period"].as_str().unwrap(), g["kind"].as_str().unwrap()))
         .collect();
     assert_eq!(
-        members,
-        [("Quran", "growth"), ("Literature", "maintenance")]
+        kinds,
+        [
+            ("day", "growth"),
+            ("week", "growth"),
+            ("day", "maintenance"),
+            ("week", "maintenance")
+        ]
     );
+    assert_eq!(quran["horizon"]["goal_count"], 4);
+    let shown =
+        String::from_utf8(f.run_at(&now, &["horizon", "show", "Quran 1000"]).stdout).unwrap();
+    assert!(shown.contains("Literature"), "{shown}");
     let career = f.json_at(&now, &["horizon", "show", "Career season", "--json"]);
     assert_eq!(career["checkpoints"][0]["checkpoint"], 50);
     let family = f.json_at(&now, &["horizon", "show", "Family", "--json"]);
@@ -227,7 +267,8 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
         status.contains("next checkpoint: Career season day 50 on 2031-07-20 (in 67 days)"),
         "{status}"
     );
-    // Every field and attachment stays editable; deletes leave projects alone.
+    // Every field stays editable; a delete removes the horizon's goals and
+    // leaves projects alone.
     let edit = f.json_at(
         &now,
         &["horizon", "edit", "Health", "--length", "50", "--json"],
@@ -244,50 +285,17 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
             "--json",
         ],
     );
-    assert_eq!(
-        moved["changed"]["memberships"][0]["joined_on"],
-        "2031-06-05"
-    );
-    let kind = f.json_at(
-        &now,
-        &[
-            "project",
-            "attachment-edit",
-            "KillingTime",
-            "--horizon",
-            "Health",
-            "--type",
-            "process",
-            "--json",
-        ],
-    );
-    assert_eq!(kind["changed"]["memberships"][0]["kind"], "process");
-    let leave = f.json_at(
-        &now,
-        &[
-            "project",
-            "detach",
-            "Health",
-            "--horizon",
-            "Health",
-            "--json",
-        ],
-    );
-    assert_eq!(leave["changed"]["deleted"].as_array().unwrap().len(), 1);
-    let removed = f.json_at(
-        &now,
-        &[
-            "project",
-            "attachment-remove",
-            "KillingTime",
-            "--horizon",
-            "Health",
-            "--json",
-        ],
-    );
-    assert_eq!(removed["changed"]["deleted"].as_array().unwrap().len(), 1);
+    assert_eq!(moved["changed"]["horizons"][0]["start_day"], "2031-06-05");
+    let goals = |f: &Fixture| {
+        f.json_at(&now, &["goal", "list", "--json"])
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(goals(&f), 11);
     let deleted = f.json_at(&now, &["horizon", "delete", "Health", "--json"]);
-    assert_eq!(deleted["changed"]["deleted"].as_array().unwrap().len(), 1);
+    assert_eq!(deleted["changed"]["deleted"].as_array().unwrap().len(), 4);
+    assert_eq!(goals(&f), 8);
     assert_eq!(
         f.json_at(&now, &["horizon", "list", "--json"])
             .as_array()
@@ -305,38 +313,25 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
     let missing = f.run_at(
         &now,
         &[
-            "project",
-            "join",
-            "Nope",
+            "goal",
+            "add",
             "--horizon",
-            "Family",
-            "--type",
-            "growth",
+            "Nope",
+            "--period",
+            "day",
+            "--target",
+            "5",
         ],
     );
     assert!(!missing.status.success());
-    assert!(
-        stderr(&missing).contains("no project"),
-        "{}",
-        stderr(&missing)
-    );
-    let missing = f.run_at(
-        &now,
-        &[
-            "project",
-            "join",
-            "Quran",
-            "--horizon",
-            "Nope",
-            "--type",
-            "growth",
-        ],
-    );
     assert!(
         stderr(&missing).contains("no horizon"),
         "{}",
         stderr(&missing)
     );
+    for gone in ["join", "attach", "detach", "leave"] {
+        assert!(!f.run_at(&now, &["project", gone, "Quran"]).status.success());
+    }
 }
 
 #[test]
@@ -363,31 +358,10 @@ fn day_colours_follow_horizon_goals_only_and_red_breaks_the_streak() {
         &["project", "add", "KillingTime", "--json"],
     );
     let work = f.id_at(&now, "projects", &["project", "add", "Work", "--json"]);
+    // Work's goal lives in a horizon that has not begun.
     f.json_at(
         &now,
-        &[
-            "project",
-            "join",
-            &quran,
-            "--horizon",
-            "Main",
-            "--type",
-            "growth",
-            "--json",
-        ],
-    );
-    f.json_at(
-        &now,
-        &[
-            "project",
-            "join",
-            &limit,
-            "--horizon",
-            "Main",
-            "--type",
-            "limit",
-            "--json",
-        ],
+        &["horizon", "add", "Later", "--start", "2031-07-01", "--json"],
     );
     for args in [
         vec![
@@ -403,6 +377,8 @@ fn day_colours_follow_horizon_goals_only_and_red_breaks_the_streak() {
         vec![
             "--project",
             &limit,
+            "--kind",
+            "limit",
             "--direction",
             "at_most",
             "--target",
@@ -412,11 +388,20 @@ fn day_colours_follow_horizon_goals_only_and_red_breaks_the_streak() {
         ],
         vec!["--project", &work, "--target", "480"],
     ] {
-        let mut all = vec!["goal", "add", "--period", "day", "--json"];
+        let horizon = if args[1] == work { "Later" } else { "Main" };
+        let mut all = vec![
+            "goal",
+            "add",
+            "--horizon",
+            horizon,
+            "--period",
+            "day",
+            "--json",
+        ];
         all.extend(args);
         f.json_at(&now, &all);
     }
-    // Work is not in the horizon: 0 of 480 minutes never colours a day.
+    // Later has not begun: Work's 0 of 480 minutes never colours a day.
     for (day, quran_minutes, limit_minutes) in [
         (15, 10, 0),  // red
         (16, 30, 0),  // yellow
@@ -475,15 +460,26 @@ fn day_colours_follow_horizon_goals_only_and_red_breaks_the_streak() {
         (&Value::from("yellow"), &Value::from(1))
     );
     let line = String::from_utf8(f.run_at(&at, &["status"]).stdout).unwrap();
-    assert!(line.contains("Main Day 7 · yellow · streak 1"), "{line}");
+    assert!(
+        line.contains("Main Day 7 · Later starts in 41 days · yellow · streak 1"),
+        "{line}"
+    );
     let day = String::from_utf8(f.run_at(&at, &["day", "--date", "2031-05-18"]).stdout).unwrap();
     assert!(
-        day.contains("Main Day 4 · green (over) · streak 3"),
+        day.contains("Main Day 4 · Later starts in 44 days · green (over) · streak 3"),
         "{day}"
     );
 
     let text = String::from_utf8(f.run_at(&at, &["report", "day", "2031-05-20"]).stdout).unwrap();
-    assert!(text.contains("KillingTime  (Main limit)  70 min"), "{text}");
+    assert!(
+        text.contains("[limit]")
+            && text.contains("KillingTime  day  at most — / 30 / 60 minutes  (70 so far, red)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Later  starts in 42 days · no colour"),
+        "{text}"
+    );
     let week = f.json_at(&at, &["report", "week", "2031-05-20", "--json"]);
     assert_eq!(week["week"], "2031-05-19");
     assert_eq!(
@@ -527,13 +523,20 @@ fn checkpoints_are_reviewed_and_long_reports_read_through_the_cli() {
         f.json_at(
             &start,
             &[
-                "project",
-                "join",
-                project,
+                "goal",
+                "add",
                 "--horizon",
                 horizon,
-                "--type",
+                "--kind",
                 "growth",
+                "--include",
+                project,
+                "--period",
+                "day",
+                "--floor",
+                "10",
+                "--target",
+                "30",
                 "--json",
             ],
         );

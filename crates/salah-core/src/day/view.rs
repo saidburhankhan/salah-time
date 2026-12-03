@@ -213,11 +213,7 @@ pub fn day_plan(
         blocks,
         open,
         fulfilment: ledger.fulfilment(),
-        horizon: crate::horizon::day_summary(
-            store,
-            day,
-            crate::horizon::Settle::new(config, today),
-        )?,
+        horizon: crate::horizon::day_summary(store, day)?,
     })
 }
 

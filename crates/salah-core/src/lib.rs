@@ -30,6 +30,7 @@ pub mod status;
 pub mod tags;
 
 mod guard;
+pub use guard::nullable;
 
 pub use guard::stamp;
 pub use salah_store::{Store, WriteTx};

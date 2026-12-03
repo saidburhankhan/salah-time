@@ -93,7 +93,7 @@ pub struct Status {
     /// Checkpoints due for review over every horizon.
     pub checkpoints_due: usize,
     /// Today's colour so far: the worst state of the day goals of every
-    /// attached project, or null (no running horizon, no scoring goal).
+    /// running horizon, or null (no running horizon, no scoring goal).
     pub day_colour: Option<salah_domain::horizon::Colour>,
     /// Some day goal is `over` (above its ceiling) today.
     pub day_over: bool,
@@ -146,7 +146,7 @@ impl Status {
             Ok(goals) => self.goals = goals.into_iter().filter(|g| !g.paused).collect(),
             Err(error) => errors.push(error.to_string()),
         }
-        match crate::horizon::status(store, today, crate::horizon::Settle::new(config, today)) {
+        match crate::horizon::status(store, today) {
             Ok(parts) => {
                 self.horizons = parts.horizons;
                 self.next_checkpoint = parts.next_checkpoint;
