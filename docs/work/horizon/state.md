@@ -113,3 +113,13 @@ counts, lines removed) to the planning session. Never merge to main.
   workers by file group: (a) BarWidget.qml + plugin; (b) HorizonReportView, Main, ReviewPage;
   (c) FilterBar, CheckpointPage, ProjectsSettings, EntryForm. Split points are in review.md
   appendix R3. Then install (backup, checks, shots, journal).
+- Phase 5 done: 5a ee93543 (widget: BarWidget 1693→396), 5b 479d3d0, 5c 7908022 (every app
+  QML under 400 except Main.qml at 416, which is mostly thin win.* wrappers).
+- INSTALLED 2026-12-04 03:02: schema v13, 173 sessions, integrity ok, FK check empty; horizons,
+  goals and tiers byte-identical to the backup; the widget hot-reloaded with no QML errors.
+  Backup: ~/salah-backups/2026-12-04-pre-arch-cleanup/ (db, config, previous plugin copy,
+  before-state dumps). After shots: scratchpad/after-arch/ (no regressions vs shots-r14).
+  The open salah-app (started 21:09) runs the old build: reopen it.
+  The stray scratch `salah serve` pid 2208464 (from 2026-12-03 07:24) is still running.
+- ALL 19 review findings and the layering cleanup are done. Next: the user's live check; merge
+  `horizon` to `main` only when the user says so.
