@@ -25,13 +25,21 @@ Known follow-up: `block_days` defaults to 100 even for short horizons (a 40-day
 horizon's Block report becomes available only after it ends); consider defaulting
 to min(100, length).
 
-## Queue (2026-12-03, user additions via the planning session)
+## Now (2026-12-03, resumed on the personal account)
 
-Running: goal include/exclude scopes backend (migration 010, fix item 7); Horizons card
-view/edit mode (app). Then, in order: goal-scope app UI ("Counts"/"Except"); Reports
-redesign (fix item 8: day report on Today under the calendar; Reports = horizon cards ->
-per-horizon page with Week/Month/All charts; backend series where missing). Committed
-not installed: 7728924 (block = length when shorter). Backup before each install.
+Model change approved by the user (fix item 9): a horizon CONTAINS its goals; project
+attachment is removed. Order agreed with the planning session:
+1. Backend worker (running): docs, migration 011 (goals.horizon_id NOT NULL, kind on
+   goal, decisions per goal, drop horizon_projects), RPC/CLI, no "attach" wording.
+2. App/widget: Horizons page = home of goals (reuse `git stash@{0}` "goal-scope app UI
+   WIP": the Counts/Except form, unverified), remove attachment UI, Goals nav ->
+   Horizons, Checkpoint per goal, Review by horizon, no "attach" wording anywhere.
+3. Reports/Today redesign (item 8) on this model.
+4. Full checks; back up the v9 live DB; one install runs 010 + 011; journal check.
+Report each committed step to the planning session. Never merge to `main`.
+
+Committed since the stop: 6150d90 goal include/exclude backend (migration 010; 315
+tests pass). Not installed: 7728924, b5380df, 6150d90. Live = 14a227e, v9.
 
 ## Next
 

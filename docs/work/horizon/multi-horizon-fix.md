@@ -119,8 +119,45 @@ A horizon is an object the user creates, like a project:
      no data yet shows a one-line empty state; nothing is hidden.
    - Reuse the chart drawing already used on the Statistics page; no new chart
      library.
-9. **Unchanged:** tiered goals, day colour, streak, session→project link, settle
-   days, outcome-test flag.
+9. **A horizon contains its goals (user, 2026-12-03: goals and horizons felt
+   disconnected; "yes"). This replaces project attachment.**
+   - **Every goal belongs to exactly one horizon** (`goals.horizon_id NOT NULL`).
+     Goals are created, edited and deleted inside their horizon. No goal without a
+     horizon; no goal in two horizons (the user makes a second goal instead).
+   - **No project attachment.** Drop `horizon_projects` and every attach / detach /
+     edit-membership action (CLI, RPC, app: the Horizons card edit mode's project
+     list and the project editor's Horizon section). A horizon's projects are
+     derived: the projects its goals' Counts lists include (an all-work goal covers
+     all projects minus its Except list). Show them read-only on the horizon.
+   - `kind` (growth / maintenance / process / limit) moves from the attachment to
+     the goal, optional. `outcome` stays on the horizon.
+   - **Checkpoint review** decides per goal of that horizon (keep / adjust / end /
+     replace); renew / end act on the horizon. "Adjust" edits the goal's tiers
+     (history kept as now).
+   - **Delete horizon** deletes its goals and reviews after a confirm that names
+     how many goals; sessions, projects and tasks are never touched. **End
+     horizon** ends its goals on the same day.
+   - **Day colour / streak:** worst state over the active day goals of horizons
+     running that day. A goal of an ended or not-yet-started horizon does not count.
+   - **"One active goal per rule"** is per horizon (same horizon + scope set +
+     period + measure).
+   - **Migration 011** (live DB is v10 after 6150d90 is installed; check first):
+     each existing goal gets the horizon that has its project attached (first by
+     position); otherwise the first live horizon; if there is no horizon, create one
+     open-ended horizon "Goals" starting on the goal's start day. Then drop
+     `horizon_projects`, and move checkpoint decisions from attachment to goal.
+     Backup before install.
+   - **App:** the Horizons page is the home of goals: each horizon card shows Day N
+     / length / block / next checkpoint and its goals (state colour, minutes vs
+     floor / normal / ceiling); Edit opens the horizon form plus its goals with
+     add / edit / delete, the goal form including Counts / Except. The separate
+     Goals page goes away (its nav entry opens Horizons) unless a piece of it is
+     still needed; the weekly Review page reads goals grouped by horizon.
+   - **Reports (item 8) follows this model:** Today shows each running horizon
+     with its goals; a horizon's report page charts its goals.
+   - Update plan.md, data-model.md, protocol-v1.md, README, fixtures and tests.
+10. **Unchanged:** tiered goals, day colour rules, streak, session→project link,
+   settle days, outcome-test flag, goal Counts / Except lists.
 
 ## Done when
 
