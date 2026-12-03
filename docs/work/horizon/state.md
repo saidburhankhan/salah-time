@@ -8,27 +8,23 @@
 
 ## Now
 
-All planned stages are built, committed on `horizon` and installed live
-(2026-12-03): Phase 1 backend (1.0–1.5) and Phase 2 app/widget (2.1 daily UI, 2.2/2.4
-Reports page + weekly review states + checkpoint review page; 2.3 excused UI came with
-2.1; 2.5 nothing to remove per the user's "keep existing features").
-A read-only branch review found no blockers; its three bugs are fixed in 42f030a
-(excused scaling only for summed measures; length edits rejected at/below a decided
-checkpoint and one due rule everywhere; a final checkpoint closes the span on goal
-day L). Polish 7d74bd0 (years on far dates, `salah open --page reports|checkpoint`).
+**Correction 2026-12-03 (user): horizons are MANY**, created like projects (name,
+start, length or open, outcome, attached projects, each with its own Day N,
+checkpoints, reports and review). See `multi-horizon-fix.md`. The installed build
+(b582502) has one global horizon and is superseded; live DB is v8 with no horizon rows.
 
-Live data: schema v8, no horizon set up yet (status.horizon null). Backups:
-`~/salah-backups/2026-12-03-pre-horizon/` (v7 `salah.db`, `config/`, `cache/`,
-`salah-v8-before-2.2.db`, `salah-v8-before-fixes.db`) and the runner's
-`~/.local/share/salah/salah.db.bak-v7-1796241717601185596`.
+In progress: backend worker — docs (plan/data-model/protocol), migration 009, core,
+protocol, CLI, fixtures. Lead decisions in its brief: `status.horizons` list + nearest
+`next_checkpoint`; one review per horizon checkpoint; final `renew` creates a successor
+horizon from the day after L, `end` closes the horizon at L; day colour/streak over the
+union of attached projects; `report.block/horizon` take `horizon_id`.
 
 ## Next
 
-1. User: set up the horizon (Settings → Horizon, start 2027-01-01), join projects
-   (project editor → Horizon) and add tiered goals; live check of bar, widget popup,
-   Today card, calendar, Reports and Checkpoint pages. `omarchy restart shell` if the
-   bar label does not show "D N" (hot reload covered it, but a restart is the sure path).
-2. Fix only observed failures; then merge `horizon` into `main` and archive this item.
+1. Integrate backend; then app/widget worker (Settings → Horizons list, project editor
+   picks horizons, Reports/Checkpoint horizon selector, bar Day N of the first horizon
+   + nearest checkpoint).
+2. Full checks, backup live DB, install, journal check. Do not merge to `main`.
 
 ## Interfaces
 

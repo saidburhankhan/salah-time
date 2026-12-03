@@ -1,0 +1,53 @@
+# Fix: horizons are many, not one (user correction, 2026-12-03)
+
+The built design is wrong. It has ONE global horizon (a shared clock with only a start
+day) and puts length/checkpoints on each project membership; plan.md even lists
+"several horizons" as a non-goal. That came from the planning session's mistake, not
+from the user.
+
+## What the user wants
+
+A horizon is an object the user creates, like a project:
+
+- name, start day, length in days (50, 100, 1000, 3650 …) or open-ended, optional
+  one-line outcome;
+- **several horizons active at the same time** (e.g. "Quran 1000", "Health",
+  "Career season 100");
+- projects are **attached to a horizon**; a project may be in more than one horizon;
+- each horizon has its own Day N (from its own start), its own checkpoints, its own
+  report and its own checkpoint review.
+
+## Changes
+
+1. **Docs first.** Rewrite `plan.md` (Outcome item 2, Decisions → Horizon, Reports
+   table, Non-goals: remove "several horizons", acceptance dates) and
+   `data-model.md` §2/§3/§6 for many horizons. Keep this file as the record of the
+   correction, then fold it into plan.md.
+2. **Schema (new migration 009; live DB is already v8 with no horizon rows):**
+   - `horizons`: add `name`, `length_days` (NULL = open-ended),
+     `checkpoint_every` (default 100), `outcome`, `position`; drop the
+     one-active-horizon unique index. Keep `block_days` only if Block reports still
+     need it.
+   - `horizon_projects`: drop `length_days` / `checkpoint_every` (they move to the
+     horizon); keep kind, joined_on, left_on; unique active (horizon_id, project_id).
+   - checkpoints computed from the **horizon's** start and length with the same rule
+     (every `checkpoint_every` days below L plus L; L ≤ interval → halfway + end;
+     open-ended → every interval, no final). `renew` / `end` act on the horizon;
+     keep / adjust / end / replace per attached project stay as decisions.
+   - checkpoint_reviews stay per horizon (one review covers all of that horizon's
+     due projects).
+3. **Core / protocol / CLI:** `salah horizon add|list|edit|end`, `salah project join
+   <project> --horizon <id> --type …`; `status.horizon` becomes a list (or the pinned
+   one + nearest checkpoint across all). Update `docs/protocol-v1.md` and fixtures.
+4. **App / widget:** Settings → Horizons becomes a list with add/edit; project editor
+   picks horizon(s); Reports → Horizon and Checkpoint pages get a horizon selector;
+   bar shows the nearest checkpoint (and Day N of the first/pinned horizon).
+5. **Unchanged:** tiered goals, day colour, streak, session→project link, settle
+   days, excused days, `in_all_work`, outcome-test flag.
+
+## Done when
+
+`./scripts/test`, `app/bin/test`, clippy and `git diff --check` pass; two horizons
+with different starts/lengths show separate Day N, checkpoints and reviews; installed
+with a backup of the live DB first; `state.md` and START.md updated. Still not merged
+to `main` until the user checks it.
