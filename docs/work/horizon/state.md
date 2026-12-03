@@ -91,3 +91,10 @@ counts, lines removed) to the planning session. Never merge to main.
   checks), one never-self-pruned pre-upgrade snapshot per run, step-local FK check. 360 tests.
   Live copy v12→v13: 173 sessions, 4 goals and 4 horizons unchanged, no goal ended.
 - Phase 4 running: 4a one session matcher; 4d app-side cleanup (in parallel).
+- Phase 4a 8a7b0ad: one session matcher (Scope::counts in domain; SQL only pre-filters; a test
+  pins them together); in_all_work has one meaning. 362 tests.
+- Phase 4b b4f8ae4: report.week/month/block/horizon removed; the CLI reports run on
+  report.series/day/horizons. +472/−2466.
+- Phase 4c running (doc = code test, goals.history counts_text, days running:false, fixed
+  horizon stops counting after L with final_review_due, horizon.reorder, dead domain code, stale
+  docs); 4d (app cleanup) running.
