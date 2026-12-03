@@ -10,7 +10,7 @@ import "../goals/GoalText.js" as GoalText
 // day, one block per horizon running that day (name, Day N), then each of
 // its day goals: what it counts and its kind, the value against floor /
 // standard / ceiling as a tier bar in the state colour, and the amounts;
-// under them its counted minutes by start hour as bars. A horizon's name
+// under them its counted minutes by start hour as a line chart. A horizon's name
 // row opens its report, like its card on Horizons and Reports.
 ReportSection {
     id: card
@@ -137,9 +137,10 @@ ReportSection {
                     }
                 }
             }
-            // When in the day its counted work happened: bars by start hour
-            // (a chart by default; Table is the secondary view).
-            DayColumnChart {
+            // When in the day its counted work happened: a line through one
+            // dot per start hour, each dot in the horizon's day colour (a
+            // chart by default; Table is the secondary view).
+            LineChart {
                 id: hourChart
                 readonly property var hours: block.modelData.by_hour || []
                 objectName: "todayDayHours_" + block.modelData.id
@@ -147,16 +148,22 @@ ReportSection {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 150
                 win: card.win
-                title: qsTr("%1 by hour").arg(card.win.durationText(Number(block.modelData.minutes || 0)))
-                legend: []
                 border.color: "transparent"
                 color: "transparent"
-                days: hours.map(h => ({ day: h.hour, minutes: Number(h.minutes || 0), planned_minutes: 0 }))
-                barColour: row => ReportText.dayTint(block.modelData.colour, block.modelData.over, card.win.neutralMark)
-                labelOf: (row, index) => index % 6 === 0 ? String(row.day).padStart(2, "0") : ""
-                tooltipOf: row => String(row.day).padStart(2, "0") + ":00  ·  " + card.win.durationText(row.minutes)
+                asLine: true
+                lineColour: card.win.neutralMark
+                dotRadius: 3.5
+                series: ({ name: qsTr("%1 by hour").arg(card.win.durationText(Number(block.modelData.minutes || 0))),
+                           unit: "min", rollup: "sum",
+                           points: hours.map(h => ({ day: String(h.hour), value: Number(h.minutes || 0) })) })
+                // An hour with work in the horizon's day colour; empty hours neutral.
+                pointColours: hours.map(h => Number(h.minutes) > 0
+                    ? ReportText.dayTint(block.modelData.colour, block.modelData.over, card.win.neutralMark) : card.win.neutralMark)
+                showSummary: false
+                axisFormat: v => card.win.durationText(Math.round(v))
+                xLabelOf: (p, index) => index % 6 === 0 ? String(p.day).padStart(2, "0") : ""
                 tableHeads: [qsTr("HOUR"), qsTr("TIME")]
-                tableOf: row => [String(row.day).padStart(2, "0") + ":00", card.win.formatMinutes(row.minutes)]
+                tableOf: p => [String(p.day).padStart(2, "0") + ":00", card.win.formatMinutes(p.value)]
             }
         }
     }

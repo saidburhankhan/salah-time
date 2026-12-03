@@ -8,6 +8,9 @@ import "../controls"
 // every live one grouped by project, with a search field once it is long.
 // `alwaysOpen` (Counts) shows that list from the start as toggle chips,
 // with no header or Choose button.
+// `onlyProjects` (project ids, or null for every project) limits the list
+// to a horizon's projects; an "Other project…" chip then reveals the rest
+// (it stays open while an entry from there is chosen).
 // Entries are GoalView ScopeEntry maps {kind, id, label, project_id}; the
 // picker never writes them itself, it asks with `edited(entries)`.
 ColumnLayout {
@@ -20,6 +23,8 @@ ColumnLayout {
     // Entries chosen in the other list: a target may not be in both.
     property var blocked: []
     property bool alwaysOpen: false
+    property var onlyProjects: null
+    property bool showOthers: false
     property bool choosing: false
     readonly property bool open: alwaysOpen || choosing
     property string query: ""
@@ -64,13 +69,30 @@ ColumnLayout {
             routines.filter(function(item) { return String(item.project_id || "") === id }).forEach(function(item) {
                 options.push(routineEntry(item))
             })
-            return { name: String(project.name || ""), color: String(project.color || ""), options: options }
+            return { name: String(project.name || ""), color: String(project.color || ""), options: options,
+                     inside: picker.onlyProjects === null || picker.onlyProjects.indexOf(id) >= 0 }
         })
         var loose = routines.filter(function(item) { return !item.project_id }).map(routineEntry)
         if (loose.length)
-            list.push({ name: qsTr("No project"), color: "", options: loose })
+            list.push({ name: qsTr("No project"), color: "", options: loose, inside: picker.onlyProjects === null })
+        // The horizon's projects first, in their own order.
+        if (picker.onlyProjects !== null) {
+            var rank = function(group) {
+                var at = group.options.length ? picker.onlyProjects.indexOf(String(group.options[0].project_id || "")) : -1
+                return group.inside && at >= 0 ? at : 100000
+            }
+            list = list.map(function(group, i) { return { group: group, i: i } })
+                .sort(function(a, b) { return rank(a.group) - rank(b.group) || a.i - b.i })
+                .map(function(pair) { return pair.group })
+        }
         return list
     }
+    // Groups outside `onlyProjects`, and whether one of their entries is chosen.
+    readonly property var otherGroups: groups.filter(function(group) { return !group.inside })
+    readonly property bool otherChosen: otherGroups.some(function(group) {
+        return group.options.some(function(option) { return has(entries, option) })
+    })
+    readonly property bool othersOpen: onlyProjects === null || showOthers || otherChosen
     // Chosen entries no option offers (a removed epic, an archived
     // project): the open list shows them as removable chips above it.
     readonly property var orphans: {
@@ -84,12 +106,13 @@ ColumnLayout {
     // A group whose name matches keeps all its options.
     readonly property var shownGroups: {
         var q = searchable ? query.trim().toLowerCase() : ""
+        var visibleGroups = groups.filter(function(group) { return group.inside || picker.othersOpen })
         if (q === "")
-            return groups
-        return groups.map(function(group) {
+            return visibleGroups
+        return visibleGroups.map(function(group) {
             if (group.name.toLowerCase().indexOf(q) >= 0)
                 return group
-            return { name: group.name, color: group.color, options: group.options.filter(function(option) {
+            return { name: group.name, color: group.color, inside: group.inside, options: group.options.filter(function(option) {
                 return option.label.toLowerCase().indexOf(q) >= 0
             }) }
         }).filter(function(group) { return group.options.length > 0 })
@@ -175,7 +198,9 @@ ColumnLayout {
             Label {
                 visible: picker.shownGroups.length === 0
                 Layout.fillWidth: true
-                text: picker.optionCount === 0 ? qsTr("No projects or routines yet.") : qsTr("Nothing matches.")
+                text: picker.optionCount === 0 ? qsTr("No projects or routines yet.")
+                    : picker.onlyProjects !== null && picker.query.trim() === "" ? qsTr("This horizon has no projects yet: pick one with Other project…, or turn on All work.")
+                    : qsTr("Nothing matches.")
                 textFormat: Text.PlainText
                 color: picker.win.muted
                 font.pixelSize: 12
@@ -188,7 +213,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 4
                     Label {
-                        text: group.modelData.name
+                        text: group.modelData.inside || picker.onlyProjects === null ? group.modelData.name
+                            : qsTr("%1  ·  not on this horizon").arg(group.modelData.name)
                         textFormat: Text.PlainText
                         color: picker.win.muted
                         font.pixelSize: 11
@@ -213,6 +239,15 @@ ColumnLayout {
                         }
                     }
                 }
+            }
+            ChoiceChip {
+                objectName: "goalScopeOther_" + picker.name
+                visible: picker.onlyProjects !== null && picker.otherGroups.length > 0 && !picker.otherChosen
+                win: picker.win
+                implicitHeight: 30
+                selected: picker.showOthers
+                text: picker.showOthers ? qsTr("Hide other projects") : qsTr("Other project…")
+                onClicked: picker.showOthers = !picker.showOthers
             }
         }
     }

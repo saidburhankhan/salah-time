@@ -262,6 +262,7 @@ ApplicationWindow {
         if (dragging) { finishDrag(true); return true }
         if (backlogDrag.active) { backlogDrag.finish(true); return true }
         if (reportsPage.visible && reportsPage.clearSelection()) return true
+        if (horizonsPage.visible && horizonsPage.closeForm()) return true
         if (statisticsPage.visible && statisticsPage.tab === "charts")
             statisticsPage.clearTrendHighlight()
         return false
@@ -719,6 +720,7 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     Layout.margins: 26
                     win: win
+                    tip: tip
                 }
                 SettingsPage {
                     id: settingsPage

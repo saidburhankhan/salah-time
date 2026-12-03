@@ -12,6 +12,11 @@ import "../controls"
 // projects that do not count as work (`in_all_work: false`), which the
 // user may clear; Except stays a compact list with its entries visible.
 // `excludeTouched` tells whether that list is still the prefill.
+// `horizonProjects` (project ids, or null) limits Counts to the horizon's
+// projects, with "Other project…" for the rest; an entry from another
+// project is named in a note: the server adds its project to the horizon.
+// A goal with empty Counts (`none`) loads with nothing chosen, never as
+// all work.
 ColumnLayout {
     id: editor
     property var win
@@ -26,6 +31,19 @@ ColumnLayout {
     property bool touched: false
     // Shown under the lists, e.g. "Changes apply from this period."
     property string note: ""
+    property var horizonProjects: null
+    // Projects of the Counts entries that are not on the horizon yet.
+    readonly property var outsideProjects: {
+        if (horizonProjects === null) return []
+        var seen = {}, out = []
+        include.forEach(function(entry) {
+            var id = String((entry.kind === "project" ? entry.id : entry.project_id) || "")
+            if (id === "" || seen[id] || horizonProjects.indexOf(id) >= 0) return
+            seen[id] = true
+            out.push(win.projectName(id) || entry.label)
+        })
+        return out
+    }
     readonly property bool chosen: include.length > 0 || allWork
     spacing: 8
 
@@ -43,12 +61,12 @@ ColumnLayout {
     // A new goal (`fresh`) starts with the given Counts (possibly none:
     // nothing chosen yet); an existing goal shows its own lists, All work
     // on when it counts no entries.
-    function load(includeList, excludeList, fresh) {
+    function load(includeList, excludeList, fresh, none) {
         include = copy(includeList)
         excludeTouched = false
         touched = false
         prefilled = false
-        allWork = !fresh && include.length === 0
+        allWork = !fresh && !none && include.length === 0
         exclude = fresh ? [] : copy(excludeList)
     }
     function setInclude(list) {
@@ -124,7 +142,20 @@ ColumnLayout {
         alwaysOpen: true
         entries: editor.include
         blocked: editor.exclude
+        onlyProjects: editor.horizonProjects
         onEdited: entries => editor.setInclude(entries)
+    }
+    Label {
+        objectName: "goalScopeOutsideNote"
+        visible: !editor.allWork && editor.outsideProjects.length > 0
+        Layout.fillWidth: true
+        text: editor.outsideProjects.length === 1
+            ? qsTr("%1 is not on this horizon yet: saving adds it to the horizon's projects.").arg(editor.outsideProjects[0])
+            : qsTr("%1 are not on this horizon yet: saving adds them to the horizon's projects.").arg(editor.outsideProjects.join(", "))
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: editor.win.attentionText
+        font.pixelSize: 12
     }
     Label {
         objectName: "goalScopeHint"

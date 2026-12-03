@@ -6,8 +6,10 @@ import "../controls"
 // Add or edit a horizon: name, start day, length or open-ended, checkpoint
 // interval, block length and a one-line outcome. With `horizon` set the form
 // edits it (every field stays editable; checkpoints are recomputed and past
-// reviews stay as history); otherwise it adds one. Save (primary) and Cancel
-// sit bottom right; the card's End and Delete sit bottom left.
+// reviews stay as history); otherwise it adds one. `sections` go between
+// the fields and the buttons (the Horizons editor puts its Projects and
+// Goals there, so the whole edit is one form). Save (primary) and Cancel
+// sit bottom right; End and Delete (`leftActions`) bottom left.
 ColumnLayout {
     id: form
     property var win
@@ -19,6 +21,12 @@ ColumnLayout {
     signal done()
     // End / Reopen and Delete while editing a horizon (bottom left).
     property alias leftActions: leftActionsRow.data
+    property alias sections: sectionsColumn.data
+    // Small actions top right (the editor's reorder ↑ ↓).
+    property alias headerActions: headerActionsRow.data
+    // The horizon the fields were loaded from: a refreshed copy of the same
+    // horizon (a project added, a goal saved) keeps what was typed.
+    property string loadedId: ""
     spacing: 8
     Layout.fillWidth: true
 
@@ -26,6 +34,7 @@ ColumnLayout {
         var h = horizon || {}
         // Read `horizon` directly: onHorizonChanged may run before `editing` updates.
         var editing = !!horizon
+        loadedId = editing ? String(h.id || "") : ""
         nameField.text = editing ? String(h.name || "") : ""
         startField.text = editing ? String(h.start_day || "") : backend.todayDay
         openEnded = editing ? (h.length_days === null || h.length_days === undefined) : false
@@ -50,7 +59,7 @@ ColumnLayout {
     readonly property bool canSubmit: !saving && nameField.text.trim() !== "" && startField.valid
         && (openEnded || lengthField.text.trim() !== "")
     Component.onCompleted: reset()
-    onHorizonChanged: if (!saving) reset()
+    onHorizonChanged: if (!saving && String((horizon || {}).id || "") !== loadedId) reset()
     Connections {
         target: backend
         function onHorizonWriteFinished(kind, ok, message) {
@@ -61,11 +70,19 @@ ColumnLayout {
         }
     }
 
-    Label {
-        text: form.editing ? qsTr("Edit horizon") : qsTr("New horizon")
-        color: form.win.text
-        font.pixelSize: 15
-        font.weight: Font.DemiBold
+    RowLayout {
+        Layout.fillWidth: true
+        Label {
+            Layout.fillWidth: true
+            text: form.editing ? qsTr("Edit horizon") : qsTr("New horizon")
+            color: form.win.text
+            font.pixelSize: 15
+            font.weight: Font.DemiBold
+        }
+        Row {
+            id: headerActionsRow
+            spacing: 8
+        }
     }
     GridLayout {
         Layout.fillWidth: true
@@ -146,6 +163,13 @@ ColumnLayout {
         wrapMode: Text.WordWrap
         color: form.win.muted
         font.pixelSize: 12
+    }
+    ColumnLayout {
+        id: sectionsColumn
+        objectName: "horizonFormSections"
+        Layout.fillWidth: true
+        Layout.topMargin: children.length ? 6 : 0
+        spacing: 12
     }
     // Rare and destructive actions on the left (the card puts End / Reopen
     // and Delete here while editing); Cancel and Save on the right.

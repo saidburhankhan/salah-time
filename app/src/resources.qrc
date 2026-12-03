@@ -7,7 +7,9 @@
         <file alias="qml/pages/ReportsPage.qml">qml/pages/ReportsPage.qml</file>
         <file alias="qml/pages/CheckpointPage.qml">qml/pages/CheckpointPage.qml</file>
         <file alias="qml/pages/HorizonsPage.qml">qml/pages/HorizonsPage.qml</file>
-        <file alias="qml/horizons/HorizonCard.qml">qml/horizons/HorizonCard.qml</file>
+        <file alias="qml/horizons/HorizonDetail.qml">qml/horizons/HorizonDetail.qml</file>
+        <file alias="qml/horizons/HorizonEditor.qml">qml/horizons/HorizonEditor.qml</file>
+        <file alias="qml/horizons/ProjectsEditor.qml">qml/horizons/ProjectsEditor.qml</file>
         <file alias="qml/horizons/HorizonForm.qml">qml/horizons/HorizonForm.qml</file>
         <file alias="qml/horizons/DayField.qml">qml/horizons/DayField.qml</file>
         <file alias="qml/controls/ConfirmDialog.qml">qml/controls/ConfirmDialog.qml</file>

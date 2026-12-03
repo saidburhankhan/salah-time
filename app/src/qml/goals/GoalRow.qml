@@ -25,6 +25,9 @@ Rectangle {
     property bool historyOpen: false
     // Prefix the subtitle with the goal's horizon (outside the Horizons page).
     property bool showHorizon: false
+    // The goal's horizon's project ids: its Counts editor picks from them.
+    property var horizonProjects: null
+    readonly property bool needsCounts: GoalText.needsCounts(goal)
     readonly property bool ended: GoalText.ended(goal, backend.todayDay)
     property string editKind: ""
     signal historyToggled()
@@ -74,7 +77,7 @@ Rectangle {
         ceilingField.text = boundText(goal.ceiling)
         editKind = String(goal.kind || "")
         var scope = goal.scope || {}
-        scopeEditor.load(GoalText.scopeList(scope, "include"), GoalText.scopeList(scope, "exclude"), false)
+        scopeEditor.load(GoalText.scopeList(scope, "include"), GoalText.scopeList(scope, "exclude"), false, GoalText.needsCounts(goal))
         editing = true
         targetField.forceActiveFocus()
     }
@@ -158,6 +161,25 @@ Rectangle {
                     elide: Text.ElideRight
                 }
             }
+            // Empty Counts after its last project left the horizon: it
+            // counts nothing until Edit gives it Counts.
+            Label {
+                objectName: "goalNeedsCounts"
+                visible: row.needsCounts
+                text: qsTr("Needs Counts")
+                textFormat: Text.PlainText
+                color: row.win.attentionText
+                font.pixelSize: 11
+                leftPadding: 6
+                rightPadding: 6
+                topPadding: 2
+                bottomPadding: 2
+                background: Rectangle {
+                    radius: 4
+                    color: row.win.attentionFill
+                    border.color: row.win.attentionBorder
+                }
+            }
             Label {
                 objectName: "goalShared"
                 visible: GoalText.shared(row.goal)
@@ -238,6 +260,7 @@ Rectangle {
             objectName: "goalRowScopeEditor"
             visible: row.editing && !!row.goal.scope
             Layout.fillWidth: true
+            horizonProjects: row.horizonProjects
             win: row.win
             note: qsTr("Changes to the tier or to what counts apply from this period; past periods keep theirs.")
         }

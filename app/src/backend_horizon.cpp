@@ -1,7 +1,9 @@
 // Horizons: the list (horizon.list with ended ones) and each horizon's detail
 // (horizon.get with its ended goals too), horizon CRUD (horizon.add / edit /
-// end / remove) and the month calendar's day colours (horizon.colours). A
-// horizon contains its goals; its projects are derived from them.
+// end / remove), its stored projects (horizon.project_add / project_remove
+// with a preview), the Horizons page's 14-day hours (report.series) and the
+// month calendar's day colours (horizon.colours). A horizon contains its
+// goals and keeps its own project list.
 // Today's Day N per horizon, colour and streak come with day.get and
 // status.get.
 #include "backend.h"
@@ -151,6 +153,7 @@ void Backend::refreshHorizonViews(const QStringList &scopes) {
         return false;
     };
     if (m_horizonLoaded && touches(horizonScopes)) loadHorizons();
+    if (!m_recentHorizon.isEmpty() && touches(horizonScopes)) loadHorizonRecent(m_recentHorizon, m_recentDays);
     if (!m_coloursFrom.isEmpty() && touches(colourScopes)) loadDayColours(m_coloursFrom, m_coloursTo);
 }
 
@@ -321,4 +324,79 @@ void Backend::removeHorizon(const QString &id) {
                           {{QStringLiteral("id"), id},
                            {QStringLiteral("expected_version"), current.value(QStringLiteral("version")).toLongLong()}},
                           horizonResponse(QStringLiteral("remove")));
+}
+
+void Backend::addHorizonProject(const QString &horizonId, const QString &projectId) {
+    if (horizonId.isEmpty() || projectId.isEmpty()) return;
+    m_client.mutateEntity(QStringLiteral("horizon.project_add"),
+                          {{QStringLiteral("horizon_id"), horizonId}, {QStringLiteral("project_id"), projectId}},
+                          horizonResponse(QStringLiteral("project")));
+}
+
+void Backend::previewHorizonProjectRemoval(const QString &horizonId, const QString &projectId) {
+    if (horizonId.isEmpty() || projectId.isEmpty()) return;
+    const quint64 request = ++m_projectPreviewRequest;
+    m_client.rpcRead(QStringLiteral("horizon.project_remove"),
+                     {{QStringLiteral("horizon_id"), horizonId}, {QStringLiteral("project_id"), projectId},
+                      {QStringLiteral("preview"), true}},
+                     [this, request, horizonId, projectId](const CoreClient::Result &result) {
+        if (request != m_projectPreviewRequest) return;
+        if (const auto *data = std::get_if<Dto::Json>(&result.value); result.ok && data) {
+            emit horizonProjectPreview(horizonId, projectId, data->json.toVariantMap(), QString());
+            return;
+        }
+        const QString message = result.ok ? tr("The daemon sent no preview.") : result.error.message;
+        if (!result.ok) fail(message);
+        emit horizonProjectPreview(horizonId, projectId, {}, message);
+    });
+}
+
+void Backend::removeHorizonProject(const QString &horizonId, const QString &projectId) {
+    if (horizonId.isEmpty() || projectId.isEmpty()) return;
+    m_client.mutateEntity(QStringLiteral("horizon.project_remove"),
+                          {{QStringLiteral("horizon_id"), horizonId}, {QStringLiteral("project_id"), projectId}},
+                          [this, inner = horizonResponse(QStringLiteral("project"))](const CoreClient::Result &result) {
+        inner(result);
+        // Goals lost a Counts entry (or were left needing one).
+        if (result.ok) loadGoals();
+    });
+}
+
+// The last `days` days through today (or the horizon's end), from Day 1
+// at the earliest, by day.
+void Backend::loadHorizonRecent(const QString &horizonId, int days) {
+    m_recentHorizon = horizonId;
+    m_recentDays = std::clamp(days, 1, 366);
+    const QVariantMap horizon = horizonById(horizonId);
+    if (horizonId.isEmpty() || horizon.isEmpty()) {
+        if (!m_horizonRecent.isEmpty()) {
+            m_horizonRecent.clear();
+            emit horizonRecentChanged();
+        }
+        return;
+    }
+    QDate last = m_today;
+    for (const char *key : {"ended_on", "ends_on"}) {
+        const QDate end = QDate::fromString(horizon.value(QLatin1String(key)).toString(), Qt::ISODate);
+        if (end.isValid() && end < last) last = end;
+    }
+    QDate first = last.addDays(1 - m_recentDays);
+    // Not before Day 1 (a horizon that starts later shows its first day).
+    const QDate start = QDate::fromString(horizon.value(QStringLiteral("start_day")).toString(), Qt::ISODate);
+    if (start.isValid() && start > first) first = std::min(start, last);
+    const QJsonObject params{{QStringLiteral("horizon_id"), horizonId},
+                             {QStringLiteral("from"), first.toString(Qt::ISODate)},
+                             {QStringLiteral("to"), last.toString(Qt::ISODate)},
+                             {QStringLiteral("interval"), QStringLiteral("day")}};
+    const quint64 request = ++m_recentRequest;
+    m_client.rpcRead(QStringLiteral("report.series"), params, [this, request, params](const CoreClient::Result &result) {
+        if (request != m_recentRequest) return;
+        if (const auto *data = std::get_if<Dto::Json>(&result.value); result.ok && data) {
+            m_horizonRecent = data->json.toVariantMap();
+            m_horizonRecent.insert(QStringLiteral("_request"), params.toVariantMap());
+        } else {
+            m_horizonRecent.clear();
+        }
+        emit horizonRecentChanged();
+    });
 }

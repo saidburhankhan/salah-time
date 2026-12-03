@@ -185,3 +185,12 @@ test("the chip tooltip tells what each goal counts", () => {
   // Without the translated string the English default still reads.
   assert.equal(logic.goalChips([quran], ctx).chips[0].counts, "Counts: Quran")
 })
+
+test("a goal with empty Counts counts nothing, never all work", () => {
+  const ctx = { strings: Object.assign({ counts: "Counts: %1", noCounts: "nothing yet (choose its Counts)" }, strings) }
+  const goal = { needs_counts: true, scope: { include: [], exclude: [], all_work: false, none: true, shared: false } }
+  assert.equal(logic.scopeLabel(goal, ctx), "nothing yet (choose its Counts)")
+  assert.equal(logic.countsText(goal, ctx), "Counts: nothing yet (choose its Counts)")
+  const all = { scope: { include: [], exclude: [], all_work: true, none: false, shared: false } }
+  assert.equal(logic.scopeLabel(all, ctx), "All work")
+})

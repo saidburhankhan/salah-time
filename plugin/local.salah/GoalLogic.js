@@ -47,6 +47,8 @@ function scopeLabel(goal, ctx) {
   var strings = ctx.strings || {}
   var hit = null
   var scope = goal.scope
+  // Empty Counts (`needs_counts`, scope `none`): counts nothing, never all work.
+  if (goal.needs_counts || (scope && scope.none)) return text(strings.noCounts) || "nothing yet"
   if (scope && typeof scope === "object") {
     var included = labels(scope.include)
     var excluded = labels(scope.exclude)
@@ -77,7 +79,8 @@ function countsText(goal, ctx) {
   var strings = ctx.strings || {}
   var label = scopeLabel(goal, ctx)
   var scope = goal.scope
-  var included = scope && typeof scope === "object" ? labels(scope.include).length > 0
+  var included = goal.needs_counts || (scope && scope.none) ? true
+    : scope && typeof scope === "object" ? labels(scope.include).length > 0
     : !!(goal.scope_label || goal.item_id || goal.epic_id || goal.project_id)
   if (!included) return label
   var counts = text(strings.counts) || "Counts: %1"

@@ -5,8 +5,10 @@ import "../controls"
 import "GoalText.js" as GoalText
 
 // Adds a goal to a horizon (`horizonId`, required: every goal lives in one
-// horizon): what it counts ("Counts", open from the start, or an explicit
-// All work, and "Except"; nothing chosen keeps Add disabled), period, minutes or a metric, direction, an optional kind
+// horizon): what it counts ("Counts", open from the start with every
+// project of the horizon chosen, narrowed to some projects, epics or
+// routines, "Other project…" for one outside it; or an explicit All work
+// sent as `all_work: true`, and "Except"; nothing chosen keeps Add disabled), period, minutes or a metric, direction, an optional kind
 // (growth, maintenance, process, limit) and the tier (floor, target, ceiling
 // in one row; no floor for an at-most goal). Nothing is required except a
 // target above zero; floor and ceiling are optional, with floor <= target <=
@@ -25,10 +27,13 @@ ColumnLayout {
     property string projectId: ""
     property string epicId: ""
     property string itemId: ""
-    // Without a starting scope, Counts starts with these entries: the
-    // projects the horizon's other active goals count (none in a horizon
-    // without goals, so the user must choose).
+    // Without a starting scope, Counts starts with these entries: every
+    // project on the horizon (none on a horizon without projects, so the
+    // user must choose one or turn on All work).
     property var prefillInclude: []
+    // The horizon's project ids: Counts picks from them, "Other project…"
+    // from the rest (the server adds that project to the horizon). null: any.
+    property var horizonProjects: null
     // The metrics a goal on that starting scope may use (its asked metrics,
     // or the built-ins for all work). Another scope asks the server's rule:
     // the metrics every counted entry asks.
@@ -134,7 +139,10 @@ ColumnLayout {
         var value = targetValue()
         if (!canSubmit)
             return
-        var fields = { horizon_id: horizonId, period: period, target: value, include: scopeEditor.include }
+        var fields = { horizon_id: horizonId, period: period, target: value }
+        // All work is explicit; otherwise the chosen Counts entries.
+        if (scopeEditor.allWork) fields.all_work = true
+        else fields.include = scopeEditor.include
         if (kind !== "") fields.kind = kind
         // An untouched all-work prefill is left to the server (the same
         // not-work projects); a cleared list is sent as [], truly all work.
@@ -166,6 +174,7 @@ ColumnLayout {
         objectName: "goalScopeEditor"
         Layout.fillWidth: true
         win: form.win
+        horizonProjects: form.horizonProjects
     }
     Flow {
         Layout.fillWidth: true

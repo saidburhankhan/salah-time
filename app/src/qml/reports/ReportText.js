@@ -23,6 +23,8 @@ function dayTint(colour, over, fallback) {
 // KillingTime", "All work". Falls back to `scope_label`.
 function scopeCountsText(goal) {
     var scope = goal ? goal.scope : null
+    if (goal && (goal.needs_counts || (scope && scope.none)))
+        return qsTr("Counts: nothing yet: choose its Counts")
     if (scope && typeof scope === "object") {
         var labels = function(key) {
             // A list from C++ is array-like, not always an Array.

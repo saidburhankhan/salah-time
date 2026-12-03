@@ -76,12 +76,10 @@ void Backend::loadGoals() {
             emit goalsChanged();
             // A tier edit keeps the goal's id, so an open history refreshes in
             // place; a goal gone from the list closes it.
-            if (!m_goalHistoryId.isEmpty()) {
-                QString activeId;
-                for (const QVariant &entry : m_goals)
-                    if (entry.toMap().value("id").toString() == m_goalHistoryId) activeId = m_goalHistoryId;
-                loadGoalHistory(activeId);
-            }
+            // A goal of a loaded horizon (not in today's list: another
+            // period, or ended) keeps its history open too.
+            if (!m_goalHistoryId.isEmpty())
+                loadGoalHistory(goalById(m_goalHistoryId).isEmpty() ? QString() : m_goalHistoryId);
         } else if (!result.ok) {
             fail(result.error.message);
         }
@@ -137,10 +135,15 @@ void Backend::addGoal(const QVariantMap &fields) {
         emit goalWriteFinished(false, invalid);
         return;
     }
-    // Scope lists: no include entries means all work. An omitted exclude
-    // list on an all-work goal lets the server prefill the projects that do
-    // not count as work; an explicit empty list means truly all work.
-    if (fields.contains(QStringLiteral("include"))) {
+    // Scope lists. An omitted exclude list on an all-work goal lets the
+    // server prefill the projects that do not count as work; an explicit
+    // empty list means truly all work.
+    // All work is explicit (`all_work: true`): without it and without
+    // include entries the server counts the horizon's projects.
+    const bool allWork = fields.value(QStringLiteral("all_work")).toBool();
+    if (allWork) {
+        params.insert(QStringLiteral("all_work"), true);
+    } else if (fields.contains(QStringLiteral("include"))) {
         const QJsonArray include = scopeTargets(fields.value(QStringLiteral("include")));
         if (!include.isEmpty()) params.insert(QStringLiteral("include"), include);
     } else {

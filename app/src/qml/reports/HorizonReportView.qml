@@ -11,15 +11,16 @@ import "../goals/GoalText.js" as GoalText
 // inside the horizon) and a separate Show by switch (Hour / Day / Week /
 // Month: Day range by hour; Week by day; Month by day or week; Block, All and
 // Custom by day, week or month), then
-// 1. hours per bar coloured by state with the floor and standard ticks (Day:
-//    that day's sessions instead); a clicked bar is selected and its details
+// 1. hours per bucket as a line chart (statistics/LineChart: one dot per
+//    bucket in its state colour, floor and standard as dashed stepped lines;
+//    Day: that day's sessions instead); a clicked dot selects its bucket and its details
 //    (goals against tiers, sessions of a day, hour of day) open under the
 //    chart; a second click or Esc clears it, a double click on a day opens
 //    that Day, 2. each goal's period totals against its target (Day: each
 //    goal's meter for that day), 3. the day-colour strip, 4. minutes by hour
 //    of day of the sessions its goals count, 5. checkpoints, outcome tests
 //    and reviews.
-// Default bars: Week and Month by day, Block by week, All by month past a
+// Default buckets: Week and Month by day, Block by week, All by month past a
 // year; otherwise (All, Custom) by day up to 62 days, by week up to 366, else
 // by month. Every section is always there; one without data says so in one
 // line. The range, position and Show by are kept per horizon by the Reports
@@ -43,7 +44,7 @@ ColumnLayout {
     // The user's Show by ("hour" | "day" | "week" | "month"); "" or one the
     // range does not allow is the range's default.
     property string groupBy: ""
-    // The selected bar {from, to, index}, or null.
+    // The selected bucket {from, to, index}, or null.
     property var selected: null
     readonly property var series: {
         var s = backend.horizonSeries || {}
@@ -73,7 +74,7 @@ ColumnLayout {
     readonly property string showBy: showByChoices.indexOf(groupBy) >= 0 ? groupBy
         : defaultShowBy(range, span.from ? dayCount(span.from, span.to) + 1 : 0)
     readonly property var bounds: ({ from: span.from, to: span.to, interval: showBy === "hour" ? "day" : showBy })
-    // The selected bar's own read (its hours, its sessions for a day).
+    // The selected bucket's own read (its hours, its sessions for a day).
     readonly property var bucket: {
         var b = backend.horizonBucket || {}
         var asked = b._request || {}
@@ -216,7 +217,7 @@ ColumnLayout {
         range = "day"
         anchor = String(day)
     }
-    // A click on a bar: select it (and read its details), or clear it.
+    // A click on a dot: select it (and read its details), or clear it.
     function selectBar(row, index) {
         if (selected && selected.from === row.day && selected.to === row.to) return clearSelection()
         selected = { from: String(row.day), to: String(row.to), index: index }
@@ -270,7 +271,7 @@ ColumnLayout {
     function showByName(choice) {
         return choice === "hour" ? qsTr("Hour") : choice === "day" ? qsTr("Day") : choice === "week" ? qsTr("Week") : qsTr("Month")
     }
-    // A bar cut by the range edge (a week under 7 days, a month not whole).
+    // A bucket cut by the range edge (a week under 7 days, a month not whole).
     function partial(row) {
         var interval = bounds.interval
         if (interval === "week") return dayCount(row.day, row.to) + 1 < 7
@@ -282,7 +283,7 @@ ColumnLayout {
         return false
     }
     // A week by its Monday-first range: "30 Nov–6 Dec" ("1–7 Dec" stays
-    // "1 Dec–7" short, with more than 6 bars).
+    // "1 Dec–7" short, with more than 6 buckets).
     function weekLabel(from, to, short) {
         var en = Qt.locale("en_US")
         // Short drops the second month only when it is the same one.
@@ -299,7 +300,7 @@ ColumnLayout {
         if (periods.length <= 10) return Qt.locale("en_US").toString(parse(row.day), "ddd d")
         return shortDay(row.day)
     }
-    // The bar's span in words, for the tooltip and the details title.
+    // The bucket's span in words, for the tooltip and the details title.
     function barText(from, to) {
         if (from === to) return win.dateLabel(from)
         var text = win.dateLabel(from) + " – " + win.dateLabel(to)
@@ -308,8 +309,8 @@ ColumnLayout {
         return text
     }
     // A goal's trend points: its periods, or, when they are shorter than
-    // the bars (a day goal on week or month bars), an at-least minutes
-    // goal's totals per bar against its summed standard and floor.
+    // the buckets (a day goal on week or month buckets), an at-least minutes
+    // goal's totals per bucket against its summed standard and floor.
     function trendRows(goal) {
         var own = goal.periods || []
         var rank = { day: 1, week: 2, month: 3 }
@@ -325,7 +326,7 @@ ColumnLayout {
                 target += Number(p.target || 0)
                 floor += Number(p.floor === null || p.floor === undefined ? p.target : p.floor)
             }
-            out.push({ from: bar.from, to: bar.to, value: value, target: target,
+            out.push({ from: bar.from, to: bar.to, value: value, target: target, floor: floor,
                        state: value >= target ? "green" : value >= floor ? "yellow" : "red" })
         }
         return out
@@ -639,7 +640,9 @@ ColumnLayout {
         }
     }
 
-    // 1. Hours per bar (day, week or month).
+    // 1. Hours per bucket (day, week or month): a line through one dot per
+    // bucket, each dot in the bucket's state colour, floor and standard as
+    // dashed reference lines. (Day: section 4 draws that day by hour.)
     ReportSection {
         id: hoursSection
         objectName: "horizonHoursSection"
@@ -647,37 +650,49 @@ ColumnLayout {
         win: view.win
         title: qsTr("Hours per %1").arg(view.intervalName(view.bounds.interval))
         detail: (view.bounds.interval === "day" ? "" : qsTr("* partial  ·  "))
-            + qsTr("coloured by state  ·  ticks: floor and standard  ·  click a bar for details")
+            + qsTr("dots in the state colour  ·  dashed: standard  ·  dotted: floor  ·  click a dot for details")
         readonly property bool empty: !view.periods.some(p => Number(p.minutes) > 0 || p.target !== null && p.target !== undefined)
         EmptyLine {
             objectName: "horizonHoursEmpty"
             visible: hoursSection.empty
             text: qsTr("No time counted toward this horizon's goals in this range.")
         }
-        DayColumnChart {
+        LineChart {
+            id: hoursChart
             objectName: "horizonHoursChart"
             visible: !hoursSection.empty
             Layout.fillWidth: true
             Layout.preferredHeight: 250
             win: view.win
             tip: view.tip
-            title: ""
-            showLines: true
             border.color: "transparent"
-            days: view.periods.map(p => ({ day: p.from, to: p.to, minutes: Number(p.minutes || 0), planned_minutes: 0,
-                                           floor: p.floor, target: p.target, colour: p.colour, over: p.over }))
-            barColour: row => view.tint(row.colour, row.over)
+            asLine: true
+            lineColour: view.win.neutralMark
+            dotRadius: 4
+            targetColour: "#c4c0b8"
+            showToggle: true
+            // A bucket after today has no dot yet.
+            readonly property var rows: view.periods.map(p => ({ day: p.from, to: p.to, minutes: p.from > view.today ? null : Number(p.minutes || 0),
+                                          floor: p.floor, target: p.target, colour: p.colour, over: p.over }))
+            series: ({ name: "", unit: "min", rollup: "sum", points: rows.map(r => ({ day: r.day, value: r.minutes })) })
+            pointColours: rows.map(r => view.tint(r.colour, r.over))
+            targets: rows.map(r => r.target === null || r.target === undefined ? null : Number(r.target))
+            floors: rows.map(r => r.floor === null || r.floor === undefined ? null : Number(r.floor))
+            showSummary: false
+            axisFormat: v => view.minutesText(v)
+            valueFormat: v => view.win.durationText(Math.round(v))
+            selectable: true
             selectedIndex: view.selected ? view.selected.index : -1
-            onBarClicked: (row, index) => view.selectBar(row, index)
-            onBarDoubleClicked: (row, index) => { if (row.day === row.to) view.openDay(row.day) }
-            legend: [{ color: view.win.text, text: qsTr("standard"), line: true }, { color: view.win.muted, text: qsTr("floor"), line: true }]
-            labelOf: function(row, index) {
-                var n = view.periods.length
+            onPointClicked: index => view.selectBar(rows[index], index)
+            onPointDoubleClicked: index => { if (rows[index].day === rows[index].to) view.openDay(rows[index].day) }
+            xLabelOf: function(point, index) {
+                var n = rows.length
                 var every = n <= 10 ? 1 : Math.ceil(n / 10)
-                return index % every === 0 ? view.barLabel(row) : ""
+                return index % every === 0 ? view.barLabel(rows[index]) : ""
             }
-            tooltipOf: function(row) {
-                var parts = [view.barText(row.day, row.to), view.win.durationText(row.minutes)]
+            tooltipOf: function(index) {
+                var row = rows[index]
+                var parts = [view.barText(row.day, row.to), row.minutes === null ? qsTr("not yet") : view.win.durationText(row.minutes)]
                 if (row.target !== null && row.target !== undefined)
                     parts.push(qsTr("standard %1").arg(view.win.durationText(Math.round(row.target))))
                 if (row.floor !== null && row.floor !== undefined)
@@ -686,10 +701,13 @@ ColumnLayout {
                 return parts.join("  ·  ")
             }
             tableHeads: [view.bounds.interval === "day" ? qsTr("DAY") : view.bounds.interval === "week" ? qsTr("WEEK OF") : qsTr("MONTH OF"),
-                         qsTr("TIME"), qsTr("FLOOR"), qsTr("STANDARD")]
-            tableOf: row => [view.win.dateLabel(row.day), view.win.formatMinutes(row.minutes),
-                             row.floor === null || row.floor === undefined ? "—" : view.win.formatMinutes(Math.round(row.floor)),
-                             row.target === null || row.target === undefined ? "—" : view.win.formatMinutes(Math.round(row.target))]
+                   qsTr("TIME"), qsTr("FLOOR"), qsTr("STANDARD")]
+            tableOf: function(point, index) {
+                var row = rows[index]
+                return [view.win.dateLabel(row.day), row.minutes === null ? "—" : view.win.formatMinutes(row.minutes),
+                        row.floor === null || row.floor === undefined ? "—" : view.win.formatMinutes(Math.round(row.floor)),
+                        row.target === null || row.target === undefined ? "—" : view.win.formatMinutes(Math.round(row.target))]
+            }
         }
         // The selected bar: its goals against their tiers, its sessions (a
         // day) and its hour of day.
@@ -732,7 +750,7 @@ ColumnLayout {
                         win: view.win
                         text: "×"
                         implicitWidth: 32
-                        Accessible.name: qsTr("Clear the selected bar")
+                        Accessible.name: qsTr("Clear the selected bucket")
                         onClicked: view.clearSelection()
                     }
                 }
@@ -769,23 +787,27 @@ ColumnLayout {
                     visible: !!view.bucket && !details.hours.some(h => Number(h.minutes) > 0)
                     text: qsTr("No timed session then.")
                 }
-                DayColumnChart {
+                LineChart {
                     objectName: "horizonBucketHours"
                     visible: !!view.bucket && details.hours.some(h => Number(h.minutes) > 0)
                     Layout.fillWidth: true
                     Layout.preferredHeight: 170
                     win: view.win
                     tip: view.tip
-                    title: qsTr("Hour of day")
-                    legend: []
                     border.color: "transparent"
                     color: "transparent"
-                    days: details.hours.map(h => ({ day: h.hour, minutes: Number(h.minutes || 0), planned_minutes: 0 }))
-                    barColour: row => view.win.neutralMark
-                    labelOf: (row, index) => index % 3 === 0 ? String(row.day).padStart(2, "0") : ""
-                    tooltipOf: row => String(row.day).padStart(2, "0") + ":00  ·  " + view.win.durationText(row.minutes)
+                    asLine: true
+                    lineColour: view.win.neutralMark
+                    dotRadius: 3.5
+                    series: ({ name: qsTr("Hour of day"), unit: "min", rollup: "sum",
+                               points: details.hours.map(h => ({ day: String(h.hour), value: Number(h.minutes || 0) })) })
+                    pointColours: details.hours.map(h => view.win.neutralMark)
+                    showSummary: false
+                    axisFormat: v => view.minutesText(v)
+                    xLabelOf: (p, index) => index % 3 === 0 ? String(p.day).padStart(2, "0") : ""
+                    tooltipOf: index => String(details.hours[index].hour).padStart(2, "0") + ":00  ·  " + view.win.durationText(Number(details.hours[index].minutes || 0))
                     tableHeads: [qsTr("HOUR"), qsTr("TIME")]
-                    tableOf: row => [String(row.day).padStart(2, "0") + ":00", view.win.formatMinutes(row.minutes)]
+                    tableOf: p => [String(p.day).padStart(2, "0") + ":00", view.win.formatMinutes(p.value)]
                 }
             }
         }
@@ -818,34 +840,8 @@ ColumnLayout {
                 }
             }
         }
-        // Goals with one period so far: the value against its tiers.
-        ColumnLayout {
-            visible: !view.dayView
-            Layout.fillWidth: true
-            spacing: 10
-            Repeater {
-                model: view.dayView ? [] : view.goals.filter(g => view.trendRows(g).length === 1)
-                // One period so far: its value against its labelled tiers.
-                ColumnLayout {
-                    id: single
-                    required property var modelData
-                    readonly property var row: view.trendRows(modelData)[0]
-                    objectName: "horizonTrendSingle_" + modelData.id
-                    Layout.fillWidth: true
-                    spacing: 4
-                    GoalMeter {
-                        win: view.win
-                        goal: view.periodGoal(single.modelData, single.row)
-                    }
-                    EmptyLine {
-                        objectName: "horizonTrendSingleNote"
-                        Layout.leftMargin: 16
-                        font.pixelSize: 11
-                        text: qsTr("1 period so far (%1)").arg(view.barText(single.row.from, single.row.to))
-                    }
-                }
-            }
-        }
+        // Every goal's periods as a line (a lone period shows its value and
+        // its labelled standard); a dot selects the bucket it falls in.
         GridLayout {
             visible: !view.dayView
             Layout.fillWidth: true
@@ -853,31 +849,57 @@ ColumnLayout {
             columnSpacing: 12
             rowSpacing: 12
             Repeater {
-                model: view.dayView ? [] : view.goals.filter(g => view.trendRows(g).length !== 1)
+                model: view.dayView ? [] : view.goals
                 LineChart {
                     id: trend
                     required property var modelData
                     readonly property var rows: view.trendRows(modelData)
                     readonly property var own: modelData.periods || []
                     readonly property int reached: own.filter(p => GoalText.reached(p.state)).length
+                    readonly property int bucketIndex: view.selected && rows.length
+                        ? rows.findIndex(r => r.from <= view.selected.to && r.to >= view.selected.from) : -1
                     objectName: "horizonTrend_" + modelData.id
                     Layout.fillWidth: true
                     Layout.preferredHeight: 170
                     win: view.win
+                    tip: view.tip
                     border.color: "transparent"
                     asLine: true
                     weekly: true
+                    lineColour: view.win.neutralMark
+                    dotRadius: 3.5
+                    targetColour: "#c4c0b8"
                     series: ({
                         name: ReportText.scopeCountsText(modelData) + "  ·  " + GoalText.periodText(modelData, qsTr("day"), qsTr("week"), qsTr("month")),
                         unit: modelData.metric_id ? "" : "min",
                         rollup: "sum",
                         points: rows.map(p => ({ day: p.from, value: p.value === null || p.value === undefined ? null : Number(p.value) }))
                     })
-                    targets: rows.map(p => Number(p.target))
+                    targets: rows.map(p => p.target === null || p.target === undefined ? null : Number(p.target))
+                    floors: rows.map(p => p.floor === null || p.floor === undefined ? null : Number(p.floor))
                     pointColours: rows.map(p => GoalText.stateTint(p.state, String(view.win.muted)))
-                    summaryText: own.length ? qsTr("%1 of %2 reached").arg(reached).arg(own.length) : qsTr("no period yet")
+                    summaryText: own.length === 0 ? qsTr("no period yet")
+                        : rows.length === 1 ? qsTr("1 period so far (%1)").arg(view.barText(rows[0].from, rows[0].to))
+                        : qsTr("%1 of %2 reached").arg(reached).arg(own.length)
                     labelOf: p => view.shortDay(p.day)
                     axisFormat: modelData.metric_id ? null : (v => view.minutesText(v))
+                    valueFormat: v => GoalText.amount(view.win, modelData, v)
+                    selectable: true
+                    selectedIndex: bucketIndex
+                    onPointClicked: index => {
+                        var r = rows[index]
+                        var at = view.periods.findIndex(p => p.from <= r.from && p.to >= r.from)
+                        if (at >= 0) view.selectBar({ day: view.periods[at].from, to: view.periods[at].to }, at)
+                    }
+                    onPointDoubleClicked: index => { if (rows[index].from === rows[index].to) view.openDay(rows[index].from) }
+                    tooltipOf: index => {
+                        var r = rows[index]
+                        var parts = [view.barText(r.from, r.to), GoalText.amount(view.win, modelData, r.value)]
+                        if (r.target !== null && r.target !== undefined) parts.push(qsTr("standard %1").arg(GoalText.amount(view.win, modelData, r.target)))
+                        if (r.floor !== null && r.floor !== undefined) parts.push(qsTr("floor %1").arg(GoalText.amount(view.win, modelData, r.floor)))
+                        if (r.state) parts.push(GoalText.stateText(r.state))
+                        return parts.join("  ·  ")
+                    }
                 }
             }
         }
@@ -950,21 +972,29 @@ ColumnLayout {
             visible: hourSection.empty
             text: qsTr("No timed session counts toward this horizon in this range.")
         }
-        DayColumnChart {
+        LineChart {
             objectName: "horizonHourChart"
             visible: !hourSection.empty
             Layout.fillWidth: true
             Layout.preferredHeight: 200
             win: view.win
             tip: view.tip
-            legend: []
             border.color: "transparent"
-            days: hourSection.hours.map(h => ({ day: h.hour, minutes: Number(h.minutes || 0), planned_minutes: 0 }))
-            barColour: row => view.win.neutralMark
-            labelOf: (row, index) => index % 3 === 0 ? String(row.day).padStart(2, "0") : ""
-            tooltipOf: row => String(row.day).padStart(2, "0") + ":00  ·  " + view.win.durationText(row.minutes)
+            asLine: true
+            lineColour: view.win.neutralMark
+            dotRadius: 3.5
+            series: ({ name: "", unit: "min", rollup: "sum",
+                       points: hourSection.hours.map(h => ({ day: String(h.hour), value: Number(h.minutes || 0) })) })
+            // Day: each hour in that day's state colour; longer ranges have
+            // no state per hour (neutral).
+            pointColours: hourSection.hours.map(h => view.dayView && view.periods.length && Number(h.minutes) > 0
+                ? view.tint(view.periods[0].colour, view.periods[0].over) : view.win.neutralMark)
+            showSummary: false
+            axisFormat: v => view.minutesText(v)
+            xLabelOf: (p, index) => index % 3 === 0 ? String(p.day).padStart(2, "0") : ""
+            tooltipOf: index => String(hourSection.hours[index].hour).padStart(2, "0") + ":00  ·  " + view.win.durationText(Number(hourSection.hours[index].minutes || 0))
             tableHeads: [qsTr("HOUR"), qsTr("TIME")]
-            tableOf: row => [String(row.day).padStart(2, "0") + ":00", view.win.formatMinutes(row.minutes)]
+            tableOf: p => [String(p.day).padStart(2, "0") + ":00", view.win.formatMinutes(p.value)]
         }
     }
 

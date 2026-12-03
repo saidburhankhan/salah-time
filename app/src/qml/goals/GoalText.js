@@ -111,6 +111,8 @@ function scopeList(scope, key) {
 // `scope` the server's `scope_label` wins, then `fallback` (all work).
 function scopeText(goal, fallback) {
     var scope = goal ? goal.scope : null
+    if (needsCounts(goal))
+        return qsTr("nothing yet: choose its Counts")
     if (scope && typeof scope === "object") {
         var labels = function(key) {
             return scopeList(scope, key).map(function(entry) { return String(entry.label || "") })
@@ -129,6 +131,8 @@ function scopeText(goal, fallback) {
 // What a goal counts as a row line: "Counts: Quran + Literature", or
 // "All work except Work, KillingTime" (all work needs no prefix).
 function countsText(goal) {
+    if (needsCounts(goal))
+        return qsTr("Counts: %1").arg(scopeText(goal))
     var scope = goal ? goal.scope : null
     var included = scope && typeof scope === "object" ? scopeList(scope, "include").length > 0
         : !!(goal && goal.scope_label)
@@ -160,10 +164,16 @@ function countedProjects(goals, nameOf) {
     return out.sort(function(a, b) { return a.label.localeCompare(b.label) })
 }
 
-// Any of these goals counts all work (no Counts entries).
+// A goal left with empty Counts (`needs_counts`, scope `none`: its last
+// project was taken off the horizon). It counts nothing, never all work.
+function needsCounts(goal) {
+    return !!goal && (!!goal.needs_counts || !!(goal.scope && goal.scope.none))
+}
+
+// Any of these goals counts all work (no Counts entries, not `none`).
 function anyAllWork(goals) {
     return Array.prototype.slice.call(goals || []).some(function(goal) {
-        return !!goal && (goal.scope ? scopeList(goal.scope, "include").length === 0
+        return !!goal && !needsCounts(goal) && (goal.scope ? scopeList(goal.scope, "include").length === 0
             : !goal.scope_label && !goal.project_id && !goal.epic_id && !goal.item_id)
     })
 }
@@ -200,4 +210,14 @@ function kindText(kind) {
 // The goal's period has ended before `today` (an ISO day): no more edits.
 function ended(goal, today) {
     return !!(goal && goal.ends_on) && String(goal.ends_on) < String(today || "")
+}
+
+// A horizon's stored projects (HorizonView.projects) as project scope
+// entries: a new goal's Counts prefill. `isLive(id)` leaves out archived
+// projects when given.
+function horizonProjectEntries(horizon, isLive) {
+    var list = horizon && horizon.projects ? Array.prototype.slice.call(horizon.projects) : []
+    return list.filter(function(p) { return !isLive || isLive(String(p.id)) }).map(function(p) {
+        return { kind: "project", id: String(p.id), label: String(p.name || ""), project_id: String(p.id) }
+    })
 }

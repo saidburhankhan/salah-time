@@ -106,6 +106,9 @@ class Backend : public QObject {
     // its days by day, with its hours and, for one day, its sessions), with
     // "_request" as above; empty when nothing is selected.
     Q_PROPERTY(QVariantMap horizonBucket READ horizonBucket NOTIFY horizonBucketChanged)
+    // The Horizons page's 14-day hours chart: report.series by day of the
+    // selected horizon (loadHorizonRecent), with "_request" as above.
+    Q_PROPERTY(QVariantMap horizonRecent READ horizonRecent NOTIFY horizonRecentChanged)
     // horizon.colours of the calendar's range, by date: {date, colour, over}.
     Q_PROPERTY(QVariantMap dayColours READ dayColours NOTIFY dayColoursChanged)
     // Horizon reports by kind: "day" is report.day for the day it was asked
@@ -176,6 +179,7 @@ public:
     QVariantList horizonCards() const { return m_horizonCards; }
     QVariantMap horizonSeries() const { return m_horizonSeries; }
     QVariantMap horizonBucket() const { return m_horizonBucket; }
+    QVariantMap horizonRecent() const { return m_horizonRecent; }
     QVariantMap dayColours() const { return m_dayColours; }
     QVariantMap horizonReports() const { return m_horizonReports; }
     QVariantMap checkpointPending() const { return m_checkpointPending; }
@@ -333,6 +337,14 @@ public:
     Q_INVOKABLE void moveHorizon(const QString &id, int delta);
     Q_INVOKABLE void endHorizon(const QString &id, const QString &endedOn = {});
     Q_INVOKABLE void removeHorizon(const QString &id);
+    // A horizon's stored projects (schema v12): add appends one; remove
+    // takes it off and out of its goals' Counts. previewHorizonProjectRemoval
+    // asks horizon.project_remove {preview} and answers with
+    // horizonProjectPreview (ProjectRemoval, or {} with `error`).
+    Q_INVOKABLE void addHorizonProject(const QString &horizonId, const QString &projectId);
+    Q_INVOKABLE void previewHorizonProjectRemoval(const QString &horizonId, const QString &projectId);
+    Q_INVOKABLE void removeHorizonProject(const QString &horizonId, const QString &projectId);
+    Q_INVOKABLE void loadHorizonRecent(const QString &horizonId, int days = 14);
     // Horizon reports and the checkpoint review (backend_horizon_reports.cpp).
     // loadHorizonReport takes a kind ("day") and its period (YYYY-MM-DD, or
     // "" for today); loadHorizonReports reloads it at its period.
@@ -421,11 +433,13 @@ signals:
     void horizonCardsChanged();
     void horizonSeriesChanged();
     void horizonBucketChanged();
+    void horizonRecentChanged();
+    void horizonProjectPreview(const QString &horizonId, const QString &projectId, const QVariantMap &preview, const QString &error);
     void checkpointPendingChanged();
     void checkpointReviewsChanged();
     // kind: review, edit or remove.
     void checkpointReviewFinished(const QString &kind, bool ok, const QString &message);
-    // kind: horizon, move, end or remove; `message` is the error on failure.
+    // kind: horizon, move, end, remove or project; `message` is the error on failure.
     void horizonWriteFinished(const QString &kind, bool ok, const QString &message);
     // A resource add/edit/remove finished; `message` is the server error on failure.
     void routineEditFinished(const QString &id, bool ok, const QString &error);
@@ -544,7 +558,10 @@ private:
     QVariantList m_horizons;
     QString m_coloursFrom, m_coloursTo;
     QVariantList m_horizonCards;
-    QVariantMap m_horizonSeries, m_horizonBucket;
+    QVariantMap m_horizonSeries, m_horizonBucket, m_horizonRecent;
+    QString m_recentHorizon;
+    int m_recentDays = 14;
+    quint64 m_recentRequest = 0, m_projectPreviewRequest = 0;
     QJsonObject m_seriesParams, m_bucketParams;
     quint64 m_cardsRequest = 0, m_seriesRequest = 0, m_bucketRequest = 0;
     bool m_cardsLoaded = false;
