@@ -747,6 +747,7 @@ ColumnLayout {
                     size: strip.size
                     colour: modelData.colour || null
                     over: !!modelData.over
+                    opacity: modelData.running === false ? 0.3 : 1
                     ToolTip.visible: dotHover.hovered
                     ToolTip.text: view.win.dateLabel(modelData.date) + (modelData.colour ? "  ·  " + GoalText.stateText(modelData.over ? "over" : modelData.colour) : "")
                     HoverHandler { id: dotHover }

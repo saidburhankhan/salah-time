@@ -130,7 +130,7 @@ BarWidget {
   readonly property var horizonStrings: ({
     dayShort: strings.t("horizon.dayShort"), streak: strings.t("horizon.streak"),
     nearest: strings.t("horizon.checkpoint"), nearestToday: strings.t("horizon.checkpointToday"),
-    dayOf: strings.t("horizon.dayOf"), startsIn: strings.t("horizon.startsIn"),
+    dayOf: strings.t("horizon.dayOf"), finalReviewDue: strings.t("horizon.finalReviewDue"), startsIn: strings.t("horizon.startsIn"),
     length: strings.t("horizon.length"), checkpointIn: strings.t("horizon.lineCheckpoint"),
     checkpointToday: strings.t("horizon.lineCheckpointToday"), more: strings.t("horizon.more")
   })

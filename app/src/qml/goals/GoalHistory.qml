@@ -122,12 +122,12 @@ ColumnLayout {
                 }
             }
             // A period whose scope differs from the goal's current one
-            // (goals.history sends `scope` only then, without a Counts text).
+            // (goals.history sends `scope` only then); the row's own Counts text.
             Label {
                 objectName: "goalHistoryScope"
                 visible: !!periodRow.modelData.scope
                 Layout.fillWidth: true
-                text: periodRow.modelData.counts_text ? String(periodRow.modelData.counts_text) : qsTr("Counted other work then")
+                text: String(periodRow.modelData.counts_text || "")
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 color: history.win.muted

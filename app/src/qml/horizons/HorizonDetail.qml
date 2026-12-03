@@ -159,11 +159,11 @@ ColumnLayout {
                 // The one primary, only while a checkpoint is due.
                 AppButton {
                     objectName: "horizonReview_" + detail.horizonId
-                    visible: detail.due > 0
+                    visible: detail.due > 0 || !!detail.horizon.final_review_due
                     win: detail.win
                     role: "primary"
                     compact: true
-                    text: detail.due === 1 ? qsTr("Review checkpoint") : qsTr("Review checkpoint (%1 due)").arg(detail.due)
+                    text: detail.due <= 1 ? qsTr("Review checkpoint") : qsTr("Review checkpoint (%1 due)").arg(detail.due)
                     onClicked: detail.win.openCheckpointFor(detail.horizonId)
                 }
             }

@@ -24,7 +24,7 @@ const ctx = {
 
 function goal(extra) {
   return Object.assign({ id: "g", period: "day", direction: "at_least", target: 60, metric_id: null,
-    counts_text: "All work", progress: { value: 30, state: "red" } }, extra)
+    counts_text: "All work", progress: { value: 30, state: "red" }, progress_fraction: 0.5 }, extra)
 }
 
 test("fixture: today's goals first, then week, at most 3 with +N", () => {
@@ -73,7 +73,7 @@ test("paused project, epic and task goals consume neither chips nor overflow slo
 })
 
 test("null metric value shows the placeholder and an empty bar", () => {
-  const out = logic.goalChips([goal({ metric_id: "focus", target: 4, progress: { value: null, state: "none" } })], ctx)
+  const out = logic.goalChips([goal({ metric_id: "focus", target: 4, progress: { value: null, state: "none" }, progress_fraction: null })], ctx)
   assert.equal(out.chips[0].amount, "— / 4")
   assert.equal(out.chips[0].fraction, 0)
   assert.equal(out.chips[0].state, "none")
@@ -84,8 +84,8 @@ test("a sum overflow gives a distinct message and keeps the target visible", () 
   const limit = { metric_id: "distractions", direction: "at_most", target: 3 }
   const empty = { value: null, state: "none" }
   const out = logic.goalChips([
-    goal({ ...limit, progress: { ...empty, error: "sum_overflow" } }),
-    goal({ ...limit, progress: empty })
+    goal({ ...limit, progress: { ...empty, error: "sum_overflow" }, progress_fraction: null }),
+    goal({ ...limit, progress: empty, progress_fraction: null })
   ], ctx)
   assert.equal(out.chips[0].amount, "Total too large / ≤ 3 times")
   assert.equal(out.chips[0].fraction, 0)
@@ -93,9 +93,13 @@ test("a sum overflow gives a distinct message and keeps the target visible", () 
   assert.equal(out.chips[1].amount, "— / ≤ 3 times")
 })
 
-test("unmet progress fraction", () => {
+test("the fill is the server's progress_fraction, not value over target", () => {
   const out = logic.goalChips([goal({})], ctx)
   assert.equal(out.chips[0].fraction, 0.5)
+  // A value that would give 0.5 by the old maths, but the server says 0.8.
+  assert.equal(logic.goalChips([goal({ progress_fraction: 0.8 })], ctx).chips[0].fraction, 0.8)
+  assert.equal(logic.goalChips([goal({ progress_fraction: 2.5 })], ctx).chips[0].fraction, 1)
+  assert.equal(logic.goalChips([goal({ progress_fraction: null })], ctx).chips[0].fraction, 0)
 })
 
 test("array-like input from QML is accepted", () => {

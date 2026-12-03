@@ -265,8 +265,8 @@ void Backend::editHorizon(const QString &id, const QVariantMap &fields) {
 }
 
 // Moves a horizon `delta` places in the order the Horizons page shows
-// (running ones, then ended ones) and renumbers every position that changed,
-// so ties never block a move.
+// (running ones, then ended ones) and sends the new order as one
+// horizon.reorder; the server renumbers the positions.
 void Backend::moveHorizon(const QString &id, int delta) {
     QVariantList order, ended;
     for (const QVariant &entry : std::as_const(m_horizons))
@@ -278,29 +278,17 @@ void Backend::moveHorizon(const QString &id, int delta) {
     const int to = from + delta;
     if (from < 0 || delta == 0 || to < 0 || to >= order.size()) return;
     order.move(from, to);
-    QList<QJsonObject> edits;
-    for (int i = 0; i < order.size(); ++i) {
-        const QVariantMap horizon = order.at(i).toMap();
-        if (horizon.value(QStringLiteral("position")).toInt() == i) continue;
-        edits.append(QJsonObject{{QStringLiteral("id"), horizon.value(QStringLiteral("id")).toString()},
-                                 {QStringLiteral("expected_version"), horizon.value(QStringLiteral("version")).toLongLong()},
-                                 {QStringLiteral("position"), i}});
-    }
-    if (edits.isEmpty()) return;
-    auto remaining = std::make_shared<int>(int(edits.size()));
-    auto failed = std::make_shared<QString>();
-    for (const QJsonObject &params : std::as_const(edits)) {
-        m_client.mutateEntity(QStringLiteral("horizon.edit"), params, [this, remaining, failed](const CoreClient::Result &result) {
-            if (!result.ok && failed->isEmpty()) *failed = result.error.message;
-            if (--*remaining > 0) return;
-            if (!failed->isEmpty()) fail(*failed);
-            else clearError();
-            emit horizonWriteFinished(QStringLiteral("move"), failed->isEmpty(), *failed);
-            m_refreshPending = true;
-            loadHorizons();
-            refreshHorizonReports({QStringLiteral("horizon")});
-        });
-    }
+    QJsonArray ids;
+    for (const QVariant &entry : std::as_const(order)) ids.append(entry.toMap().value(QStringLiteral("id")).toString());
+    m_client.mutateEntity(QStringLiteral("horizon.reorder"), QJsonObject{{QStringLiteral("ids"), ids}},
+                          [this](const CoreClient::Result &result) {
+        if (!result.ok) fail(result.error.message);
+        else clearError();
+        emit horizonWriteFinished(QStringLiteral("move"), result.ok, result.ok ? QString() : result.error.message);
+        m_refreshPending = true;
+        loadHorizons();
+        refreshHorizonReports({QStringLiteral("horizon")});
+    });
 }
 
 void Backend::endHorizon(const QString &id, const QString &endedOn) {

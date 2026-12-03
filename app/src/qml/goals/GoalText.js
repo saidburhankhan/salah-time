@@ -51,17 +51,6 @@ function state(goal, row) {
 // A period that reached its target: green, or over the ceiling.
 function reached(s) { return s === "green" || s === "over" }
 
-// 0..1 fill of the progress track (the server sends no fraction); an at-most goal fills towards its ceiling
-// (or its target without one), an at-least goal towards its target.
-function ratio(goal) {
-    var progress = goal.progress || {}
-    var value = Number(progress.value)
-    var limit = Number(goal.direction === "at_most" && goal.ceiling > 0 ? goal.ceiling : goal.target)
-    if (progress.value === null || progress.value === undefined || isNaN(value) || !(limit > 0))
-        return 0
-    return Math.max(0, Math.min(1, value / limit))
-}
-
 function stateText(s) {
     switch (s) {
     case "green": return qsTr("On target")

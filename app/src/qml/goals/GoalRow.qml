@@ -227,7 +227,7 @@ Rectangle {
             color: "#2a2823"
             Rectangle {
                 objectName: "goalBar"
-                width: parent.width * GoalText.ratio(row.goal)
+                width: parent.width * Math.max(0, Math.min(1, Number(row.goal.progress_fraction || 0)))
                 height: parent.height
                 radius: 4
                 color: row.win.stateTint(row.goalState, row.win.muted)

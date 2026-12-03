@@ -167,6 +167,7 @@
   "horizon.checkpoint": "%1 checkpoint in %2 d",
   "horizon.checkpointToday": "%1 checkpoint today",
   "horizon.dayOf": "Day %1 / %2",
+  "horizon.finalReviewDue": "final review due",
   "horizon.startsIn": "starts in %1 d",
   "horizon.length": "%1 d",
   "horizon.lineCheckpoint": "checkpoint %1 in %2 d",

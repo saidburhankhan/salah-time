@@ -1898,8 +1898,16 @@ esac
             row["paused_project"] = QVariant();
             value = row;
         }
+        const QString fractionGoalId = activeGoals.first().toMap().value("id").toString();
         backend.goalRows = activeGoals;
         backend.history = rpcFixture("goals_history_paused").value("result").toArray().toVariantList();
+        {
+            // A period that counted something else: its own Counts text, no client fallback.
+            auto row = backend.history.first().toMap();
+            row["scope"] = QVariantMap{{"include", QVariantList{}}, {"exclude", QVariantList{}}, {"all_work", true}};
+            row["counts_text"] = "Counts: Fajr then";
+            backend.history[0] = row;
+        }
         backend.historyId = "<id:4>";
         backend.report = fixture("insights").toVariantMap();
         auto plan = backend.report.value("on_plan").toList();
@@ -1983,6 +1991,15 @@ esac
         QVERIFY(click("horizonEdit_h1"));
         QTRY_VERIFY(hasVisualText(window, "Paused this period · Study"));
         QVERIFY(hasVisualText(window, "Met in 2 of 2 periods"));
+        QVERIFY(hasVisualText(window, "Counts: Fajr then"));
+        {
+            auto *goalRow = firstShown(window, "goalRow_" + fractionGoalId);
+            auto *bar = qobject_cast<QQuickItem *>(findChildShown(goalRow, "goalBar"));
+            QVERIFY(bar);
+            // The fill is whatever fraction the row received (the editor reads its own goal source).
+            const qreal sent = goalRow->property("goal").toMap().value("progress_fraction").toDouble();
+            QCOMPARE(bar->width() / bar->parentItem()->width(), qBound(0.0, sent, 1.0));
+        }
         QVERIFY(hasVisualText(window, "3 paused periods  ·  2-period streak"));
         auto *history = firstShown(window, "goalHistory");
         QVERIFY(history);
@@ -6887,9 +6904,11 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         const auto tracking = trackingHandler(state);
         bool careerEnded = false;
         bool quranDue = false;
+        bool quranFinal = false;
         const auto quran = [&] {
             QJsonObject view = quranView;
             view["checkpoints_due"] = quranDue ? 1 : 0;
+            view["final_review_due"] = quranFinal;
             return view;
         };
         const auto career = [&] {
@@ -6978,17 +6997,15 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QCOMPARE(writes.size(), writesBefore + 1);
         QCOMPARE(writes.last().at(1).toBool(), true);
         QCOMPARE(requestCount(daemon, "horizon.edit"), 1);
-        // Move: positions renumbered in the shown order.
+        // Move: ONE horizon.reorder with the whole shown order, no per-horizon edits.
         backend.moveHorizon("h2", -1);
-        QTRY_COMPARE(requestCount(daemon, "horizon.edit"), 3);
-        QSet<QString> moved;
-        for (const QJsonObject &request : daemon.requests)
-            if (request.value("method").toString() == "horizon.edit" && request.value("params").toObject().contains("position"))
-                moved.insert(request.value("params").toObject().value("id").toString() + "="
-                             + QString::number(request.value("params").toObject().value("position").toInt()));
-        QCOMPARE(moved, (QSet<QString>{"h2=0", "<id:1>=1"}));
+        QTRY_COMPARE(requestCount(daemon, "horizon.reorder"), 1);
+        const QJsonObject reorder = lastRequest(daemon, "horizon.reorder").value("params").toObject();
+        QCOMPARE(reorder.value("ids").toArray(), (QJsonArray{"h2", "<id:1>"}));
+        QVERIFY(reorder.contains("op_id") && !reorder.contains("position"));
+        QCOMPARE(requestCount(daemon, "horizon.edit"), 1);
         backend.moveHorizon("h2", 1 - 10);
-        QCOMPARE(requestCount(daemon, "horizon.edit"), 3);
+        QCOMPARE(requestCount(daemon, "horizon.reorder"), 1);
         // End (default yesterday), remove.
         backend.endHorizon("<id:1>", "May 3");
         backend.endHorizon("<id:1>");
@@ -7190,6 +7207,18 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QVERIFY(QMetaObject::invokeMethod(root.data(), "showPage", Q_ARG(QVariant, QVariant("horizons"))));
         quranDue = false;
         backend.loadHorizons();
+        QTRY_VERIFY(!firstShown(window, "horizonReview_<id:1>"));
+        // A fixed horizon past its last day: the server's final_review_due adds the hint
+        // next to Day N / L and keeps the one "Review checkpoint" primary visible.
+        quranFinal = true;
+        backend.loadHorizons();
+        QTRY_COMPARE(firstShown(window, "horizonListDay_<id:1>")->property("text").toString(),
+                     QString("Day 14 / 250  ·  final review due"));
+        QVERIFY(firstShown(window, "horizonReview_<id:1>"));
+        QCOMPARE(shownWithRole(firstShown(window, "horizonDetailPane"), "primary"), 1);
+        quranFinal = false;
+        backend.loadHorizons();
+        QTRY_COMPARE(firstShown(window, "horizonListDay_<id:1>")->property("text").toString(), QString("Day 14 / 250"));
         QTRY_VERIFY(!firstShown(window, "horizonReview_<id:1>"));
         QCOMPARE(attachmentWording(window), QString());
         for (const char *gone : {"attachmentLabel_m2", "horizonCandidate_h2_study", "horizonAttachSave_h2",
@@ -7422,8 +7451,24 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
             horizons[0] = first;
             dayReport["horizons"] = horizons;
         }
-        const QJsonArray cards = rpcFixture("report_horizons").value("result").toArray();
-        const QJsonObject series = rpcFixture("report_series_range").value("result").toObject();
+        const QJsonArray cards = [] {
+            QJsonArray rows = rpcFixture("report_horizons").value("result").toArray();
+            QJsonObject card = rows.at(1).toObject();
+            QJsonObject horizon = card.value("horizon").toObject();
+            horizon["final_review_due"] = true;
+            card["horizon"] = horizon;
+            rows[1] = card;
+            return rows;
+        }();
+        const QJsonObject series = [] {
+            QJsonObject out = rpcFixture("report_series_range").value("result").toObject();
+            QJsonArray days = out.value("days").toArray();
+            QJsonObject first = days.at(0).toObject();
+            first["running"] = false;
+            days[0] = first;
+            out["days"] = days;
+            return out;
+        }();
         // A range with nothing in it: every section says so in one line.
         QJsonObject emptySeries = series;
         for (const char *key : {"goals", "days", "tests", "checkpoints"}) emptySeries[key] = QJsonArray{};
@@ -7756,7 +7801,8 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QVERIFY(firstShown(window, "reportsCard_" + cards.at(2).toObject().value("horizon").toObject().value("id").toString()));
         QVERIFY(!firstShown(window, "reportsCard_" + oldId));
         QObject *quranCard = firstShown(window, "reportsCard_" + quranId);
-        QCOMPARE(findChildShown(quranCard, "reportsCardDay")->property("text").toString(), QString("Day 14 / 100"));
+        QCOMPARE(findChildShown(quranCard, "reportsCardDay")->property("text").toString(), QString("Day 14 / 100  ·  final review due"));
+        QVERIFY(findChildShown(quranCard, "reportsCardReview_" + quranId));
         QCOMPARE(findChildShown(quranCard, "reportsCardStreak")->property("text").toString(), QString("Streak 3 days"));
         QVERIFY(findChildShown(quranCard, "reportsCardCheckpoint")->property("text").toString().startsWith("Checkpoint 50"));
         QVERIFY(!firstShown(window, "reportsCheckpointBanner"));   // the cards carry their own
@@ -7784,6 +7830,17 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QVERIFY(firstShown(window, "horizonReportPrev")->property("enabled").toBool());
         QVERIFY(!firstShown(window, "horizonReportNext")->property("enabled").toBool());
         QVERIFY(firstShown(window, "horizonStrip"));
+        {
+            // The server's running: false days are dimmed, running ones are not.
+            auto *strip = qobject_cast<QQuickItem *>(firstShown(window, "horizonStrip"));
+            const QJsonArray days = series.value("days").toArray();
+            QList<qreal> opacities;
+            for (QQuickItem *child : strip->childItems())
+                if (child->property("square").isValid()) opacities.append(child->opacity());
+            QCOMPARE(opacities.size(), days.size());
+            for (int i = 0; i < days.size(); ++i)
+                QCOMPARE(opacities.at(i) < 1.0, days.at(i).toObject().value("running").toBool() == false);
+        }
         QVERIFY(firstShown(window, "horizonHourChart"));
         // Line charts only (item 14): no bar chart anywhere in the report.
         QVERIFY(!firstShown(window, "dayChart"));

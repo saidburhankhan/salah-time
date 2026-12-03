@@ -78,6 +78,7 @@ function horizonLine(horizon, strings) {
   var total = length === null ? "∞" : String(length)
   if (day !== null) {
     parts.push(text(s.dayOf).replace("%1", String(day)).replace("%2", total))
+    if (horizon.final_review_due === true && text(s.finalReviewDue) !== "") parts.push(text(s.finalReviewDue))
   } else {
     var startsIn = number(horizon.starts_in)
     if (startsIn !== null) parts.push(text(s.startsIn).replace("%1", String(startsIn)))
@@ -92,7 +93,7 @@ function horizonLine(horizon, strings) {
 // over every horizon) and a line per horizon, at most three then "+n more".
 // Null without any live horizon. `due` counts the checkpoints waiting for
 // review (status `checkpoints_due`, summed over horizons). `strings`:
-// {streak, nearest, nearestToday, dayOf, startsIn, length, checkpointIn,
+// {streak, nearest, nearestToday, dayOf, finalReviewDue, startsIn, length, checkpointIn,
 // checkpointToday, more}.
 function summary(status, strings) {
   var s = strings || {}

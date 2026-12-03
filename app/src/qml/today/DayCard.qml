@@ -36,7 +36,8 @@ Card {
     function dayText(h) {
         if (h.day === null || h.day === undefined)
             return h.starts_in === 1 ? qsTr("starts tomorrow") : qsTr("starts in %1 d").arg(h.starts_in || 0)
-        return h.length_days ? qsTr("Day %1 / %2").arg(h.day).arg(h.length_days) : qsTr("Day %1 / ∞").arg(h.day)
+        const day = h.length_days ? qsTr("Day %1 / %2").arg(h.day).arg(h.length_days) : qsTr("Day %1 / ∞").arg(h.day)
+        return h.final_review_due ? day + "  ·  " + qsTr("final review due") : day
     }
 
     ColumnLayout {

@@ -81,10 +81,7 @@ Pane {
             }
             Label {
                 objectName: "reportsCardDay"
-                text: card.ended ? ReportText.horizonDayText(card.win, card.horizon)
-                    : card.horizon.day ? qsTr("Day %1 / %2").arg(card.horizon.day)
-                        .arg(card.horizon.length_days === null || card.horizon.length_days === undefined ? "∞" : card.horizon.length_days)
-                    : ReportText.horizonDayText(card.win, card.horizon)
+                text: ReportText.horizonDayText(card.win, card.horizon)
                 textFormat: Text.PlainText
                 color: card.win.muted
                 font.pixelSize: 14
@@ -130,7 +127,7 @@ Pane {
             }
         }
         RowLayout {
-            visible: card.due > 0
+            visible: card.due > 0 || !!card.horizon.final_review_due
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
             AppButton {

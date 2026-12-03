@@ -22,7 +22,8 @@ function horizonDayText(win, h) {
     if (h.ended_on) return qsTr("Ended %1").arg(win.dateLabel(h.ended_on))
     if (h.starts_in !== null && h.starts_in !== undefined && Number(h.starts_in) > 0)
         return qsTr("Starts in %1 d").arg(h.starts_in) + "  ·  " + (length === "∞" ? qsTr("open-ended") : qsTr("%1 days").arg(length))
-    if (h.day !== null && h.day !== undefined) return qsTr("Day %1 / %2").arg(h.day).arg(length)
+    if (h.day !== null && h.day !== undefined)
+        return qsTr("Day %1 / %2").arg(h.day).arg(length) + (h.final_review_due ? "  ·  " + qsTr("final review due") : "")
     return length === "∞" ? qsTr("open-ended") : qsTr("%1 days").arg(length)
 }
 

@@ -21,7 +21,7 @@ const plain = (value) => JSON.parse(JSON.stringify(value))
 const strings = {
   dayShort: "D%1", streak: "Streak %1",
   nearest: "%1 checkpoint in %2 d", nearestToday: "%1 checkpoint today",
-  dayOf: "Day %1 / %2", startsIn: "starts in %1 d", length: "%1 d",
+  dayOf: "Day %1 / %2", finalReviewDue: "final review due", startsIn: "starts in %1 d", length: "%1 d",
   checkpointIn: "checkpoint %1 in %2 d", checkpointToday: "checkpoint %1 today", more: "+%1 more"
 }
 const status = fixture("status_horizon")
@@ -52,6 +52,13 @@ test("fixture: bar mark and panel lines from status.get", () => {
   assert.equal(sum.state, "yellow")
   assert.equal(logic.summaryText(sum), "Streak 14 · Quran checkpoint in 86 d\nQuran · Day 14 / 250 · checkpoint 100 in 86 d"
     + "\nLater · starts in 48 d · ∞ · checkpoint 100 in 147 d")
+})
+
+test("a horizon with final_review_due shows the hint next to Day N", () => {
+  const due = plain(status)
+  due.horizons[0] = Object.assign({}, quran, { day: 250, length_days: 250, final_review_due: true })
+  assert.match(logic.summary(due, strings).lines[0].text, /^Quran · Day 250 \/ 250 · final review due · /)
+  assert.ok(!logic.summary(status, strings).lines[0].text.includes("final review due"))
 })
 
 test("two horizons: the bar shows the first by position; each has its own line", () => {

@@ -74,8 +74,9 @@ ReportSection {
                 }
                 Label {
                     objectName: "todayDayHorizonDay"
-                    text: block.modelData.length_days ? qsTr("Day %1 / %2").arg(block.modelData.day).arg(block.modelData.length_days)
-                                                      : qsTr("Day %1 / ∞").arg(block.modelData.day)
+                    text: (block.modelData.length_days ? qsTr("Day %1 / %2").arg(block.modelData.day).arg(block.modelData.length_days)
+                                                       : qsTr("Day %1 / ∞").arg(block.modelData.day))
+                        + (block.modelData.final_review_due ? "  ·  " + qsTr("final review due") : "")
                     textFormat: Text.PlainText
                     color: card.win.muted
                     font.pixelSize: 12
