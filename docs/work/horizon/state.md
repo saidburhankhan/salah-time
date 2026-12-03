@@ -30,10 +30,11 @@ overlapping days. A stray scratch `salah serve` (pid 2208464) may still run.
 
 ## Next
 
-In progress: item 14 app (line charts everywhere, master/detail Horizons, Projects
-editor); backend 35e1282 and 12B ebaef2b are committed but not installed. Then: backup,
-install (migration 012), journal check, remove test horizons "Horizon" and "Quan" via
-`salah horizon remove` (user: horizon/goal data is test-only; keep "Quran"), report.
+Items 10–14 are INSTALLED (2026-12-03): 523c377, 35e1282, ebaef2b, 8445183; schema
+v12, 166 sessions. Backup: ~/salah-backups/2026-12-03-pre-horizon-projects/. The test
+horizon "Horizon" (and its ended goal) was removed via `salah horizon remove`; "Quan"
+was already gone; only "Quran" remains. Known: report.series returns floor/target for
+days after today, but protocol-v1 says null (docs drift; for review B).
 
 Queued after the item 14 install is reported (user request, 2026-12-03):
 A. Delegation rules in docs/START.md "Delegating to workers", applied from then on:
