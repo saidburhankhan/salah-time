@@ -30,27 +30,27 @@ overlapping days. A stray scratch `salah serve` (pid 2208464) may still run.
 
 ## Next
 
-Items 10–14 are INSTALLED (2026-12-03): 523c377, 35e1282, ebaef2b, 8445183; schema
-v12, 166 sessions. Backup: ~/salah-backups/2026-12-03-pre-horizon-projects/. The test
-horizon "Horizon" (and its ended goal) was removed via `salah horizon remove`; "Quan"
-was already gone; only "Quran" remains. Known: report.series returns floor/target for
-days after today, but protocol-v1 says null (docs drift; for review B).
-
-Queued after the item 14 install is reported (user request, 2026-12-03):
-A. DONE: delegation rules in docs/START.md "Delegating to workers", applied from then on:
-   one narrow slice per worker with named files; mechanical work on Sonnet; a step cap
-   of ~150 (stop, stash or commit, report, fresh worker continues); briefs carry the
-   needed facts; the lead checks each diff and test result before reporting.
-B. Read-only architecture review of `horizon` vs `main`. Look for:
-   - leftovers from removed models (attachments v1, excused days, Goals page, bars);
-   - duplicated scoring/tier/bucket logic across core, protocol and app;
-   - consistency of migrations 008–012, and whether fresh install = upgrade;
-   - protocol drift from docs/protocol-v1.md;
-   - oversized QML files;
-   - test gaps.
-   Findings ranked by severity in docs/work/horizon/review.md. No code changes; the
-   user picks the fixes.
-C. Merge `horizon` to `main` only when the user says so.
+Review B is done: `docs/work/horizon/review.md` (ced129e), 19 findings. The user approved fixing
+ALL of them plus a layering cleanup ("wrong code architecture cost us a lot"). Start after the
+5h reset. Keep the 98% stop rule and the START.md token budget rules. One phase per commit, with
+./scripts/test and clippy green after each:
+1. docs/architecture.md with the layering rules:
+   - domain: pure scoring/states/buckets/matching;
+   - store: persistence only;
+   - core: use cases;
+   - protocol/CLI: thin;
+   - QML and widget: display only.
+   Then one server-side bucket/state source; delete the QML copies (HorizonReportView 314-372 and
+   its range maths).
+2. Tests: week/month goals ending mid-period, DST/timezone, the other listed gaps, and Today = Reports.
+3. Upgrade safety: the pre-upgrade snapshot is never pruned; the FK check is scoped to the step;
+   a DB guard for one goal per rule (migration 013).
+4. Cleanup: one session matcher; drop report.week/month/block/horizon (move the CLI to the new reads);
+   a single Counts text; protocol doc exact (incl. series future days); dead code removed.
+5. Split QML files over 400 lines; no behaviour change. Also fix the nested goal form's double accent.
+Before the install: backup to ~/salah-backups/<date>-pre-arch-cleanup/; check user_version,
+sessions (166+), horizons and goals unchanged; before/after shots. Report per phase (commit, test
+counts, lines removed) to the planning session. Never merge to main.
 
 ## Interfaces
 
