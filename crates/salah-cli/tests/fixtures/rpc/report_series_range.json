@@ -1,0 +1,566 @@
+{
+  "id": 5,
+  "jsonrpc": "2.0",
+  "result": {
+    "by_hour": [
+      {
+        "hour": 0,
+        "minutes": 0
+      },
+      {
+        "hour": 1,
+        "minutes": 0
+      },
+      {
+        "hour": 2,
+        "minutes": 0
+      },
+      {
+        "hour": 3,
+        "minutes": 0
+      },
+      {
+        "hour": 4,
+        "minutes": 0
+      },
+      {
+        "hour": 5,
+        "minutes": 0
+      },
+      {
+        "hour": 6,
+        "minutes": 0
+      },
+      {
+        "hour": 7,
+        "minutes": 40
+      },
+      {
+        "hour": 8,
+        "minutes": 0
+      },
+      {
+        "hour": 9,
+        "minutes": 0
+      },
+      {
+        "hour": 10,
+        "minutes": 0
+      },
+      {
+        "hour": 11,
+        "minutes": 0
+      },
+      {
+        "hour": 12,
+        "minutes": 0
+      },
+      {
+        "hour": 13,
+        "minutes": 0
+      },
+      {
+        "hour": 14,
+        "minutes": 0
+      },
+      {
+        "hour": 15,
+        "minutes": 0
+      },
+      {
+        "hour": 16,
+        "minutes": 0
+      },
+      {
+        "hour": 17,
+        "minutes": 0
+      },
+      {
+        "hour": 18,
+        "minutes": 0
+      },
+      {
+        "hour": 19,
+        "minutes": 0
+      },
+      {
+        "hour": 20,
+        "minutes": 0
+      },
+      {
+        "hour": 21,
+        "minutes": 0
+      },
+      {
+        "hour": 22,
+        "minutes": 0
+      },
+      {
+        "hour": 23,
+        "minutes": 0
+      }
+    ],
+    "checkpoints": [
+      {
+        "checkpoint": 50,
+        "date": "2031-06-19",
+        "final": false,
+        "horizon_decision": null,
+        "review_id": null,
+        "scheduled": true
+      },
+      {
+        "checkpoint": 100,
+        "date": "2031-08-08",
+        "final": true,
+        "horizon_decision": null,
+        "review_id": null,
+        "scheduled": true
+      }
+    ],
+    "days": [
+      {
+        "colour": "yellow",
+        "date": "2031-05-12",
+        "over": false
+      },
+      {
+        "colour": "green",
+        "date": "2031-05-13",
+        "over": true
+      },
+      {
+        "colour": "yellow",
+        "date": "2031-05-14",
+        "over": false
+      }
+    ],
+    "from": "2031-05-12",
+    "goal_buckets": [
+      {
+        "goal_id": "<id:1>",
+        "label": "Counts: Quran",
+        "points": [
+          {
+            "ceiling": 150.0,
+            "floor": 15.0,
+            "from": "2031-05-12",
+            "state": "yellow",
+            "target": 60.0,
+            "to": "2031-05-12",
+            "value": 30.0
+          },
+          {
+            "ceiling": 150.0,
+            "floor": 15.0,
+            "from": "2031-05-13",
+            "state": "over",
+            "target": 60.0,
+            "to": "2031-05-13",
+            "value": 160.0
+          },
+          {
+            "ceiling": 150.0,
+            "floor": 15.0,
+            "from": "2031-05-14",
+            "state": "yellow",
+            "target": 60.0,
+            "to": "2031-05-14",
+            "value": 20.0
+          },
+          {
+            "ceiling": 150.0,
+            "floor": 15.0,
+            "from": "2031-05-15",
+            "state": null,
+            "target": 60.0,
+            "to": "2031-05-15",
+            "value": null
+          },
+          {
+            "ceiling": 150.0,
+            "floor": 15.0,
+            "from": "2031-05-16",
+            "state": null,
+            "target": 60.0,
+            "to": "2031-05-16",
+            "value": null
+          },
+          {
+            "ceiling": 150.0,
+            "floor": 15.0,
+            "from": "2031-05-17",
+            "state": null,
+            "target": 60.0,
+            "to": "2031-05-17",
+            "value": null
+          },
+          {
+            "ceiling": 150.0,
+            "floor": 15.0,
+            "from": "2031-05-18",
+            "state": null,
+            "target": 60.0,
+            "to": "2031-05-18",
+            "value": null
+          }
+        ]
+      },
+      {
+        "goal_id": "<id:2>",
+        "label": "Counts: Quran",
+        "points": [
+          {
+            "ceiling": null,
+            "floor": null,
+            "from": "2031-05-12",
+            "state": "red",
+            "target": 280.0,
+            "to": "2031-05-18",
+            "value": 210.0
+          }
+        ]
+      }
+    ],
+    "goals": [
+      {
+        "ceiling": 150.0,
+        "counts": {
+          "green": 0,
+          "none": 0,
+          "over": 1,
+          "paused": 0,
+          "red": 0,
+          "yellow": 2
+        },
+        "counts_text": "Counts: Quran",
+        "created_at": "2031-05-01T07:00:00Z",
+        "deleted_at": null,
+        "direction": "at_least",
+        "ends_on": null,
+        "epic_id": null,
+        "floor": 15.0,
+        "horizon_id": "<id:3>",
+        "horizon_name": "Quran",
+        "id": "<id:1>",
+        "item_id": null,
+        "kind": "growth",
+        "metric_id": null,
+        "needs_counts": false,
+        "paused": false,
+        "paused_project": null,
+        "period": "day",
+        "periods": [
+          {
+            "ceiling": 150.0,
+            "floor": 15.0,
+            "from": "2031-05-12",
+            "state": "yellow",
+            "target": 60.0,
+            "to": "2031-05-12",
+            "value": 30.0
+          },
+          {
+            "ceiling": 150.0,
+            "floor": 15.0,
+            "from": "2031-05-13",
+            "state": "over",
+            "target": 60.0,
+            "to": "2031-05-13",
+            "value": 160.0
+          },
+          {
+            "ceiling": 150.0,
+            "floor": 15.0,
+            "from": "2031-05-14",
+            "state": "yellow",
+            "target": 60.0,
+            "to": "2031-05-14",
+            "value": 20.0
+          }
+        ],
+        "position": 1,
+        "progress": {
+          "from": "2031-05-14",
+          "state": "yellow",
+          "to": "2031-05-14",
+          "value": 20.0
+        },
+        "project_id": "<id:4>",
+        "scope": {
+          "all_work": false,
+          "exclude": [],
+          "include": [
+            {
+              "id": "<id:4>",
+              "kind": "project",
+              "label": "Quran",
+              "project_id": "<id:4>"
+            }
+          ],
+          "none": false,
+          "shared": false
+        },
+        "scope_label": "Quran",
+        "starts_on": "2031-05-01",
+        "target": 60.0,
+        "updated_at": "2031-05-01T07:00:00Z",
+        "version": 1
+      },
+      {
+        "ceiling": null,
+        "counts": {
+          "green": 0,
+          "none": 0,
+          "over": 0,
+          "paused": 0,
+          "red": 1,
+          "yellow": 0
+        },
+        "counts_text": "Counts: Quran",
+        "created_at": "2031-05-01T07:00:00Z",
+        "deleted_at": null,
+        "direction": "at_least",
+        "ends_on": null,
+        "epic_id": null,
+        "floor": null,
+        "horizon_id": "<id:3>",
+        "horizon_name": "Quran",
+        "id": "<id:2>",
+        "item_id": null,
+        "kind": null,
+        "metric_id": null,
+        "needs_counts": false,
+        "paused": false,
+        "paused_project": null,
+        "period": "week",
+        "periods": [
+          {
+            "ceiling": null,
+            "floor": null,
+            "from": "2031-05-12",
+            "state": "red",
+            "target": 280.0,
+            "to": "2031-05-18",
+            "value": 210.0
+          }
+        ],
+        "position": 2,
+        "progress": {
+          "from": "2031-05-12",
+          "state": "red",
+          "to": "2031-05-18",
+          "value": 210.0
+        },
+        "project_id": "<id:4>",
+        "scope": {
+          "all_work": false,
+          "exclude": [],
+          "include": [
+            {
+              "id": "<id:4>",
+              "kind": "project",
+              "label": "Quran",
+              "project_id": "<id:4>"
+            }
+          ],
+          "none": false,
+          "shared": false
+        },
+        "scope_label": "Quran",
+        "starts_on": "2031-04-28",
+        "target": 280.0,
+        "updated_at": "2031-05-01T07:00:00Z",
+        "version": 1
+      }
+    ],
+    "horizon": {
+      "block": 1,
+      "block_days": 100,
+      "checkpoint_every": 100,
+      "checkpoints_due": 0,
+      "created_at": "2031-04-01T07:00:00Z",
+      "day": 14,
+      "deleted_at": null,
+      "effective_block_days": 100,
+      "ended_on": null,
+      "ends_on": "2031-08-08",
+      "goal_count": 2,
+      "id": "<id:3>",
+      "length_days": 100,
+      "name": "Quran",
+      "next_checkpoint": {
+        "checkpoint": 50,
+        "date": "2031-06-19",
+        "days_left": 36,
+        "final": false
+      },
+      "outcome": null,
+      "position": 1,
+      "projects": [
+        {
+          "color": "#4c8bf5",
+          "id": "<id:4>",
+          "name": "Quran",
+          "position": 0,
+          "via_goal_ids": [
+            "<id:1>",
+            "<id:2>"
+          ]
+        }
+      ],
+      "start_day": "2031-05-01",
+      "starts_in": null,
+      "updated_at": "2031-05-01T07:00:00Z",
+      "version": 2
+    },
+    "interval": "day",
+    "minutes": 210,
+    "periods": [
+      {
+        "colour": "yellow",
+        "colours": {
+          "green": 0,
+          "none": 0,
+          "over": 0,
+          "red": 0,
+          "yellow": 1
+        },
+        "floor": 55.0,
+        "from": "2031-05-12",
+        "label": "Mon 12 May",
+        "minutes": 30,
+        "over": false,
+        "partial": false,
+        "target": 100.0,
+        "to": "2031-05-12"
+      },
+      {
+        "colour": "green",
+        "colours": {
+          "green": 1,
+          "none": 0,
+          "over": 1,
+          "red": 0,
+          "yellow": 0
+        },
+        "floor": 55.0,
+        "from": "2031-05-13",
+        "label": "Tue 13 May",
+        "minutes": 160,
+        "over": true,
+        "partial": false,
+        "target": 100.0,
+        "to": "2031-05-13"
+      },
+      {
+        "colour": "yellow",
+        "colours": {
+          "green": 0,
+          "none": 0,
+          "over": 0,
+          "red": 0,
+          "yellow": 1
+        },
+        "floor": 55.0,
+        "from": "2031-05-14",
+        "label": "Wed 14 May",
+        "minutes": 20,
+        "over": false,
+        "partial": false,
+        "target": 100.0,
+        "to": "2031-05-14"
+      },
+      {
+        "colour": null,
+        "colours": {
+          "green": 0,
+          "none": 0,
+          "over": 0,
+          "red": 0,
+          "yellow": 0
+        },
+        "floor": 55.0,
+        "from": "2031-05-15",
+        "label": "Thu 15 May",
+        "minutes": null,
+        "over": false,
+        "partial": false,
+        "target": 100.0,
+        "to": "2031-05-15"
+      },
+      {
+        "colour": null,
+        "colours": {
+          "green": 0,
+          "none": 0,
+          "over": 0,
+          "red": 0,
+          "yellow": 0
+        },
+        "floor": 55.0,
+        "from": "2031-05-16",
+        "label": "Fri 16 May",
+        "minutes": null,
+        "over": false,
+        "partial": false,
+        "target": 100.0,
+        "to": "2031-05-16"
+      },
+      {
+        "colour": null,
+        "colours": {
+          "green": 0,
+          "none": 0,
+          "over": 0,
+          "red": 0,
+          "yellow": 0
+        },
+        "floor": 55.0,
+        "from": "2031-05-17",
+        "label": "Sat 17 May",
+        "minutes": null,
+        "over": false,
+        "partial": false,
+        "target": 100.0,
+        "to": "2031-05-17"
+      },
+      {
+        "colour": null,
+        "colours": {
+          "green": 0,
+          "none": 0,
+          "over": 0,
+          "red": 0,
+          "yellow": 0
+        },
+        "floor": 55.0,
+        "from": "2031-05-18",
+        "label": "Sun 18 May",
+        "minutes": null,
+        "over": false,
+        "partial": false,
+        "target": 100.0,
+        "to": "2031-05-18"
+      }
+    ],
+    "range": {
+      "allowed_show_by": [
+        "day"
+      ],
+      "from": "2031-05-12",
+      "kind": "week",
+      "label": "12–18 May 2031",
+      "next": null,
+      "prev": {
+        "from": "2031-05-05",
+        "to": "2031-05-11"
+      },
+      "show_by": "day",
+      "to": "2031-05-18"
+    },
+    "sessions": [],
+    "tests": [],
+    "to": "2031-05-18"
+  }
+}

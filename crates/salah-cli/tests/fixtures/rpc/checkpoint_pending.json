@@ -39,6 +39,7 @@
               "red": 20,
               "yellow": 0
             },
+            "counts_text": "Counts: Career",
             "created_at": "2027-01-01T07:00:00Z",
             "deleted_at": null,
             "direction": "at_least",
@@ -93,6 +94,7 @@
               "red": 20,
               "yellow": 0
             },
+            "counts_text": "Counts: Health",
             "created_at": "2027-01-01T07:00:00Z",
             "deleted_at": null,
             "direction": "at_least",

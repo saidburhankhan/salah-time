@@ -9,7 +9,7 @@ use crate::{
     horizon::{self, CheckpointView, HorizonView, checkpoint_views},
     stats::Range,
 };
-use chrono::{Datelike, Days, Months, NaiveDate};
+use chrono::{Datelike, Months, NaiveDate};
 use salah_domain::{
     error::Error,
     goal::{GoalView, Period},
@@ -139,24 +139,6 @@ pub fn month(
     })
 }
 
-/// Block k's first and last day.
-pub fn block_bounds(h: &Horizon, k: i64) -> Result<(NaiveDate, NaiveDate), Error> {
-    let error = || Error::validation("block", "block out of range");
-    let k = u64::try_from(k)
-        .ok()
-        .filter(|k| *k >= 1)
-        .ok_or_else(error)?;
-    let size = u64::from(h.effective_block_days());
-    let from = h
-        .start_day
-        .checked_add_days(Days::new((k - 1) * size))
-        .ok_or_else(error)?;
-    let to = from
-        .checked_add_days(Days::new(size - 1))
-        .ok_or_else(error)?;
-    Ok((from, to))
-}
-
 /// Outcome-test sessions in `from..=to` stored on the projects the
 /// horizon lists, by day.
 pub(crate) fn horizon_tests(
@@ -207,12 +189,12 @@ pub fn block(
 ) -> Result<BlockReport, Error> {
     let h = horizon::find(store, horizon_id)?;
     let k = block.unwrap_or_else(|| h.block(today).unwrap_or(1));
-    let (from, to) = block_bounds(&h, k)?;
+    let (from, to) = h.block_bounds(k)?;
     let minutes = Minutes::load(store, config, today, Range { from, to })?;
     store.read_snapshot(|store| {
         let seen = to.min(today);
         let colouring = DayColours::load(store, from, seen)?;
-        let (_, first_end) = block_bounds(&h, 1)?;
+        let (_, first_end) = h.block_bounds(1)?;
         Ok(BlockReport {
             block: k,
             from,
@@ -289,7 +271,7 @@ fn per_block(
     }
     let mut k = h.block(from).unwrap_or(1);
     loop {
-        let (a, b) = block_bounds(h, k)?;
+        let (a, b) = h.block_bounds(k)?;
         if a > to {
             break;
         }
@@ -324,7 +306,7 @@ pub fn horizon(
                 counts.add(state);
                 let k = h.block(from).unwrap_or(1);
                 if blocks.last().is_none_or(|b| b.block != k) {
-                    let (a, b) = block_bounds(&h, k)?;
+                    let (a, b) = h.block_bounds(k)?;
                     blocks.push(BlockStates {
                         block: k,
                         from: a,

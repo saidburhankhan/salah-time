@@ -7,14 +7,14 @@ use super::{
 };
 use serde_json::{Value, json};
 
-struct World {
-    harness: Harness,
-    quran_h: String,
-    health_h: String,
-    quran: String,
+pub(super) struct World {
+    pub(super) harness: Harness,
+    pub(super) quran_h: String,
+    pub(super) health_h: String,
+    pub(super) quran: String,
 }
 
-fn world() -> World {
+pub(super) fn world() -> World {
     let harness = Harness::new();
     let mut rpc = Session::open(&harness, "2031-04-01T12:00:00+05:00");
     let old = add_horizon(&mut rpc, "old", "Old", "2031-04-01", None);
@@ -130,7 +130,17 @@ fn bars(series: &Value) -> Vec<(Value, Value)> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| (p["from"].clone(), p["minutes"].clone()))
+        .map(|p| {
+            // Periods after today have no minutes (stats.table reads 0).
+            let minutes = match &p["minutes"] {
+                Value::Null => {
+                    assert!(p["from"].as_str().unwrap() > "2031-05-14", "{p}");
+                    json!(0)
+                }
+                m => m.clone(),
+            };
+            (p["from"].clone(), minutes)
+        })
         .collect()
 }
 

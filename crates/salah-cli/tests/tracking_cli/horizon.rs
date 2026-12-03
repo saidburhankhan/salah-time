@@ -732,5 +732,5 @@ fn horizon_projects_are_added_previewed_and_removed_through_the_cli() {
     ]);
     let listed = f.run(&["goal", "list"]);
     let text = String::from_utf8_lossy(&listed.stdout).into_owned();
-    assert!(text.contains("Nothing (needs Counts)"), "{text}");
+    assert!(text.contains("Nothing yet (choose its Counts)"), "{text}");
 }

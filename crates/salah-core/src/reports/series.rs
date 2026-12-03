@@ -17,10 +17,11 @@ use salah_domain::{
     error::Error,
     goal::{Direction, Goal, Period, Scope, State, Target, TargetKind},
     horizon::{Colour, Horizon, OutcomeTest, day_colour},
+    range::{Bucket, BucketPoint, buckets, goal_points, resolve},
     tracking::Session,
     tracking::{ItemRef, ProjectRef},
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
 /// The day colours of one horizon's running days in `from..=to`: the worst
@@ -112,26 +113,7 @@ pub fn cards(
 /// fits in one request.
 pub const MAX_SERIES_DAYS: i64 = 36_600;
 
-/// The bars of `report.series`: one per day, per Monday-to-Sunday week or
-/// per calendar month, clipped to the range.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Interval {
-    #[default]
-    Day,
-    Week,
-    Month,
-}
-
-impl Interval {
-    fn period(self) -> Period {
-        match self {
-            Self::Day => Period::Day,
-            Self::Week => Period::Week,
-            Self::Month => Period::Month,
-        }
-    }
-}
+pub use salah_domain::range::{Interval, RangeKind, ResolvedRange, ShowBy};
 
 /// One counted session of a single-day series (the Day view's list).
 #[derive(Clone, Debug, Serialize)]
@@ -154,8 +136,14 @@ pub struct SeriesSession {
 pub struct SeriesPeriod {
     pub from: NaiveDate,
     pub to: NaiveDate,
-    /// Minutes of the sessions that count toward any of its goals.
-    pub minutes: i64,
+    /// "Thu 3 Dec", "30 Nov–6 Dec", "Dec 2026".
+    pub label: String,
+    /// The range clips it: a week of fewer than 7 days, a month without all
+    /// its days.
+    pub partial: bool,
+    /// Minutes of the sessions that count toward any of its goals; null for
+    /// a period starting after today.
+    pub minutes: Option<i64>,
     /// A day: the horizon's day colour. A week (month): the worst state of
     /// its week (month) goals in it, else the most frequent colour of its
     /// scored days (a tie takes the worse). Null in the future or with
@@ -177,10 +165,20 @@ pub struct HourMinutes {
     pub minutes: i64,
 }
 
+/// One goal's chart points (`range::goal_points`) with its Counts text.
+#[derive(Clone, Debug, Serialize)]
+pub struct GoalBuckets {
+    pub goal_id: String,
+    pub label: String,
+    pub points: Vec<BucketPoint>,
+}
+
 /// `report.series`.
 #[derive(Clone, Debug, Serialize)]
 pub struct Series {
     pub horizon: HorizonView,
+    /// The resolved range of a `range` request; null for a raw from / to.
+    pub range: Option<ResolvedRange>,
     pub from: NaiveDate,
     pub to: NaiveDate,
     pub interval: Interval,
@@ -192,6 +190,8 @@ pub struct Series {
     /// Each goal of the horizon live in the range: its view on the last day
     /// read and each scored period overlapping the range through today.
     pub goals: Vec<GoalPeriods>,
+    /// Each goal of `goals` scored per bucket of `periods`.
+    pub goal_buckets: Vec<GoalBuckets>,
     /// Minutes by local start hour (0–23) of the counted timed sessions, as
     /// `insights.get.by_hour`; logged sessions without a start are left out.
     pub by_hour: Vec<HourMinutes>,
@@ -276,28 +276,6 @@ fn counted(
         }
     }
     Ok(false)
-}
-
-fn bounds(
-    from: NaiveDate,
-    to: NaiveDate,
-    interval: Interval,
-) -> Result<Vec<(NaiveDate, NaiveDate)>, Error> {
-    let mut out = Vec::new();
-    let mut a = from;
-    while a <= to {
-        let b = match interval {
-            Interval::Day => a,
-            Interval::Week => Period::Week.bounds(a)?.1.min(to),
-            Interval::Month => Period::Month.bounds(a)?.1.min(to),
-        };
-        out.push((a, b));
-        match b.succ_opt() {
-            Some(next) => a = next,
-            None => break,
-        }
-    }
-    Ok(out)
 }
 
 fn days_in(from: NaiveDate, to: NaiveDate) -> i64 {
@@ -531,92 +509,160 @@ pub fn series(
             format!("a range covers at most {MAX_SERIES_DAYS} days"),
         ));
     }
-    let (from, to) = (range.from, range.to);
     store.read_snapshot(|store| {
         let h = horizon::find(store, horizon_id)?;
-        let last = to.min(today);
-        let goals = if from <= last {
-            periods_between(store, Some(&h.id), from, to, today)?
-        } else {
-            Vec::new()
-        };
-        let Tally {
-            by_day,
-            hours,
-            sessions: listed,
-        } = tally(store, config, &h.id, from, last, from == to)?;
-        let colours = if from <= last {
-            own_colours(store, &h, from, last)?
-        } else {
-            BTreeMap::new()
-        };
-        // A range wholly after today: its ticks still read the goals live
-        // in it, at their current tiers.
-        let ahead = if from > last {
-            let mut out = Vec::new();
-            for g in store.goals_between(from, to)? {
-                if g.horizon_id == h.id {
-                    out.push(GoalPeriods {
-                        goal: crate::goals::view(store, g, today)?,
-                        periods: Vec::new(),
-                        counts: Default::default(),
-                    });
-                }
+        read(
+            store, config, h, range.from, range.to, interval, None, today,
+        )
+    })
+}
+
+/// What a `range` request asks for: its kind, anchor day, custom days and
+/// Show by.
+#[derive(Clone, Copy, Debug)]
+pub struct RangeRequest {
+    pub kind: RangeKind,
+    pub anchor: Option<NaiveDate>,
+    pub custom: Option<(NaiveDate, NaiveDate)>,
+    pub show_by: Option<ShowBy>,
+}
+
+/// `report.series` for a range kind at an anchor: resolved by
+/// `range::resolve` (clipped to the horizon and today), split by its Show by.
+pub fn series_range(
+    store: &Store,
+    config: &Config,
+    horizon_id: &str,
+    request: RangeRequest,
+    today: NaiveDate,
+) -> Result<Series, Error> {
+    store.read_snapshot(|store| {
+        let h = horizon::find(store, horizon_id)?;
+        let range = resolve(
+            &h,
+            request.kind,
+            request.anchor,
+            request.custom,
+            request.show_by,
+            today,
+        )?;
+        let (from, to, interval) = (range.from, range.to, range.show_by.interval());
+        read(store, config, h, from, to, interval, Some(range), today)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn read(
+    store: &Store,
+    config: &Config,
+    h: Horizon,
+    from: NaiveDate,
+    to: NaiveDate,
+    interval: Interval,
+    range: Option<ResolvedRange>,
+    today: NaiveDate,
+) -> Result<Series, Error> {
+    let last = to.min(today);
+    let goals = if from <= last {
+        periods_between(store, Some(&h.id), from, to, today)?
+    } else {
+        Vec::new()
+    };
+    let Tally {
+        by_day,
+        hours,
+        sessions: listed,
+    } = tally(store, config, &h.id, from, last, from == to)?;
+    let colours = if from <= last {
+        own_colours(store, &h, from, last)?
+    } else {
+        BTreeMap::new()
+    };
+    // A range wholly after today: its ticks still read the goals live
+    // in it, at their current tiers.
+    let ahead = if from > last {
+        let mut out = Vec::new();
+        for g in store.goals_between(from, to)? {
+            if g.horizon_id == h.id {
+                out.push(GoalPeriods {
+                    goal: crate::goals::view(store, g, today)?,
+                    periods: Vec::new(),
+                    counts: Default::default(),
+                });
             }
-            out
-        } else {
-            Vec::new()
-        };
-        let ticks = if from > last { &ahead } else { &goals };
-        let mut periods = Vec::new();
-        for (a, b) in bounds(from, to, interval)? {
-            let minutes = by_day.range(a..=b).map(|(_, m)| m).sum();
-            let mut counts = ColourCounts::default();
-            for (colour, over) in colours.range(a..=b).map(|(_, v)| v) {
-                counts.add(*colour, *over);
-            }
-            let (colour, over) = if a > today {
-                (None, false)
-            } else {
-                match interval {
-                    Interval::Day => colours.get(&a).copied().unwrap_or_default(),
-                    Interval::Week | Interval::Month => {
-                        period_colour(&goals, interval.period(), a, b, &counts)
-                    }
-                }
-            };
-            let (floor, target) = lines(ticks, &h, a, b, today)?;
-            periods.push(SeriesPeriod {
-                from: a,
-                to: b,
-                minutes,
-                colour,
-                over,
-                colours: counts,
-                floor,
-                target,
-            });
         }
-        Ok(Series {
-            minutes: periods.iter().map(|p| p.minutes).sum(),
-            days: colours
-                .iter()
-                .map(|(date, (colour, over))| WeekDay {
-                    date: *date,
-                    colour: *colour,
-                    over: *over,
-                })
-                .collect(),
-            goals,
-            by_hour: hour_rows(&hours),
-            tests: horizon_tests(store, &h, from, last, today)?,
-            checkpoints: checkpoint_views(store, &h, today)?,
-            horizon: horizon::horizon_view(store, h, today)?,
-            from,
-            to,
-            interval,
-            periods,
-            sessions: listed,
+        out
+    } else {
+        Vec::new()
+    };
+    let ticks = if from > last { &ahead } else { &goals };
+    let buckets = buckets(from, to, interval)?;
+    let mut periods = Vec::new();
+    for Bucket {
+        from: a,
+        to: b,
+        label,
+        partial,
+    } in buckets.iter().cloned()
+    {
+        let minutes = (a <= today).then(|| by_day.range(a..=b).map(|(_, m)| m).sum());
+        let mut counts = ColourCounts::default();
+        for (colour, over) in colours.range(a..=b).map(|(_, v)| v) {
+            counts.add(*colour, *over);
+        }
+        let (colour, over) = if a > today {
+            (None, false)
+        } else {
+            match interval {
+                Interval::Day => colours.get(&a).copied().unwrap_or_default(),
+                Interval::Week | Interval::Month => {
+                    period_colour(&goals, interval.period(), a, b, &counts)
+                }
+            }
+        };
+        let (floor, target) = lines(ticks, &h, a, b, today)?;
+        periods.push(SeriesPeriod {
+            from: a,
+            to: b,
+            label,
+            partial,
+            minutes,
+            colour,
+            over,
+            colours: counts,
+            floor,
+            target,
+        });
+    }
+    let goal_buckets = ticks
+        .iter()
+        .map(|g| GoalBuckets {
+            goal_id: g.goal.goal.id.clone(),
+            label: g.goal.counts_text.clone(),
+            points: goal_points(&g.goal.goal, &g.periods, &buckets, interval, today),
         })
+        .collect();
+    Ok(Series {
+        range,
+        goal_buckets,
+        minutes: periods.iter().filter_map(|p| p.minutes).sum(),
+        days: colours
+            .iter()
+            .map(|(date, (colour, over))| WeekDay {
+                date: *date,
+                colour: *colour,
+                over: *over,
+            })
+            .collect(),
+        goals,
+        by_hour: hour_rows(&hours),
+        tests: horizon_tests(store, &h, from, last, today)?,
+        checkpoints: checkpoint_views(store, &h, today)?,
+        horizon: horizon::horizon_view(store, h, today)?,
+        from,
+        to,
+        interval,
+        periods,
+        sessions: listed,
     })
 }

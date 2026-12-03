@@ -9,6 +9,7 @@
       "goals": [
         {
           "ceiling": 90.0,
+          "counts_text": "All work",
           "created_at": "2031-05-18T17:59:00Z",
           "deleted_at": null,
           "direction": "at_least",

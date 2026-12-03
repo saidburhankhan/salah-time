@@ -142,6 +142,7 @@
         "goals": [
           {
             "ceiling": 150.0,
+            "counts_text": "Counts: Quran",
             "created_at": "2031-05-01T07:00:00Z",
             "deleted_at": null,
             "direction": "at_least",
@@ -188,6 +189,7 @@
           },
           {
             "ceiling": null,
+            "counts_text": "Counts: Quran after Fajr",
             "created_at": "2031-05-01T07:00:00Z",
             "deleted_at": null,
             "direction": "at_least",
@@ -234,6 +236,7 @@
           },
           {
             "ceiling": 60.0,
+            "counts_text": "Counts: KillingTime",
             "created_at": "2031-05-01T07:00:00Z",
             "deleted_at": null,
             "direction": "at_most",
@@ -280,6 +283,7 @@
           },
           {
             "ceiling": null,
+            "counts_text": "All work except KillingTime",
             "created_at": "2031-05-01T07:00:00Z",
             "deleted_at": null,
             "direction": "at_least",
@@ -549,6 +553,7 @@
         "goals": [
           {
             "ceiling": null,
+            "counts_text": "Counts: Work",
             "created_at": "2031-05-01T07:00:00Z",
             "deleted_at": null,
             "direction": "at_least",

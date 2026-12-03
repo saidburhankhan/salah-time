@@ -12,6 +12,7 @@ use salah_core::{
     horizon::{self, HorizonChanges, NewHorizon, Written},
     reports,
 };
+use salah_domain::error::Error;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -349,26 +350,73 @@ pub(crate) fn report_horizon(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Va
 #[serde(deny_unknown_fields)]
 struct ReportSeries {
     horizon_id: String,
-    from: String,
-    to: String,
-    #[serde(default)]
-    interval: reports::Interval,
+    from: Option<String>,
+    to: Option<String>,
+    interval: Option<reports::Interval>,
+    range: Option<reports::RangeKind>,
+    anchor: Option<String>,
+    show_by: Option<reports::ShowBy>,
 }
 
 pub(crate) fn report_series(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
     let p: ReportSeries = parse(call.params)?;
     let config = ctx.config.load()?;
     let today = day::current(&config, ctx.now())?;
-    let range = salah_core::stats::Range {
-        from: parse_day("from", &p.from)?,
-        to: parse_day("to", &p.to)?,
+    let day =
+        |field, value: &Option<String>| value.as_deref().map(|v| parse_day(field, v)).transpose();
+    let (from, to) = (day("from", &p.from)?, day("to", &p.to)?);
+    let Some(kind) = p.range else {
+        if p.anchor.is_some() || p.show_by.is_some() {
+            let field = if p.anchor.is_some() {
+                "anchor"
+            } else {
+                "show_by"
+            };
+            return Err(Error::validation(field, "only with range").into());
+        }
+        let (Some(from), Some(to)) = (from, to) else {
+            return Err(Error::validation("from", "from and to are required without range").into());
+        };
+        let range = salah_core::stats::Range { from, to };
+        return to_value(reports::series(
+            ctx.store,
+            &config,
+            &p.horizon_id,
+            range,
+            p.interval.unwrap_or_default(),
+            today,
+        )?);
     };
-    to_value(reports::series(
+    if p.interval.is_some() {
+        return Err(Error::validation("interval", "a range takes show_by, not interval").into());
+    }
+    let custom = kind == reports::RangeKind::Custom;
+    let custom_days = match (from, to) {
+        (Some(from), Some(to)) if custom => Some((from, to)),
+        (None, None) => None,
+        _ => {
+            return Err(Error::validation(
+                "from",
+                "from and to come together, with range custom only",
+            )
+            .into());
+        }
+    };
+    let anchor = day("anchor", &p.anchor)?;
+    if anchor.is_some() && matches!(kind, reports::RangeKind::All | reports::RangeKind::Custom) {
+        return Err(Error::validation("anchor", "all and custom take no anchor").into());
+    }
+    let request = reports::RangeRequest {
+        kind,
+        anchor,
+        custom: custom_days,
+        show_by: p.show_by,
+    };
+    to_value(reports::series_range(
         ctx.store,
         &config,
         &p.horizon_id,
-        range,
-        p.interval,
+        request,
         today,
     )?)
 }

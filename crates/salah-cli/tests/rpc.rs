@@ -666,6 +666,9 @@ mod horizon_reports;
 #[path = "rpc/horizon_series.rs"]
 mod horizon_series;
 
+#[path = "rpc/horizon_ranges.rs"]
+mod horizon_ranges;
+
 #[path = "rpc/horizon_review.rs"]
 mod horizon_review;
 

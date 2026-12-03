@@ -43,6 +43,7 @@
             "red": 1,
             "yellow": 0
           },
+          "counts_text": "All work",
           "created_at": "2031-05-12T04:00:00Z",
           "deleted_at": null,
           "direction": "at_least",
@@ -119,6 +120,7 @@
             "red": 0,
             "yellow": 0
           },
+          "counts_text": "All work",
           "created_at": "2031-05-12T04:00:00Z",
           "deleted_at": null,
           "direction": "at_least",
@@ -172,6 +174,7 @@
       "goals_met": [
         {
           "ceiling": null,
+          "counts_text": "All work",
           "created_at": "2031-05-12T04:00:00Z",
           "deleted_at": null,
           "direction": "at_least",
@@ -211,6 +214,7 @@
         },
         {
           "ceiling": null,
+          "counts_text": "All work",
           "created_at": "2031-05-12T04:00:00Z",
           "deleted_at": null,
           "direction": "at_least",
@@ -250,6 +254,7 @@
         },
         {
           "ceiling": null,
+          "counts_text": "All work",
           "created_at": "2031-05-12T04:00:00Z",
           "deleted_at": null,
           "direction": "at_least",

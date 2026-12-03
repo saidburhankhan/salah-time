@@ -379,6 +379,7 @@ fn goal_view(store: &Store, g: Goal, mut row: HistoryRow) -> Result<GoalView, Er
         target: row.target,
         ceiling: row.ceiling,
         scope_label,
+        counts_text: view.counts_text(g.current_scope().none),
         scope: view,
         needs_counts: g.current_scope().none,
         goal: g,

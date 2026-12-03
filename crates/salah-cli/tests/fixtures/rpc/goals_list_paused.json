@@ -4,6 +4,7 @@
   "result": [
     {
       "ceiling": null,
+      "counts_text": "Counts: Study",
       "created_at": "2031-05-12T04:30:00Z",
       "deleted_at": null,
       "direction": "at_least",
@@ -53,6 +54,7 @@
     },
     {
       "ceiling": null,
+      "counts_text": "Counts: Course",
       "created_at": "2031-05-12T04:30:00Z",
       "deleted_at": null,
       "direction": "at_least",
@@ -102,6 +104,7 @@
     },
     {
       "ceiling": null,
+      "counts_text": "Counts: Daily",
       "created_at": "2031-05-12T04:30:00Z",
       "deleted_at": null,
       "direction": "at_least",
@@ -151,6 +154,7 @@
     },
     {
       "ceiling": null,
+      "counts_text": "All work",
       "created_at": "2031-05-12T04:30:00Z",
       "deleted_at": null,
       "direction": "at_least",

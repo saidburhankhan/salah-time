@@ -103,7 +103,7 @@ store-wide counter, never a precondition.
 | `report.block` | `horizon_id`, `block?` (k ≥ 1, default today's block of that horizon, or 1 before its Day 1) | `BlockReport` (below) | validation, not_found, storage | — | — |
 | `report.horizon` | `horizon_id` | `HorizonReport` (below) | validation, not_found, storage | — | — |
 | `report.horizons` | `include_ended?` (default false) | `[HorizonCard]` (below), position order: the Reports page's cards | storage | — | — |
-| `report.series` | `horizon_id`, `from`, `to` (at most 36600 days, so a long horizon's All fits), `interval?` (`day` default, `week`, `month`) | `HorizonSeries` (below): one horizon's charts over the range | validation (reversed or too long range, unknown interval), not_found, storage | — | — |
+| `report.series` | `horizon_id`, then either `from`, `to` (at most 36600 days, so a long horizon's All fits), `interval?` (`day` default, `week`, `month`), or `range` (`day`, `week`, `month`, `block`, `all`, `custom`), `anchor?` (a day; not with `all` or `custom`), `from` and `to` (both, with `custom` only), `show_by?` (`hour`, `day`, `week`, `month`; one the range allows) | `HorizonSeries` (below): one horizon's charts over the range | validation (reversed or too long range, unknown interval, range or show_by; `anchor`/`show_by` without `range`; `interval` with `range`; `from`/`to` with a range other than `custom` or only one of them; a show_by the range does not allow; `from` without `range` when `from` or `to` is missing), not_found, storage | — | — |
 | `checkpoint.pending` | `horizon_id?` (omitted: every horizon not ended) | `CheckpointPending` (below): everything the review page shows, one entry per horizon with a checkpoint due | not_found, storage | — | — |
 | `checkpoint.reviews` | `horizon_id?` (omitted: every live horizon) | `[CheckpointReview]`, newest first | not_found, storage | — | — |
 | `checkpoint.review` | `op_id`, `horizon_id`, `checkpoint` (a due checkpoint of that horizon), `horizon_decision?` (`renew`/`end`; required at the final checkpoint, refused elsewhere), `renew_length_days?` or `renew_open?` (with `renew` only; default the old length), `decisions?: [{goal_id, decision (`keep`/`adjust`/`end`/`replace`), note? (≤ 500), floor?, target?, ceiling?}]` (goals of that horizon, one each; tiers with `adjust` only and `target` required with them; an ended goal takes only `keep` or a tierless `adjust`; unlisted goals are kept), `note?` (≤ 5000), `focus_project_id?` | mutation result (`changed.checkpoint_reviews`: the review; `changed.horizons`: the horizon it ended and the successor `renew` created; `changed.goals`: goals adjusted or ended, and the copies `renew` made in the successor) | validation (checkpoint not due, horizon decision missing or not allowed, duplicate goal, tiers on another decision, decision on an ended goal, `renew_*` without `renew`), not_found (a goal not of that horizon), storage | yes | no |
@@ -358,6 +358,12 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   `none`: empty Counts (left by `horizon.project_remove`), counting nothing.
   `GoalView.needs_counts` is true while the goal's current scope is `none`; it is never
   turned into all work silently.
+  `GoalView.counts_text` is what the goal counts, the one text every client shows:
+  "Counts: " + the include labels joined with " + " ("Counts: Quran + Side quest"), or
+  "All work" without include entries, then " except " + the exclude labels joined with
+  ", " when there are any ("All work except Fitness", "Counts: Career except Epic X");
+  "Nothing yet (choose its Counts)" when the viewed scope is `none` or `needs_counts`.
+  The CLI prints it in its goal lines.
   `shared` is true when the include entries lie in more than one project. Request entries
   are `ScopeTarget {project_id} | {epic_id} | {item_id}` (exactly one key; `item_id` a
   routine).
@@ -636,10 +642,33 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
     this week through today), streak}`. `streak` is the global streak rule read over the
     horizon's own day goals at today (at its last day once ended); 0 when it does not
     run then. Clients fold ended horizons (`horizon.ended_on`) below the others.
-  - `HorizonSeries {horizon: HorizonView, from, to, interval, periods: [SeriesPeriod],
-    minutes, days: [{date, colour, over}], goals: [GoalPeriods], by_hour: [{hour,
-    minutes}], tests: [OutcomeTest], checkpoints: [CheckpointView], sessions:
-    [SeriesSession]}`. A session
+  - `HorizonSeries {horizon: HorizonView, range: SeriesRange | null, from, to, interval,
+    periods: [SeriesPeriod], minutes, days: [{date, colour, over}], goals: [GoalPeriods],
+    goal_buckets: [GoalBuckets], by_hour: [{hour, minutes}], tests: [OutcomeTest],
+    checkpoints: [CheckpointView], sessions: [SeriesSession]}`.
+    **Ranges.** With `range` the server resolves the days (`range` is null for a raw
+    `from` / `to`, which are read as given). `SeriesRange {kind, from, to, label,
+    prev: {from, to} | null, next: {from, to} | null, show_by, allowed_show_by}`. The
+    span is Day 1 through today, the horizon's `ended_on` or its last day, whichever is
+    first (Day 1 alone before it starts); an `anchor` outside it is clamped to it, and
+    the default anchor is its last day. `day`: the anchor day (label "Wed 14 May 2031");
+    `week`: its whole Monday-to-Sunday week ("12–18 May 2031", "30 Nov–6 Dec 2026");
+    `month`: its whole calendar month ("May 2031"); `block`: its whole block k, Days
+    `effective_block_days·(k−1)+1 … effective_block_days·k` ("Block 2: 8–14 May 2031").
+    Week, month and block are clipped only to Day 1 and the horizon's `ended_on` / last
+    day, so they may run past today. `all` is the span; `custom` is `from` … `to`
+    (default the span's last 30 days) clipped to the span. The labels end with the
+    year, on both days across years. `prev` / `next` are the previous / next range of
+    the same kind, as the params to send back: `{from}` as `anchor` for an anchored
+    kind (any day of a range resolves to it), `from` and `to` for `custom`. A custom
+    range steps by its own length, kept inside the span at that length where it fits.
+    `prev` is null when the range starts at Day 1, `next` when it reaches the span's
+    last day (today at the latest); both are always null for `all`. `allowed_show_by`: `day` → `[hour]`, `week` → `[day]`, `month`
+    → `[day, week]`, `block`, `all`, `custom` → `[day, week, month]`; `show_by` defaults
+    to `hour` (day), `day` (week, month), `week` (block), and for `all` and `custom` to
+    `day` up to 62 days, `week` up to 366, else `month`. `interval` is `show_by`'s bucket
+    size (`hour` reads its one day: one `day` period plus `by_hour`).
+    A session
     **counts toward the horizon** when it counts toward any of its goals live on the
     session's day (that goal's Counts / Except lists for the period containing the day),
     once however many goals it matches; so a horizon whose goals all count one project
@@ -647,8 +676,12 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
     (tested). `periods` are the range's days, its Monday-to-Sunday weeks or its
     calendar months, clipped to the range (as `stats.table`'s week and month rows). A
     range longer than `stats.table`'s 730 days is read in windows of that size and has
-    the same minutes. `SeriesPeriod {from, to, minutes, colour,
-    over, colours: ColourCounts, floor, target}`: `colour` is the horizon's own day
+    the same minutes. `SeriesPeriod {from, to, label, partial, minutes (null for a period starting after
+    today), colour,
+    over, colours: ColourCounts, floor, target}`: `label` is "Thu 3 Dec" (day), "1–7
+    Dec" or "30 Nov–6 Dec" (week, its days in the range), "Dec 2026" (month); `partial`
+    is true when the range clips the period (a week of fewer than 7 days, a month
+    without all its days); `colour` is the horizon's own day
     colour for a day; for a week (month) the worst state of the horizon's week (month)
     goals in it, or without one the most frequent colour of its scored days (a tie
     takes the worse);
@@ -656,7 +689,27 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
     horizon's day colours in the period through today. `floor` and `target` sum, over
     the horizon's `at_least` minutes goals, each scored goal period's floor (its target
     without a floor) and target, prorated by the days it shares with the bar (one
-    decimal; null with no such goal period read, so nothing after today's period).
+    decimal; null with no such goal period read). **After today** a period still has
+    `floor` and `target` (each goal live then at its current tiers, prorated the same
+    way), while `minutes` and `colour` are null, `over` false and `colours` all zero
+    (tested).
+    `GoalBuckets {goal_id, label, points: [{from, to, value, target, floor, ceiling,
+    state | null}]}`, one per entry of `goals` in the same order: `label` is the goal's
+    `counts_text`. A minutes goal whose period is shorter than the buckets (a day goal
+    by week) has one point per bucket holding any of its scored periods (each period
+    goes to the bucket containing its first day in the range), with `from` / `to` the
+    bucket's: `value` and `target` summed over those periods, `floor` summed with the
+    target standing in for a period without one (null when none has a floor, and for
+    `at_most`), `ceiling` summed when every period has one (else null), and `state` the
+    goal's own tier rule on those sums (`over` above the ceiling; `at_most` green up to
+    the target, yellow up to the ceiling, else red). Paused periods leave the sums; a
+    bucket of only paused periods is `paused`. A metric goal, or a goal whose period is
+    as long as the buckets or longer, has its own scored periods as points, as in
+    `goals[].periods` (a day goal by day: `report.day`'s state for that goal on that
+    day, tested). After today a goal period (own-period points) or a bucket starting
+    after today (summed points) still has a point, at the goal's latest tiers (summed
+    over its periods there), with `value` and `state` null; a bucket holding today sums
+    only its scored periods. Buckets without a period of the goal have no point.
     `days` lists the horizon's colour on each running day of the range through today;
     `goals` is `report.block`'s list for the range (each goal of the horizon live in it
     with its scored periods through today). `by_hour` has 24 rows of the counted timed

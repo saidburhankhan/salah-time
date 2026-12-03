@@ -196,6 +196,36 @@ pub struct ScopeView {
     pub shared: bool,
 }
 
+impl ScopeView {
+    /// What a goal counts, the one text every client shows: "Counts: Quran +
+    /// Side quest", "Counts: Career except Epic X", "All work except
+    /// Fitness", "All work", or "Nothing yet (choose its Counts)" for empty
+    /// Counts (`needs_counts`: the goal's current Counts are empty).
+    pub fn counts_text(&self, needs_counts: bool) -> String {
+        if needs_counts || self.none {
+            return "Nothing yet (choose its Counts)".into();
+        }
+        fn labels(list: &[TargetView]) -> Vec<&str> {
+            list.iter()
+                .map(|t| t.label.as_str())
+                .filter(|l| !l.is_empty())
+                .collect()
+        }
+        let include = labels(&self.include);
+        let exclude = labels(&self.exclude);
+        let base = if include.is_empty() {
+            "All work".to_owned()
+        } else {
+            format!("Counts: {}", include.join(" + "))
+        };
+        if exclude.is_empty() {
+            base
+        } else {
+            format!("{base} except {}", exclude.join(", "))
+        }
+    }
+}
+
 /// The standards in force from `from_day` (the first day of a period) until the
 /// next tier row. `at_least`: floor ≤ target ≤ ceiling. `at_most`: no floor,
 /// `target` is the green limit and `ceiling` the yellow limit.
@@ -387,6 +417,9 @@ pub struct GoalView {
     pub ceiling: Option<f64>,
     /// The include labels joined with " + "; null for all work.
     pub scope_label: Option<String>,
+    /// What the goal counts (`ScopeView::counts_text`): the text every
+    /// client shows.
+    pub counts_text: String,
     /// The scope in force for the viewed period.
     pub scope: ScopeView,
     /// The goal's current Counts are empty (a project removal emptied them):

@@ -7,7 +7,7 @@ showed (see `docs/work/horizon/review.md`). Code review rejects a change that br
 
 | Layer | Owns | Must not |
 |---|---|---|
-| `crates/salah-domain` | Pure logic with no IO: goal scoring and states (red/yellow/green/over/none/paused, at_most bands, paused periods), tiers, period/bucket/range maths (Monday-first weeks, calendar months, horizon blocks, partial buckets, clipping), Day N and checkpoints, session→goal matching (Counts/Except/all work), validation rules | read the clock, touch SQLite, format for display |
+| `crates/salah-domain` | Pure logic with no IO: goal scoring and states (red/yellow/green/over/none/paused, at_most bands, paused periods), tiers, period/bucket/range maths (Monday-first weeks, calendar months, horizon blocks, partial buckets, clipping), Day N and checkpoints, session→goal matching (Counts/Except/all work), validation rules | read the clock, touch SQLite. It may build canonical labels the server sends (range and bucket labels, the Counts text): their one home |
 | `crates/salah-store` | Persistence: SQLite, migrations, constraints, row ↔ type mapping, backups | score, bucket or decide states |
 | `crates/salah-core` | Use cases combining store and domain: one function per read or write the outside world needs | duplicate a domain rule |
 | `crates/salah-protocol`, `crates/salah-cli` | Thin adapters: parse, call core, serialise or render | contain business rules; the CLI calls core (or RPC), never store |

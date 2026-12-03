@@ -325,31 +325,6 @@ pub fn project_removal(result: &Value) -> String {
     lines.join("\n")
 }
 
-/// "Quran + Literature", "All work", with " except A, B" for exclusions;
-/// "Nothing (needs Counts)" for empty Counts.
-fn goal_scope(row: &Value) -> String {
-    if row["scope"]["none"].as_bool() == Some(true) {
-        return "Nothing (needs Counts)".into();
-    }
-    let labels = |list: &Value| {
-        rows(list)
-            .iter()
-            .map(|t| text(&t["label"]).to_owned())
-            .collect::<Vec<_>>()
-    };
-    let include = labels(&row["scope"]["include"]);
-    let mut scope = if include.is_empty() {
-        row["scope_label"].as_str().unwrap_or("All work").to_owned()
-    } else {
-        include.join(" + ")
-    };
-    let exclude = labels(&row["scope"]["exclude"]);
-    if !exclude.is_empty() {
-        scope.push_str(&format!(" except {}", exclude.join(", ")));
-    }
-    scope
-}
-
 /// A goal line with its kind first, when it has one.
 fn kind_goal_line(row: &Value) -> String {
     match row["kind"].as_str() {
@@ -359,7 +334,8 @@ fn kind_goal_line(row: &Value) -> String {
 }
 
 fn goal_line(row: &Value) -> String {
-    let scope = goal_scope(row);
+    // The server's Counts text (`counts_text`), as every client shows it.
+    let scope = text(&row["counts_text"]);
     let metric = row["metric_id"].as_str().unwrap_or("minutes");
     let direction = if row["direction"] == "at_most" {
         "at most"

@@ -92,6 +92,25 @@ impl Horizon {
     pub fn last_day(&self) -> Result<Option<NaiveDate>, Error> {
         self.length_days.map(|l| self.date_of(l)).transpose()
     }
+
+    /// Block k's first and last day (`effective_block_days` each, from Day 1;
+    /// not clipped to the horizon's end).
+    pub fn block_bounds(&self, k: i64) -> Result<(NaiveDate, NaiveDate), Error> {
+        let error = || Error::validation("block", "block out of range");
+        let k = u64::try_from(k)
+            .ok()
+            .filter(|k| *k >= 1)
+            .ok_or_else(error)?;
+        let size = u64::from(self.effective_block_days());
+        let from = self
+            .start_day
+            .checked_add_days(Days::new((k - 1) * size))
+            .ok_or_else(error)?;
+        let to = from
+            .checked_add_days(Days::new(size - 1))
+            .ok_or_else(error)?;
+        Ok((from, to))
+    }
 }
 
 /// How a goal takes part in its horizon.
