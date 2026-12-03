@@ -148,9 +148,11 @@ fn v4_enforces_schedules_epic_status_and_resource_ownership() {
     check_integrity(conn);
 }
 
+/// A broken reference from before a rebuild step does not block it: the
+/// step fails only on violations it adds, and the old one stays reported.
 #[test]
-fn v4_rolls_back_the_rebuild_if_a_v3_reference_is_broken() {
-    let db = Database::new("phase3-rollback");
+fn v4_keeps_a_v3_reference_that_was_already_broken() {
+    let db = Database::new("phase3-orphan");
     let mut conn = populated_v3(&db);
     conn.execute_batch(
         "PRAGMA foreign_keys=OFF;
@@ -158,34 +160,31 @@ fn v4_rolls_back_the_rebuild_if_a_v3_reference_is_broken() {
          PRAGMA foreign_keys=ON;",
     )
     .unwrap();
-    let before = original_rows(&conn);
-    let error = crate::migrations::apply(&mut conn, Some(&db.path)).unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("violates a foreign key in item_history (rowid 1, parent items, fkid 0)"),
-        "{error}"
+    let orphan = "SELECT \"table\", parent FROM pragma_foreign_key_check";
+    let reported = rows(&conn, orphan);
+    assert_eq!(
+        reported,
+        [[
+            Value::Text("item_history".into()),
+            Value::Text("items".into())
+        ]]
     );
-    assert_eq!(user_version(&conn).unwrap(), 3);
+    crate::migrations::apply(&mut conn, Some(&db.path)).unwrap();
+    assert_eq!(user_version(&conn).unwrap(), crate::schema_version());
     assert_eq!(rows(&conn, "PRAGMA foreign_keys"), [[Value::Integer(1)]]);
-    assert!(db.backups().is_empty());
-    assert!(!conn.table_exists(None, "epics").unwrap());
-    assert!(!conn.column_exists(None, "items", "epic_id").unwrap());
-    assert_eq!(original_rows(&conn), before);
-
-    conn.execute(
-        "UPDATE item_history SET item_id='daily' WHERE item_id='missing'",
-        [],
-    )
-    .unwrap();
-    let repaired = original_rows(&conn);
-    let store = Store::open(&db.path).unwrap();
-    assert_eq!(store.version().unwrap(), crate::schema_version());
-    assert_preserved(&store.conn, &repaired);
+    assert_eq!(rows(&conn, orphan), reported);
+    assert_eq!(
+        rows(
+            &conn,
+            "SELECT count(*) FROM item_history WHERE item_id='missing'"
+        ),
+        [[Value::Integer(1)]]
+    );
+    assert_eq!(db.backups().len(), 1);
 }
 
 #[test]
-fn full_upgrade_from_v1_keeps_exactly_the_v1_v2_and_v3_backups() {
+fn full_upgrade_from_v1_keeps_one_v1_snapshot_and_the_older_copies() {
     let db = Database::new("phase3-rotation");
     let mut seed = db.at(1, false);
     let older = ["salah.db.bak-v1-10", "salah.db.bak-v1-20"].map(|name| db.root.join(name));
@@ -198,20 +197,19 @@ fn full_upgrade_from_v1_keeps_exactly_the_v1_v2_and_v3_backups() {
     crate::migrations::run(&mut seed, Some(&db.path), &STEPS[..4]).unwrap();
     assert_eq!(user_version(&seed).unwrap(), 4);
     assert_preserved(&seed, &before);
-    for path in &older {
-        assert!(!path.exists(), "{} was not rotated out", path.display());
-    }
+    // One snapshot for the run; with it the two older copies make KEEP.
     let backups = db.backups();
+    assert_eq!(backups.len(), 3);
+    assert!(older.iter().all(|path| path.exists()));
+    let new = backups.iter().find(|path| !older.contains(path)).unwrap();
     let versions: Vec<i64> = backups
         .iter()
         .map(|path| user_version(&Connection::open(path).unwrap()).unwrap())
         .collect();
-    assert_eq!(versions, [1, 2, 3]);
-    // Each copy is the database as it stood before its own step.
-    assert_preserved(&db.backup(1), &before);
-    assert_preserved(&db.backup(2), &before);
-    let v3 = db.backup(3);
-    assert_preserved(&v3, &before);
-    assert!(!v3.table_exists(None, "epics").unwrap());
-    assert!(v3.table_exists(None, "session_notes").unwrap());
+    assert_eq!(versions, [1, 1, 1]);
+    // The snapshot is the database as it stood before the run.
+    let v1 = Connection::open(new).unwrap();
+    assert_preserved(&v1, &before);
+    assert!(!v1.table_exists(None, "epics").unwrap());
+    assert!(!v1.table_exists(None, "session_notes").unwrap());
 }

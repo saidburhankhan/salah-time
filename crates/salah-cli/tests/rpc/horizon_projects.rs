@@ -266,3 +266,53 @@ fn horizon_projects_are_added_removed_and_feed_goal_counts() {
     assert_eq!(fixed["changed"]["horizons"][0]["id"], hz.as_str());
     assert_eq!(names(&mut rpc, &hz), ["Quran", "Work", "Literature"]);
 }
+
+/// Removing a project may narrow a goal onto the rule of another (schema
+/// v13's goals_one_per_rule must let it); a new goal on that rule is refused.
+#[test]
+fn project_removal_may_narrow_two_goals_onto_one_rule() {
+    let h = Harness::new();
+    let mut rpc = Session::open(&h, NOW);
+    let hz = add_horizon(&mut rpc, "h", "Spiritual", "2031-05-01", None);
+    let quran = added(
+        &mut rpc,
+        "project.add",
+        "projects",
+        json!({"op_id":"q","name":"Quran"}),
+    );
+    let literature = added(
+        &mut rpc,
+        "project.add",
+        "projects",
+        json!({"op_id":"l","name":"Literature"}),
+    );
+    let both = added(
+        &mut rpc,
+        "goal.add",
+        "goals",
+        json!({"op_id":"g1","horizon_id":hz,"period":"day","target":60,
+               "include":[{"project_id":quran},{"project_id":literature}]}),
+    );
+    let one = added(
+        &mut rpc,
+        "goal.add",
+        "goals",
+        json!({"op_id":"g2","horizon_id":hz,"period":"day","target":30,
+               "include":[{"project_id":quran}]}),
+    );
+    good(
+        &mut rpc,
+        "horizon.project_remove",
+        json!({"op_id":"pr","horizon_id":hz,"project_id":literature}),
+    );
+    assert_eq!(include_ids(&goal(&mut rpc, &both)), [quran.as_str()]);
+    assert_eq!(include_ids(&goal(&mut rpc, &one)), [quran.as_str()]);
+    bad(
+        &mut rpc,
+        "goal.add",
+        json!({"op_id":"g3","horizon_id":hz,"period":"day","target":20,
+               "include":[{"project_id":quran}]}),
+        "validation",
+        Some("scope"),
+    );
+}

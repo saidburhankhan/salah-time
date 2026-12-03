@@ -406,10 +406,15 @@ fn v5_failure_rolls_back_and_discards_only_its_own_backup() {
 }
 
 #[test]
-fn full_upgrade_from_v1_keeps_exactly_the_v2_v3_and_v4_backups() {
+fn full_upgrade_from_v1_keeps_its_v1_snapshot_over_older_copies() {
     let db = Database::new("phase4-rotation");
     let mut seed = db.at(1, false);
-    let older = ["salah.db.bak-v1-10", "salah.db.bak-v1-20"].map(|name| db.root.join(name));
+    let older = [
+        "salah.db.bak-v1-10",
+        "salah.db.bak-v1-20",
+        "salah.db.bak-v1-30",
+    ]
+    .map(|name| db.root.join(name));
     for path in &older {
         seed.backup(rusqlite::MAIN_DB, path, None).unwrap();
     }
@@ -418,22 +423,16 @@ fn full_upgrade_from_v1_keeps_exactly_the_v2_v3_and_v4_backups() {
     crate::migrations::run(&mut seed, Some(&db.path), &STEPS[..5]).unwrap();
     assert_eq!(user_version(&seed).unwrap(), 5);
     assert_preserved(&seed, &before);
-    for path in &older {
-        assert!(!path.exists(), "{} was not rotated out", path.display());
-    }
-    let versions: Vec<i64> = db
-        .backups()
-        .iter()
-        .map(|path| user_version(&Connection::open(path).unwrap()).unwrap())
-        .collect();
-    assert_eq!(versions, [2, 3, 4]);
-    // Each copy is the database as it stood before its own step.
-    assert_preserved(&db.backup(2), &before);
-    assert_preserved(&db.backup(3), &before);
-    let v4 = db.backup(4);
-    assert_preserved(&v4, &before);
-    assert!(v4.table_exists(None, "epics").unwrap());
-    assert!(!v4.table_exists(None, "item_tags").unwrap());
+    // The run's own snapshot is the newest, so it is never the one pruned.
+    let backups = db.backups();
+    assert_eq!(backups.len(), 3);
+    assert!(!older[0].exists());
+    assert!(older[1..].iter().all(|path| path.exists()));
+    let new = backups.iter().find(|path| !older.contains(path)).unwrap();
+    let v1 = Connection::open(new).unwrap();
+    assert_eq!(user_version(&v1).unwrap(), 1);
+    assert_preserved(&v1, &before);
+    assert!(!v1.table_exists(None, "epics").unwrap());
     assert_eq!(
         rows(&seed, "SELECT item_id, tag_id FROM item_tags ORDER BY 1, 2"),
         pairs(&[("daily", "t"), ("once", "t")])

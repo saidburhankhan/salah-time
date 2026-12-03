@@ -324,6 +324,36 @@ Migration from v11 (`012_horizon_projects.sql`, foreign keys off): creates and
 back-fills `horizon_projects` (§3) and rebuilds `goal_scope` with mode `none`; every
 existing row is copied unchanged.
 
+Migration from v12 (`013_goal_guards.sql`, foreign keys off, 2026-12-03): database guards
+behind the domain checks, which stay the primary ones.
+
+- `goals.scope_key`: the canonical key of the goal's latest scope set (`include:` or
+  `exclude:` entries such as `include:project:<id>`, space-joined in a fixed order;
+  `all` for all work; NULL for empty Counts). Store code keeps it (`SCOPE_KEY` in
+  `salah-store/src/goals.rs`, the same expression the back-fill uses). The unique
+  partial index `goals_one_per_rule` on (horizon, period, measure, `scope_key`) covers
+  live, not-ended goals. Of two such goals already on one rule, the later created ends
+  with the period containing the migration day (or its own first period when it starts
+  later), version + 1, like v8's ending of rejected v7 goals. When a project removal
+  narrows a goal onto a rule another goal holds (the core allows it), its key is left
+  NULL. The guard is coarser than the core rule in time: it compares latest scope sets,
+  not the set in force on a day, and skips goals with an `ends_on`.
+- Triggers on `goal_tiers` refuse a floor on an at_most goal; any such floor (none
+  expected) is cleared first.
+- `checkpoint_decisions` is rebuilt with `floor <= target` and `ceiling >= target`; a
+  floor or ceiling on the wrong side (none expected) is dropped.
+- `horizons` is rebuilt with a name that is not blank after trimming whitespace; a blank
+  one (none expected) becomes `Horizon`.
+
+Upgrade snapshots (`salah-store/src/migrations/backup.rs`): one per upgrade run, of the
+file as it was before the run, named with that version (`salah.db.bak-v7-<ts>` for
+v7 → v13). A successful run prunes older snapshots down to the newest three, its own
+included, so a run never prunes its own snapshot. A failed run keeps its snapshot once
+any step committed and prunes nothing; it removes the snapshot only if nothing was
+migrated. A new file (version 0) gets none. Each step checks `foreign_key_check` before
+and after itself and fails only on violations it added; earlier ones are logged to
+stderr and kept.
+
 ## 5. ~~Excused days~~ (removed 2026-12-03)
 
 The user removed excused days ("there is no excuse"): migration 009 drops

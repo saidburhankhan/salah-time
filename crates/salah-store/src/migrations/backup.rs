@@ -1,4 +1,10 @@
 //! Take a standalone SQLite snapshot, including committed WAL pages.
+//!
+//! An upgrade run takes one snapshot, of the database as it was before the
+//! run, named with that version (`salah.db.bak-v7-<ts>`). Its success prunes
+//! older snapshots down to the newest `KEEP`, its own included, so a run
+//! never prunes its own pre-upgrade snapshot. A failed run keeps its snapshot
+//! once any step committed, and prunes nothing.
 
 use crate::codec::storage_error;
 use rusqlite::{Connection, MAIN_DB, OpenFlags};
@@ -35,8 +41,12 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
-    pub(super) fn finish(self, migration: Result<(), Error>) -> Result<(), Error> {
+    /// Ends the run: `migrated` says whether any step of it committed.
+    pub(super) fn finish(self, migration: Result<(), Error>, migrated: bool) -> Result<(), Error> {
         if let Err(error) = migration {
+            if migrated {
+                return Err(error);
+            }
             fs::remove_file(&self.path).map_err(|cleanup| {
                 Error::Storage(format!(
                     "{error}. Could not discard backup {}: {cleanup}",

@@ -488,6 +488,23 @@ impl Store {
     }
 }
 
+/// The canonical key of a goal's latest scope set, for `goals.scope_key`
+/// (correlated with `goals.id`): its `include:`/`exclude:` entries, each
+/// `project:`, `epic:` or `routine:` and the id, in a fixed order, joined by
+/// one space; `all` for all work with nothing excluded; NULL for empty
+/// Counts, which take no rule. With `goals_one_per_rule` (migration 013) it
+/// guards one live, not-ended goal per horizon, scope set, period and measure.
+pub(crate) const SCOPE_KEY: &str = "(
+    SELECT CASE WHEN MAX(s.mode = 'none') THEN NULL ELSE COALESCE(group_concat(
+        CASE WHEN s.mode IN ('include', 'exclude') THEN s.mode || ':' || CASE
+            WHEN s.project_id IS NOT NULL THEN 'project:' || s.project_id
+            WHEN s.epic_id IS NOT NULL THEN 'epic:' || s.epic_id
+            ELSE 'routine:' || s.item_id END END, ' '
+        ORDER BY s.mode, s.project_id, s.epic_id, s.item_id), 'all') END
+    FROM goal_scope s
+    WHERE s.goal_id = goals.id
+      AND s.from_day = (SELECT MAX(t.from_day) FROM goal_scope t WHERE t.goal_id = goals.id))";
+
 impl WriteTx<'_> {
     /// Inserts a new goal with its first tier and scope.
     pub fn insert_goal(&self, g: &Goal) -> Result<i64, Error> {
@@ -533,6 +550,7 @@ impl WriteTx<'_> {
         for r in &g.scopes {
             self.write_scope(g, r)?;
         }
+        self.refresh_scope_key(&g.id, false)?;
         self.log_change("goals", &g.id, "insert", 1)
     }
 
@@ -628,6 +646,7 @@ impl WriteTx<'_> {
                 ));
             }
             self.write_scope(g, r)?;
+            self.refresh_scope_key(&g.id, false)?;
         }
         self.bump_goal(g, now)
     }
@@ -642,7 +661,29 @@ impl WriteTx<'_> {
         now: DateTime<Utc>,
     ) -> Result<i64, Error> {
         self.write_scope(g, r)?;
+        self.refresh_scope_key(&g.id, true)?;
         self.bump_goal(g, now)
+    }
+
+    /// Stores the goal's `scope_key`. With `shared`, a key another live,
+    /// not-ended goal of the rule already holds is left NULL: the core lets a
+    /// narrowed goal share a rule, and the guard then skips it.
+    fn refresh_scope_key(&self, goal_id: &str, shared: bool) -> Result<(), Error> {
+        let key = if shared {
+            format!(
+                "CASE WHEN EXISTS (SELECT 1 FROM goals o WHERE o.id <> goals.id
+                    AND o.horizon_id = goals.horizon_id AND o.period = goals.period
+                    AND o.metric_id IS goals.metric_id AND o.ends_on IS NULL
+                    AND o.deleted_at IS NULL AND o.scope_key = {SCOPE_KEY})
+                 THEN NULL ELSE {SCOPE_KEY} END"
+            )
+        } else {
+            SCOPE_KEY.to_owned()
+        };
+        self.execute(
+            &format!("UPDATE goals SET scope_key = {key} WHERE id = ?1"),
+            [goal_id],
+        )
     }
 
     fn bump_goal(&self, g: &Goal, now: DateTime<Utc>) -> Result<i64, Error> {

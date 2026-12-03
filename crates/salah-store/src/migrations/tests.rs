@@ -3,6 +3,7 @@ use crate::{Store, user_version};
 use rusqlite::{Connection, types::Value};
 use std::{fs, path::PathBuf};
 
+mod goal_guards;
 mod goal_scopes;
 mod goals_in_horizons;
 mod horizon;
@@ -156,40 +157,22 @@ fn assert_preserved(conn: &Connection, before: &[(String, Vec<Vec<Value>>)]) {
 #[test]
 fn fresh_database_runs_all_steps_and_skips_the_empty_version_zero_backup() {
     let db = Database::new("fresh");
-    // Stop after 004 first: with every step the v1 copy would rotate out.
+    // A run from version 0 has nothing to keep.
     let mut conn = Connection::open(&db.path).unwrap();
     conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
     super::run(&mut conn, Some(&db.path), &STEPS[..4]).unwrap();
-    let v1 = db.backup(1);
-    assert!(v1.table_exists(None, "items").unwrap());
-    assert!(!v1.table_exists(None, "day_clocks").unwrap());
-    assert_eq!(
-        rows(&v1, "SELECT id FROM metrics ORDER BY id"),
-        [
-            [Value::Text("focus".into())],
-            [Value::Text("quality".into())]
-        ]
-    );
-    assert!(db.backup(2).table_exists(None, "day_clocks").unwrap());
-    assert!(db.backup(3).table_exists(None, "item_metrics").unwrap());
-    assert_eq!(db.backups().len(), 3);
-    drop((v1, conn));
+    assert!(db.backups().is_empty());
+    drop(conn);
 
+    // The next run takes one snapshot, of the database before it (v4).
     let store = Store::open(&db.path).unwrap();
     assert_eq!(store.version().unwrap(), crate::schema_version());
-    let v9 = db.backup(9);
-    assert!(v9.table_exists(None, "horizons").unwrap());
-    assert!(!v9.table_exists(None, "goal_scope").unwrap());
+    let v4 = db.backup(4);
+    assert!(v4.table_exists(None, "epics").unwrap());
+    assert!(!v4.table_exists(None, "item_tags").unwrap());
     check_integrity(&store.conn);
     let paths = db.backups();
-    assert_eq!(paths.len(), 3);
-    let versions: Vec<i64> = paths
-        .iter()
-        .map(|path| user_version(&Connection::open(path).unwrap()).unwrap())
-        .collect();
-    let mut versions = versions;
-    versions.sort_unstable();
-    assert_eq!(versions, [9, 10, 11]);
+    assert_eq!(paths.len(), 1);
     drop(Store::open(&db.path).unwrap());
     assert_eq!(db.backups(), paths);
 }
@@ -200,19 +183,17 @@ fn history_step_preserves_each_v1_row_with_or_without_preinstalled_history() {
         let db = Database::new(if history { "preinstalled" } else { "plain" });
         let mut conn = db.at(1, history);
         let before = original_rows(&conn);
-        // Stop after 004 so the v1 copy is still among the three kept.
         super::run(&mut conn, Some(&db.path), &STEPS[..4]).unwrap();
-        let v2 = db.backup(2);
+        assert_eq!(db.backups().len(), 1);
         assert_preserved(&db.backup(1), &before);
-        assert_preserved(&v2, &before);
         for table in ["day_clocks", "item_history", "config_history"] {
             assert_eq!(
-                rows(&v2, &format!("SELECT * FROM {table}")).len(),
+                rows(&conn, &format!("SELECT * FROM {table}")).len(),
                 usize::from(history)
             );
         }
         assert_preserved(&conn, &before);
-        drop((v2, conn));
+        drop(conn);
         assert_preserved(&Store::open(&db.path).unwrap().conn, &before);
     }
 }
@@ -360,8 +341,10 @@ fn upgrade_from_v1_rotates_real_backups_and_removes_only_its_own_stale_partials(
     let db = Database::new("rotation");
     let mut seed = db.at(1, false);
     let oldest = db.root.join("salah.db.bak-v1-10");
+    let older = db.root.join("salah.db.bak-v1-15");
     let retained = db.root.join("salah.db.bak-v1-20");
     seed.backup(rusqlite::MAIN_DB, &oldest, None).unwrap();
+    seed.backup(rusqlite::MAIN_DB, &older, None).unwrap();
     seed.backup(rusqlite::MAIN_DB, &retained, None).unwrap();
     let original = fs::read(&retained).unwrap();
     seed.execute("UPDATE meta SET revision=19", []).unwrap();
@@ -375,10 +358,11 @@ fn upgrade_from_v1_rotates_real_backups_and_removes_only_its_own_stale_partials(
         fs::write(db.root.join(filename), "unrelated").unwrap();
     }
 
-    // Two successful steps rotate out the oldest of the two preexisting copies.
+    // One run, one snapshot: it rotates out the oldest preexisting copy.
     super::run(&mut seed, Some(&db.path), &STEPS[..3]).unwrap();
     assert_eq!(user_version(&seed).unwrap(), 3);
     assert!(!oldest.exists());
+    assert!(older.exists());
     assert!(!stale.exists());
     assert_eq!(fs::read(&retained).unwrap(), original);
     for filename in [
@@ -396,13 +380,13 @@ fn upgrade_from_v1_rotates_real_backups_and_removes_only_its_own_stale_partials(
     for path in backups {
         let conn = Connection::open(&path).unwrap();
         versions.push(user_version(&conn).unwrap());
-        if path != retained {
+        if path != retained && path != older {
             assert_preserved(&conn, &before);
         } else {
             check_integrity(&conn);
         }
     }
-    assert_eq!(versions, [1, 1, 2]);
+    assert_eq!(versions, [1, 1, 1]);
     assert_preserved(&seed, &before);
 }
 
