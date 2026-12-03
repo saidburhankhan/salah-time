@@ -151,56 +151,6 @@ Rectangle {
         return n === 1 ? qsTr("1 session") : qsTr("%1 sessions").arg(n)
     }
 
-    component Title: Label {
-        color: table.win.muted
-        font.family: table.win.mono
-        font.pixelSize: 11
-        Layout.preferredWidth: 76
-        Layout.alignment: Qt.AlignTop
-        Layout.topMargin: 14
-    }
-
-    // One value cell: a minutes bar or a scale tint behind right-aligned text.
-    component Cell: Item {
-        id: cell
-        property var column: ({})
-        property var cellValue
-        property bool total: false
-        readonly property real textRoom: 80
-        width: column.id === "minutes" ? table.minutesWidth : table.cellWidth
-        height: parent ? parent.height : 34
-        Rectangle {
-            visible: cell.column.id === "minutes" && !cell.total && Number(cell.cellValue || 0) > 0
-            anchors.left: parent.left
-            anchors.leftMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
-            height: 14
-            radius: 3
-            width: Math.max(2, (parent.width - cell.textRoom - 12) * Number(cell.cellValue || 0) / Math.max(1, table.minutesMax))
-            color: Qt.rgba(table.win.accentColor.r, table.win.accentColor.g, table.win.accentColor.b, 0.16)
-        }
-        Rectangle {
-            visible: cell.column.kind === "scale" && table.present(cell.cellValue)
-            anchors.fill: parent
-            anchors.margins: 4
-            radius: 4
-            color: table.win.scaleTint(cell.cellValue, cell.column.scale_max)
-        }
-        Label {
-            anchors.fill: parent
-            anchors.rightMargin: 12
-            horizontalAlignment: Text.AlignRight
-            verticalAlignment: Text.AlignVCenter
-            text: table.cellText(cell.column, cell.cellValue)
-            textFormat: Text.PlainText
-            color: table.present(cell.cellValue) ? table.win.text : table.win.muted
-            font.family: table.win.mono
-            font.pixelSize: 12
-            font.features: { "tnum": 1 }
-            font.weight: cell.total ? Font.DemiBold : Font.Normal
-        }
-    }
-
     ColumnLayout {
         id: body
         anchors.left: parent.left
@@ -209,50 +159,9 @@ Rectangle {
         anchors.margins: 18
         spacing: 12
 
-        RowLayout {
+        GeneralTableChips {
+            table: table
             Layout.fillWidth: true
-            spacing: 8
-            Title {
-                text: qsTr("GROUP")
-            }
-            Flow {
-                Layout.fillWidth: true
-                spacing: 8
-                Repeater {
-                    model: table.groups
-                    ChoiceChip {
-                        required property var modelData
-                        objectName: "tableGroup_" + modelData.id
-                        win: table.win
-                        text: modelData.name
-                        selected: table.group === modelData.id
-                        onClicked: table.setGroup(modelData.id)
-                    }
-                }
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            Title {
-                text: qsTr("COLUMNS")
-            }
-            Flow {
-                Layout.fillWidth: true
-                spacing: 8
-                Repeater {
-                    model: table.columns
-                    ChoiceChip {
-                        required property var modelData
-                        objectName: "tableColumn_" + modelData.id
-                        win: table.win
-                        text: String(modelData.name || modelData.id)
-                        selected: table.hidden.indexOf(String(modelData.id)) < 0
-                        onClicked: table.toggleColumn(String(modelData.id))
-                    }
-                }
-            }
         }
 
         Flickable {
@@ -417,7 +326,8 @@ Rectangle {
                             }
                             Repeater {
                                 model: table.shown
-                                Cell {
+                                GeneralTableCell {
+                                    owner: table
                                     required property var modelData
                                     column: modelData
                                     cellValue: table.value(line.modelData, modelData)
@@ -449,7 +359,8 @@ Rectangle {
                     }
                     Repeater {
                         model: table.shown
-                        Cell {
+                        GeneralTableCell {
+                            owner: table
                             required property var modelData
                             column: modelData
                             total: true

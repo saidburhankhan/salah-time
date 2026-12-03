@@ -63,7 +63,7 @@ Popup {
     property bool addAnother: false
     property string saveError: ""
     property bool resourceRejected: false
-    readonly property bool canSubmit: !saving && !resourceRejected && !attachments.composing
+    readonly property bool canSubmit: !saving && !resourceRejected && !side.attachments.composing
         && weeklyValid && (!convertingRoutine || entryFields.conversionDateValid) && !!entryFields.titleText.trim()
     property bool confirming: false
     readonly property bool weeklyValid: repeat !== "weekly" || days.length > 0
@@ -199,7 +199,7 @@ Popup {
         resourceRejected = false
         saveError = ""
         saving = false
-        attachments.reset()
+        side.attachments.reset()
     }
     function saveNext() {
         saving = true
@@ -284,7 +284,7 @@ Popup {
             d.creation_op_id = backend.newOperationId()
             d.creation_date = backend.selectedDay
             pendingTask = d
-            remaining = attachments.entries.map(fields => ({fields: fields, operation: backend.newOperationId()}))
+            remaining = side.attachments.entries.map(fields => ({fields: fields, operation: backend.newOperationId()}))
             addAnother = keepOpen
             saveNext()
             return
@@ -351,55 +351,12 @@ Popup {
         anchors.fill: parent
         anchors.margins: 1
         spacing: 0
-        RowLayout {
+        EntryFormHeader {
+            form: entryPopup
             Layout.fillWidth: true
             Layout.preferredHeight: 72
             Layout.leftMargin: 22
             Layout.rightMargin: 22
-            Label {
-                text: entryPopup.win.page === 1 ? (entryPopup.item.id ? qsTr("Edit routine") : qsTr("New routine"))
-                    : entryPopup.backlog
-                    ? (entryPopup.item.id ? qsTr("Edit backlog task") : qsTr("New backlog task"))
-                    : (entryPopup.item.id ? qsTr("Edit entry") : qsTr("New entry"))
-                color: entryPopup.win.text
-                font.pixelSize: 20
-                font.weight: Font.DemiBold
-                Layout.fillWidth: true
-            }
-            AppButton {
-                win: entryPopup.win
-                visible: !!entryPopup.item.id
-                enabled: !entryPopup.saving
-                text: entryPopup.confirming ? qsTr("Confirm delete") : qsTr("Delete")
-                onClicked: {
-                    if (entryPopup.confirming) {
-                        entryPopup.confirmDelete()
-                    } else {
-                        entryPopup.confirming = true
-                    }
-                }
-            }
-            AppButton {
-                win: entryPopup.win
-                enabled: !entryPopup.saving
-                text: entryPopup.createdId ? qsTr("Close") : qsTr("Cancel")
-                onClicked: entryPopup.win.entryVisible = false
-            }
-            AppButton {
-                win: entryPopup.win
-                visible: !entryPopup.pendingTask
-                text: qsTr("Save & add another")
-                enabled: entryPopup.canSubmit
-                onClicked: entryPopup.submitTitle(true)
-            }
-            AppButton {
-                win: entryPopup.win
-                visible: !entryPopup.resourceRejected
-                text: entryPopup.saving ? qsTr("Saving…") : entryPopup.pendingTask && entryPopup.saveError ? qsTr("Retry") : qsTr("Save  ↵")
-                primary: true
-                enabled: entryPopup.canSubmit
-                onClicked: entryPopup.submitTitle(false)
-            }
         }
         Rectangle {
             Layout.fillWidth: true
@@ -417,231 +374,10 @@ Popup {
                 win: entryPopup.win
                 form: entryPopup
             }
-            ColumnLayout {
-                Layout.preferredWidth: 340
-                Layout.minimumWidth: 280
-                Layout.maximumWidth: 360
-                Layout.fillHeight: true
-                Rectangle {
-                    visible: !entryPopup.backlog
-                    Layout.fillWidth: true
-                    height: 285
-                    radius: theme.radius
-                    color: entryPopup.win.panel
-                    border.color: entryPopup.win.border
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 22
-                        spacing: 14
-                        Label {
-                            text: qsTr("Preview")
-                            color: entryPopup.win.text
-                            font.pixelSize: 18
-                            font.weight: Font.DemiBold
-                        }
-                        Rectangle {
-                            Layout.fillWidth: true
-                            height: 1
-                            color: entryPopup.win.border
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label {
-                                text: qsTr("Next occurrence")
-                                color: entryPopup.win.muted
-                                Layout.fillWidth: true
-                            }
-                            Label {
-                                text: entryPopup.preview.nextOccurrence
-                                    ? backend.gregorianHeader(entryPopup.preview.nextOccurrence)
-                                    : "—"
-                                color: entryPopup.win.text
-                                font.family: entryPopup.win.mono
-                            }
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label {
-                                text: qsTr("Occurrences this month")
-                                color: entryPopup.win.muted
-                                Layout.fillWidth: true
-                            }
-                            Label {
-                                text: entryPopup.preview.valid
-                                    ? entryPopup.preview.occurrencesThisMonth
-                                    : "—"
-                                color: entryPopup.win.text
-                                font.family: entryPopup.win.mono
-                            }
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label {
-                                text: qsTr("Schedule")
-                                color: entryPopup.win.muted
-                                Layout.fillWidth: true
-                            }
-                            Label {
-                                text: entryPopup.preview.scheduleText || "—"
-                                color: entryPopup.win.text
-                                font.family: entryPopup.win.mono
-                            }
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label {
-                                text: qsTr("Planned")
-                                color: entryPopup.win.muted
-                                Layout.fillWidth: true
-                            }
-                            Label {
-                                text: entryFields.goalText ? qsTr("%1 min").arg(entryFields.goalText) : qsTr("None")
-                                color: entryPopup.win.text
-                                font.family: entryPopup.win.mono
-                            }
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label {
-                                text: qsTr("Project")
-                                color: entryPopup.win.muted
-                                Layout.fillWidth: true
-                            }
-                            Rectangle {
-                                visible: !!entryPopup.win.projectById(entryPopup.projectId)
-                                width: 10
-                                height: 10
-                                radius: 5
-                                color: entryPopup.win.projectColor(entryPopup.projectId)
-                            }
-                            Label {
-                                text: entryPopup.win.projectName(entryPopup.projectId) || qsTr("None")
-                                textFormat: Text.PlainText
-                                color: entryPopup.win.text
-                                font.family: entryPopup.win.mono
-                                elide: Text.ElideRight
-                                Layout.maximumWidth: 180
-                            }
-                        }
-                    }
-                }
-                ColumnLayout {
-                    visible: entryPopup.existingRoutine && !entryPopup.convertingRoutine
-                    Layout.fillWidth: true
-                    enabled: !entryPopup.saving
-                    Label {
-                        visible: !!entryPopup.endDay || entryPopup.endDayEdited
-                        Layout.fillWidth: true
-                        text: entryPopup.endDay
-                            ? (entryPopup.endDayEdited ? qsTr("Last day after saving · %1") : qsTr("Last day · %1"))
-                                .arg(entryPopup.win.shortDate(entryPopup.endDay))
-                            : qsTr("The routine will resume when saved.")
-                        textFormat: Text.PlainText
-                        color: entryPopup.win.muted
-                        wrapMode: Text.WordWrap
-                    }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        AppButton {
-                            objectName: "editorEndRoutine"
-                            win: entryPopup.win
-                            text: entryPopup.endDay ? qsTr("Change end date") : qsTr("End routine")
-                            onClicked: entryPopup.win.openRoutineEnd({
-                                id: entryPopup.item.id, title: entryFields.titleText,
-                                day: entryPopup.item.startDay, end_day: entryPopup.endDay
-                            }, day => entryPopup.setEndDay(day))
-                        }
-                        AppButton {
-                            visible: !!entryPopup.endDay
-                            win: entryPopup.win
-                            text: qsTr("Resume")
-                            onClicked: entryPopup.setEndDay("")
-                        }
-                    }
-                }
-                ChoiceChip {
-                    objectName: "editorOutcomeTest"
-                    visible: entryPopup.outcomeAllowed
-                    win: entryPopup.win
-                    implicitHeight: 34
-                    text: (entryPopup.outcomeTest ? "✓ " : "") + qsTr("Outcome test")
-                    selected: entryPopup.outcomeTest
-                    onClicked: entryPopup.outcomeTest = !entryPopup.outcomeTest
-                }
-                Label {
-                    visible: entryPopup.confirming && entryPopup.existingRoutine
-                    Layout.fillWidth: true
-                    text: qsTr("Choose End routine to stop future occurrences and keep the routine in Ended.")
-                    color: entryPopup.win.muted
-                    wrapMode: Text.WordWrap
-                }
-                AppButton {
-                    objectName: "routineResources"
-                    visible: entryPopup.win.page === 1 && !!entryPopup.item.id
-                    win: entryPopup.win
-                    text: qsTr("Notes, links & reminders")
-                    onClicked: entryPopup.win.openResources("item", entryPopup.item.id, entryPopup.item.title)
-                }
-                // Goals for an existing task; a new task has no id to scope one to.
-                ScrollView {
-                    visible: !!entryPopup.item.id
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.topMargin: 6
-                    contentWidth: availableWidth
-                    clip: true
-                    GoalsSection {
-                        width: parent.width
-                        win: entryPopup.win
-                        scopeKind: "item"
-                        taskMetrics: entryPopup.item.metrics ?? null
-                        scopeId: entryPopup.item.id ? String(entryPopup.item.id) : ""
-                    }
-                }
-                ScrollView {
-                    id: newResourcesScroll
-                    visible: !entryPopup.item.id
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    contentWidth: availableWidth
-                    clip: true
-                    ColumnLayout {
-                        width: newResourcesScroll.availableWidth
-                        NewTaskResources {
-                            id: attachments
-                            Layout.fillWidth: true
-                            win: entryPopup.win
-                            visible: !entryPopup.resourceRejected
-                            enabled: !entryPopup.pendingTask
-                        }
-                        Loader {
-                            Layout.fillWidth: true
-                            active: entryPopup.resourceRejected
-                            visible: active
-                            sourceComponent: ResourceForm {
-                                objectName: "rejectedAttachment"
-                                win: entryPopup.win
-                                submitLabel: qsTr("Save attachment")
-                                cancelLabel: qsTr("Skip attachment")
-                                Component.onCompleted: {
-                                    load(entryPopup.remaining[0].fields)
-                                    serverError = entryPopup.saveError
-                                }
-                                onSubmitted: fields => entryPopup.correctAttachment(fields)
-                                onCancelled: entryPopup.advanceAttachments()
-                            }
-                        }
-                    }
-                }
-                Label {
-                    visible: !!entryPopup.saveError && !entryPopup.resourceRejected
-                    Layout.fillWidth: true
-                    text: entryPopup.saveError
-                    textFormat: Text.PlainText
-                    color: entryPopup.win.text
-                    wrapMode: Text.Wrap
-                }
+            EntryFormSide {
+                id: side
+                form: entryPopup
+                fields: entryFields
             }
         }
     }

@@ -60,7 +60,7 @@ Popup {
     property string serverError: ""
     readonly property bool pauseMode: mode === "pause"
     readonly property bool needsMinutes: mode === "log" || (mode === "edit" && !tick)
-    readonly property int minutes: Number(minutesField.text || 0)
+    readonly property int minutes: Number(minutesBox.minutesField.text || 0)
     readonly property bool canSave: !waiting && !editingEntry && (!needsMinutes || minutes > 0)
 
     visible: win ? win.sessionPromptVisible : false
@@ -104,7 +104,7 @@ Popup {
         notesError = ""
         notesLoading = false
         ++notesRequest
-        addEditor.reset()
+        notesBox.addEditor.reset()
         operation = ""
         logDay = options.day || ""
         editVersion = options.version === undefined ? -1 : options.version
@@ -114,13 +114,13 @@ Popup {
         initialMinutes = options.minutes || 0
         if (mode === "pause" && maxMinutes > 0)
             initialMinutes = Math.max(1, Math.min(initialMinutes, maxMinutes))
-        minutesField.text = initialMinutes ? String(initialMinutes) : ""
+        minutesBox.minutesField.text = initialMinutes ? String(initialMinutes) : ""
         savedMainNote = options.note || ""
         noteField.text = savedMainNote
         win.sessionPromptVisible = true
         scroller.contentY = 0
         if (needsMinutes)
-            minutesField.forceActiveFocus()
+            minutesBox.minutesField.forceActiveFocus()
         if (mode === "edit" && notesPreview) requestNotes()
     }
 
@@ -164,9 +164,9 @@ Popup {
         stale = !!current.stale
         // Keep an untouched default valid. A typed correction stays visible
         // for the user to adjust if the new limit is lower.
-        if (initialMinutes > maxMinutes && minutesField.text === String(initialMinutes)) {
+        if (initialMinutes > maxMinutes && minutesBox.minutesField.text === String(initialMinutes)) {
             initialMinutes = maxMinutes
-            minutesField.text = String(initialMinutes)
+            minutesBox.minutesField.text = String(initialMinutes)
         }
     }
 
@@ -175,9 +175,9 @@ Popup {
         if (!canSave)
             return
         updateWorkedLimit()
-        if (pauseMode && minutesField.text !== "" && !minutesField.acceptableInput) {
+        if (pauseMode && minutesBox.minutesField.text !== "" && !minutesBox.minutesField.acceptableInput) {
             serverError = qsTr("Enter 1 to %1 minutes, or leave Worked empty.").arg(workedCap)
-            minutesField.forceActiveFocus()
+            minutesBox.minutesField.forceActiveFocus()
             return
         }
         operation = backend.newOperationId()
@@ -312,56 +312,11 @@ Popup {
                 }
             }
 
-            ColumnLayout {
+            PromptMinutes {
+                id: minutesBox
+                prompt: prompt
                 visible: prompt.pauseMode || prompt.needsMinutes
                 Layout.fillWidth: true
-                spacing: 8
-                Label {
-                    text: prompt.pauseMode ? qsTr("Worked") : qsTr("Minutes")
-                    color: prompt.win.muted
-                    font.pixelSize: 13
-                }
-                RowLayout {
-                    spacing: 8
-                    TextField {
-                        id: minutesField
-                        objectName: "sessionMinutesField"
-                        Layout.preferredWidth: 110
-                        placeholderText: prompt.pauseMode ? qsTr("min") : ""
-                        font.family: prompt.win.mono
-                        inputMethodHints: Qt.ImhDigitsOnly
-                        validator: IntValidator {
-                            bottom: 1
-                            top: prompt.pauseMode ? prompt.workedCap : 1440
-                        }
-                        onAccepted: prompt.save(false)
-                    }
-                    Repeater {
-                        model: prompt.pauseMode ? [5, 15, 30] : [15, 30, 45, 60, 90]
-                        ChoiceChip {
-                            required property int modelData
-                            objectName: prompt.pauseMode ? "subtractWorked" + modelData : ""
-                            win: prompt.win
-                            text: prompt.pauseMode ? qsTr("−%1").arg(modelData) : qsTr("%1 min").arg(modelData)
-                            selected: !prompt.pauseMode && prompt.minutes === modelData
-                            onClicked: {
-                                var current = minutesField.acceptableInput ? prompt.minutes : prompt.initialMinutes
-                                minutesField.text = String(prompt.pauseMode
-                                    ? Math.max(1, Math.min(prompt.workedCap, current - modelData)) : modelData)
-                            }
-                        }
-                    }
-                }
-                Label {
-                    objectName: "sessionStaleNote"
-                    visible: prompt.pauseMode && prompt.stale
-                    Layout.fillWidth: true
-                    text: qsTr("This timer ran past Sleep, so it stops there: at most %1 min.").arg(prompt.workedCap)
-                    textFormat: Text.PlainText
-                    color: prompt.win.muted
-                    font.pixelSize: 13
-                    wrapMode: Text.WordWrap
-                }
             }
 
             Label {
@@ -375,83 +330,8 @@ Popup {
 
             Repeater {
                 model: prompt.metrics
-                RowLayout {
-                    id: metricRow
-                    required property var modelData
-                    readonly property string metricId: String(modelData.metric_id)
-                    readonly property var current: prompt.values[metricId]
-                    Layout.fillWidth: true
-                    spacing: 10
-                    Label {
-                        Layout.preferredWidth: 150
-                        text: String(metricRow.modelData.name || "")
-                        textFormat: Text.PlainText
-                        color: prompt.win.text
-                        font.pixelSize: 15
-                        elide: Text.ElideRight
-                    }
-                    // scale: 1..max taps; tapping the chosen one clears it
-                    Flow {
-                        visible: metricRow.modelData.kind === "scale"
-                        Layout.fillWidth: true
-                        spacing: 6
-                        Repeater {
-                            model: metricRow.modelData.kind === "scale"
-                                ? Number(metricRow.modelData.scale_max || 5) : 0
-                            ChoiceChip {
-                                required property int index
-                                win: prompt.win
-                                implicitWidth: 46
-                                leftPadding: 0
-                                rightPadding: 0
-                                text: String(index + 1)
-                                selected: metricRow.current === index + 1
-                                onClicked: prompt.setValue(metricRow.metricId,
-                                    metricRow.current === index + 1 ? undefined : index + 1)
-                            }
-                        }
-                    }
-                    // count: a number with its unit
-                    TextField {
-                        objectName: metricRow.metricId === "distractions" ? "promptDistractions" : ""
-                        visible: metricRow.modelData.kind === "count"
-                        Layout.preferredWidth: 120
-                        text: metricRow.current === undefined ? "" : String(metricRow.current)
-                        placeholderText: metricRow.metricId === "distractions" ? "0" : ""
-                        font.family: prompt.win.mono
-                        inputMethodHints: Qt.ImhFormattedNumbersOnly
-                        validator: DoubleValidator { bottom: 0; decimals: 2 }
-                        onAccepted: prompt.save(false)
-                        onTextEdited: prompt.setValue(metricRow.metricId,
-                            text.trim() === "" ? undefined : Number(text))
-                    }
-                    Label {
-                        visible: metricRow.modelData.kind === "count" && !!metricRow.modelData.unit
-                        text: String(metricRow.modelData.unit || "")
-                        textFormat: Text.PlainText
-                        color: prompt.win.muted
-                    }
-                    // check: yes / no
-                    Row {
-                        visible: metricRow.modelData.kind === "check"
-                        spacing: 6
-                        ChoiceChip {
-                            win: prompt.win
-                            text: qsTr("Yes")
-                            selected: metricRow.current === 1
-                            onClicked: prompt.setValue(metricRow.metricId, metricRow.current === 1 ? undefined : 1)
-                        }
-                        ChoiceChip {
-                            win: prompt.win
-                            text: qsTr("No")
-                            selected: metricRow.current === 0
-                            onClicked: prompt.setValue(metricRow.metricId, metricRow.current === 0 ? undefined : 0)
-                        }
-                    }
-                    Item {
-                        visible: metricRow.modelData.kind !== "scale"
-                        Layout.fillWidth: true
-                    }
+                PromptMetricRow {
+                    owner: prompt
                 }
             }
 
@@ -476,68 +356,11 @@ Popup {
                 onEditingChanged: if (editing) prompt.revealEditor(this)
             }
 
-            ColumnLayout {
+            PromptTimedNotes {
+                id: notesBox
+                prompt: prompt
                 visible: (prompt.mode === "edit" || prompt.pauseMode) && !!prompt.sessionId
                 Layout.fillWidth: true
-                spacing: 8
-                RowLayout {
-                    Layout.fillWidth: true
-                    Label {
-                        Layout.fillWidth: true
-                        text: qsTr("Timed notes")
-                        color: prompt.win.muted
-                        font.pixelSize: 13
-                    }
-                    AppButton {
-                        objectName: "addTimedNote"
-                        visible: !prompt.pauseMode
-                        win: prompt.win
-                        text: qsTr("+ Add note")
-                        enabled: prompt.editVersion >= 0 && !prompt.waiting && !prompt.editingEntry && !prompt.notesLoading
-                        onClicked: {
-                            if (addEditor.begin("add", prompt.sessionId, null, prompt.editVersion))
-                                prompt.revealEditor(addEditor)
-                        }
-                    }
-                }
-                Repeater {
-                    model: prompt.notes
-                    InlineNote {
-                        id: entry
-                        required property var modelData
-                        win: prompt.win
-                        session: prompt.noteSession
-                        entry: modelData
-                        removable: true
-                        buttonName: "editTimedNote_" + modelData.id
-                        enabled: !prompt.waiting && !prompt.notesLoading
-                        onSaved: session => Qt.callLater(prompt.applyNoteChange, session)
-                        onEditingChanged: if (editing) prompt.revealEditor(entry)
-                    }
-                }
-                AppButton {
-                    objectName: "loadTimedNotes"
-                    visible: prompt.notesPreview
-                    enabled: !prompt.notesLoading && !prompt.editingEntry
-                    win: prompt.win
-                    text: prompt.notesLoading ? qsTr("Loading…") : qsTr("Load timed notes")
-                    onClicked: prompt.requestNotes()
-                }
-                Label {
-                    visible: !!prompt.notesError
-                    Layout.fillWidth: true
-                    text: prompt.notesError
-                    textFormat: Text.PlainText
-                    color: "#ef8068"
-                    wrapMode: Text.Wrap
-                }
-                NoteEditor {
-                    id: addEditor
-                    visible: !!draft
-                    Layout.fillWidth: true
-                    win: prompt.win
-                    onCompleted: session => Qt.callLater(prompt.applyNoteChange, session)
-                }
             }
 
             Label {
@@ -549,43 +372,10 @@ Popup {
                 wrapMode: Text.WordWrap
             }
 
-            RowLayout {
+            PromptActions {
+                prompt: prompt
                 visible: !prompt.editingEntry
                 Layout.fillWidth: true
-                spacing: 10
-                Item {
-                    Layout.fillWidth: true
-                }
-                AppButton {
-                    win: prompt.win
-                    text: qsTr("Cancel")
-                    enabled: !prompt.editingEntry && !prompt.waiting
-                    onClicked: prompt.cancel()
-                }
-                AppButton {
-                    objectName: "sessionSkipButton"
-                    visible: prompt.mode === "done"
-                    win: prompt.win
-                    enabled: !prompt.waiting
-                    text: qsTr("Skip")
-                    onClicked: prompt.save(true)
-                }
-                AppButton {
-                    objectName: "sessionSaveButton"
-                    win: prompt.win
-                    primary: true
-                    enabled: prompt.canSave
-                    text: prompt.mode === "done" ? qsTr("Done") : qsTr("Save")
-                    onClicked: prompt.save(false)
-                }
-                AppButton {
-                    objectName: "sessionSaveDoneButton"
-                    visible: prompt.pauseMode && prompt.itemId !== ""
-                    win: prompt.win
-                    enabled: prompt.canSave
-                    text: qsTr("Save & Done")
-                    onClicked: prompt.save(false, true)
-                }
             }
         }
     }

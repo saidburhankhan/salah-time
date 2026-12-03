@@ -207,75 +207,15 @@ ApplicationWindow {
         pendingToast = item || ({})
         backend.previewItem(item || ({}))
     }
-    property var activeNoteEditor: null
-    property int activeNotePage: 0
-    function claimNoteEditor(editor) {
-        if (activeNoteEditor && activeNoteEditor !== editor) {
-            if (activeNoteEditor.dirty) {
-                toast.show(qsTr("Unsaved note"))
-                if (!activeNoteEditor.visible && page !== activeNotePage)
-                    page = activeNotePage
-                activeNoteEditor.focusDraft()
-                return false
-            }
-            activeNoteEditor.cancel()
-        }
-        activeNoteEditor = editor
-        activeNotePage = page
-        return true
-    }
-    function releaseNoteEditor(editor) {
-        if (activeNoteEditor === editor) activeNoteEditor = null
-    }
-    function noteIsIn(scope) {
-        for (var item = activeNoteEditor; item; item = item.parent)
-            if (item === scope) return true
-        return false
-    }
-    function formAction(name) {
-        for (var item = activeFocusItem; item; item = item.parent) {
-            if (item.visible && item.enabled && typeof item[name] === "function") return item
-        }
-        return null
-    }
-    function submitForm() {
-        var form = formAction("submitForm")
-        if (form) form.submitForm()
-        else if (sessionPromptVisible) sessionPrompt.save(false)
-        else if (entryVisible) entryPopup.submitPrimary()
-        else if (quickVisible) quickPopup.submit()
-    }
-    function canSubmitForm() {
-        return formAction("submitForm") !== null || sessionPromptVisible || entryVisible || quickVisible
-    }
-    function closeTopOverlay() {
-        var form = formAction("cancelForm")
-        if (form) { form.cancelForm(); return true }
-        if (activeNoteEditor && !sessionPromptVisible && !entryVisible && !quickVisible && !helpVisible
-                && !scheduleDialog.visible && !routineEndDialog.visible && !resourceDrawer.opened) {
-            activeNoteEditor.cancel()
-            return true
-        }
-        if (scheduleDialog.visible) { if (!scheduleDialog.waitingId) scheduleDialog.close(); return true }
-        if (routineEndDialog.opened) {
-            if (!routineEndDialog.waiting) routineEndDialog.close()
-            return true
-        }
-        if (resourceDrawer.opened) { resourceDrawer.cancel(); return true }
-        if (sessionPromptVisible) { sessionPrompt.cancel(); return true }
-        if (entryVisible && entryPopup.saving) return true
-        if (entryVisible && entryPopup.confirming) { entryPopup.confirming = false; return true }
-        if (helpVisible) { helpVisible = false; return true }
-        if (entryVisible) { entryVisible = false; return true }
-        if (quickVisible) { quickVisible = false; return true }
-        if (dragging) { finishDrag(true); return true }
-        if (backlogDrag.active) { backlogDrag.finish(true); return true }
-        if (pages.reportsPage.visible && pages.reportsPage.clearSelection()) return true
-        if (pages.horizonsPage.visible && pages.horizonsPage.closeForm()) return true
-        if (pages.statisticsPage.visible && pages.statisticsPage.tab === "charts")
-            pages.statisticsPage.clearTrendHighlight()
-        return false
-    }
+    property alias activeNoteEditor: overlays.activeNoteEditor
+    property alias activeNotePage: overlays.activeNotePage
+    function claimNoteEditor(editor) { return overlays.claimNoteEditor(editor) }
+    function releaseNoteEditor(editor) { overlays.releaseNoteEditor(editor) }
+    function noteIsIn(scope) { return overlays.noteIsIn(scope) }
+    function formAction(name) { return overlays.formAction(name) }
+    function submitForm() { overlays.submitForm() }
+    function canSubmitForm() { return overlays.canSubmitForm() }
+    function closeTopOverlay() { return overlays.closeTopOverlay() }
     function joinedDetail(block, schedule) { return lookups.joinedDetail(block, schedule) }
     function calendarDate(offset) { return lookups.calendarDate(offset) }
     function monthStep(day, amount) { return lookups.monthStep(day, amount) }
@@ -380,6 +320,19 @@ ApplicationWindow {
     onActiveChanged: if (active) backend.reload()
     MainLookups { id: lookups }
     SessionActions { id: sessionActions; win: win }
+    MainOverlays {
+        id: overlays
+        win: win
+        sessionPrompt: sessionPrompt
+        entryPopup: entryPopup
+        quickPopup: quickPopup
+        scheduleDialog: scheduleDialog
+        routineEndDialog: routineEndDialog
+        resourceDrawer: resourceDrawer
+        backlogDrag: backlogDrag
+        pages: pages
+        toast: toast
+    }
 
     Component.onCompleted: backend.loadSettings()
 
