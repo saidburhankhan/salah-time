@@ -7,8 +7,12 @@ import "../reports/ReportText.js" as ReportText
 
 // One horizon on the Horizons page: where it stands (Day N of its length,
 // or when it starts), its outcome and next checkpoint, links to its reports
-// and to a due checkpoint review, its attached projects (each editable) and
-// an attach form; then Edit, move up / down, End or Reopen, and Delete.
+// and to a due checkpoint review, and its attached projects as a read-only
+// list; then move up / down, Edit, End or Reopen, and Delete. Edit switches
+// the whole card into edit mode: the horizon form plus every live project,
+// attached ones with Edit / Detach / Delete and the rest faded; clicking a
+// faded one opens its attach fields (type and optional first day) in place.
+// Save, Cancel or Edit again leave edit mode. An ended horizon attaches none.
 Pane {
     id: card
     property var win
@@ -24,11 +28,10 @@ Pane {
     readonly property var openMembers: members.filter(m => m.left_on === null || m.left_on === undefined)
     readonly property var leftMembers: members.filter(m => m.left_on !== null && m.left_on !== undefined)
     property bool editing: false
-    property bool attaching: false
     property bool showLeft: false
     property bool busy: false
     property string errorText: ""
-    // The attach form.
+    // The project whose attach fields are open (edit mode), or "".
     property string attachProjectId: ""
     property string attachKind: "growth"
     readonly property var kinds: [
@@ -44,18 +47,21 @@ Pane {
     padding: 18
     background: Card { win: card.win }
 
-    function startAttach() {
-        attachProjectId = attachChoices.length ? String(attachChoices[0].id) : ""
+    function startAttach(projectId) {
+        if (ended || busy) return
         attachKind = "growth"
-        joinedField.text = ""
         errorText = ""
-        attaching = true
+        attachProjectId = projectId
     }
-    function attach() {
+    function attach(joinedOn) {
         if (!attachProjectId) return
         errorText = ""
         busy = true
-        backend.attachProject(horizonId, attachProjectId, attachKind, joinedField.empty ? "" : joinedField.day)
+        backend.attachProject(horizonId, attachProjectId, attachKind, joinedOn)
+    }
+    onEditingChanged: {
+        attachProjectId = ""
+        if (!editing) errorText = ""
     }
     function settingsText() {
         var h = horizon
@@ -75,7 +81,7 @@ Pane {
         function onHorizonWriteFinished(kind, ok, message) {
             if (!card.busy || ["attach", "end", "remove", "horizon"].indexOf(kind) < 0) return
             card.busy = false
-            if (ok) card.attaching = false
+            if (ok) card.attachProjectId = ""
             else card.errorText = message
         }
     }
@@ -130,6 +136,7 @@ Pane {
                 win: card.win
                 implicitHeight: 32
                 text: qsTr("Edit")
+                primary: card.editing
                 onClicked: card.editing = !card.editing
             }
             AppButton {
@@ -248,72 +255,132 @@ Pane {
 
         Rectangle { Layout.fillWidth: true; Layout.topMargin: 4; height: 1; color: card.win.border }
 
-        RowLayout {
+        Label {
+            objectName: "horizonProjectsTitle_" + card.horizonId
             Layout.fillWidth: true
-            spacing: 10
-            Label {
-                text: card.openMembers.length
-                    ? qsTr("Projects (%1)").arg(card.openMembers.length) : qsTr("No project attached yet")
-                textFormat: Text.PlainText
-                color: card.win.muted
-                font.pixelSize: 13
-            }
-            Item { Layout.fillWidth: true }
-            AppButton {
-                objectName: "horizonAttach_" + card.horizonId
-                visible: !card.attaching && !card.ended
-                win: card.win
-                implicitHeight: 32
-                text: qsTr("Attach project…")
-                onClicked: card.startAttach()
-            }
+            text: card.editing
+                ? (card.ended ? qsTr("Projects: an ended horizon takes no new project")
+                              : card.attachChoices.length
+                                ? qsTr("Projects: click a faded one to attach it")
+                                : qsTr("Projects: every project is attached. Add projects in Settings → Projects."))
+                : card.openMembers.length
+                  ? qsTr("Projects (%1)").arg(card.openMembers.length) : qsTr("No project attached yet")
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: card.win.muted
+            font.pixelSize: 13
         }
         Repeater {
             model: card.openMembers
             AttachmentRow {
                 required property var modelData
                 win: card.win
+                readOnly: !card.editing
+                member: modelData
+                label: String((modelData.project || {}).name || "")
+                dotColor: (modelData.project || {}).color || card.win.muted
+            }
+        }
+        // Edit mode: every other live project, faded; a click attaches it.
+        Repeater {
+            model: card.editing ? card.attachChoices : []
+            CandidateRow {
+                required property var modelData
+                project: modelData
+            }
+        }
+
+        // Spans that left: collapsed under a toggle.
+        AppButton {
+            objectName: "horizonShowLeft_" + card.horizonId
+            visible: card.leftMembers.length > 0
+            win: card.win
+            implicitHeight: 30
+            text: (card.showLeft ? "▾ " : "▸ ") + qsTr("Left earlier (%1)").arg(card.leftMembers.length)
+            onClicked: card.showLeft = !card.showLeft
+        }
+        Repeater {
+            model: card.showLeft ? card.leftMembers : []
+            AttachmentRow {
+                required property var modelData
+                win: card.win
+                readOnly: !card.editing
                 member: modelData
                 label: String((modelData.project || {}).name || "")
                 dotColor: (modelData.project || {}).color || card.win.muted
             }
         }
 
-        // Attach: project, type and (optionally) the first attached day.
-        ColumnLayout {
-            visible: card.attaching
+        Label {
+            visible: card.errorText !== ""
             Layout.fillWidth: true
-            spacing: 8
-            Label {
-                text: qsTr("Attach a project: pick it, its type here and (optionally) its first day")
-                textFormat: Text.PlainText
-                color: card.win.muted
-                font.pixelSize: 12
+            text: card.errorText
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: "#b5574a"
+            font.pixelSize: 13
+        }
+    }
+
+    // A live project not attached here (edit mode): faded until clicked, then
+    // its type chips, optional first day and Attach / Cancel.
+    component CandidateRow: ColumnLayout {
+        id: candidate
+        property var project: ({})
+        readonly property string projectId: String(project.id || "")
+        readonly property bool open: card.attachProjectId === projectId
+        Layout.fillWidth: true
+        spacing: 8
+
+        AbstractButton {
+            id: pick
+            objectName: "horizonCandidate_" + card.horizonId + "_" + candidate.projectId
+            Layout.fillWidth: true
+            implicitHeight: 32
+            enabled: !card.ended && !card.busy && !candidate.open
+            hoverEnabled: true
+            opacity: candidate.open ? 1 : (pick.hovered && pick.enabled ? 0.7 : 0.38)
+            Accessible.name: qsTr("Attach %1").arg(String(candidate.project.name || ""))
+            onClicked: {
+                card.startAttach(candidate.projectId)
+                joinedField.text = ""
             }
-            Label {
-                visible: card.attachChoices.length === 0
-                text: qsTr("Every project is already attached. Add projects in Settings → Projects.")
-                textFormat: Text.PlainText
-                color: card.win.muted
-                font.pixelSize: 13
+            background: Rectangle {
+                radius: 6
+                color: pick.hovered && pick.enabled ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
             }
-            Flow {
-                Layout.fillWidth: true
-                spacing: 6
-                Repeater {
-                    model: card.attachChoices
-                    ChoiceChip {
-                        required property var modelData
-                        objectName: "horizonAttachProject_" + card.horizonId + "_" + modelData.id
-                        win: card.win
-                        implicitHeight: 32
-                        text: modelData.name
-                        dotColor: modelData.color || "transparent"
-                        selected: card.attachProjectId === String(modelData.id)
-                        onClicked: card.attachProjectId = String(modelData.id)
-                    }
+            contentItem: RowLayout {
+                spacing: 10
+                Rectangle {
+                    width: 10
+                    height: 10
+                    radius: 5
+                    color: candidate.project.color || card.win.muted
+                }
+                Label {
+                    text: String(candidate.project.name || "")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    Layout.maximumWidth: 260
+                    color: card.win.text
+                    font.pixelSize: 14
+                    font.weight: Font.Medium
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: candidate.open ? qsTr("attach as") : card.ended ? qsTr("not attached") : qsTr("not attached  ·  click to attach")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: card.win.muted
+                    font.pixelSize: 12
                 }
             }
+        }
+        ColumnLayout {
+            visible: candidate.open
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            spacing: 8
             RowLayout {
                 spacing: 6
                 Repeater {
@@ -342,46 +409,17 @@ Pane {
                     objectName: "horizonAttachSave_" + card.horizonId
                     win: card.win
                     primary: true
-                    enabled: !card.busy && card.attachProjectId !== "" && (joinedField.empty || joinedField.valid)
+                    enabled: !card.busy && !card.ended && (joinedField.empty || joinedField.valid)
                     text: qsTr("Attach")
-                    onClicked: card.attach()
+                    onClicked: card.attach(joinedField.empty ? "" : joinedField.day)
                 }
                 AppButton {
+                    objectName: "horizonAttachCancel_" + card.horizonId
                     win: card.win
                     text: qsTr("Cancel")
-                    onClicked: card.attaching = false
+                    onClicked: card.attachProjectId = ""
                 }
             }
-        }
-
-        // Spans that left: collapsed under a toggle.
-        AppButton {
-            objectName: "horizonShowLeft_" + card.horizonId
-            visible: card.leftMembers.length > 0
-            win: card.win
-            implicitHeight: 30
-            text: (card.showLeft ? "▾ " : "▸ ") + qsTr("Left earlier (%1)").arg(card.leftMembers.length)
-            onClicked: card.showLeft = !card.showLeft
-        }
-        Repeater {
-            model: card.showLeft ? card.leftMembers : []
-            AttachmentRow {
-                required property var modelData
-                win: card.win
-                member: modelData
-                label: String((modelData.project || {}).name || "")
-                dotColor: (modelData.project || {}).color || card.win.muted
-            }
-        }
-
-        Label {
-            visible: card.errorText !== ""
-            Layout.fillWidth: true
-            text: card.errorText
-            textFormat: Text.PlainText
-            wrapMode: Text.WordWrap
-            color: "#b5574a"
-            font.pixelSize: 13
         }
     }
 

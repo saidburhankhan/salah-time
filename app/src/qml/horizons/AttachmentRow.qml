@@ -8,6 +8,8 @@ import "../reports/ReportText.js" as ReportText
 // with Edit (type, joined on, left on), Detach (an open span leaves from
 // today) and Delete (behind a confirm). `label`/`dotColor` name the other
 // side: the project on the Horizons page, the horizon in the project editor.
+// `readOnly` (the Horizons page outside edit mode) shows the row without any
+// action.
 ColumnLayout {
     id: row
     property var win
@@ -16,6 +18,7 @@ ColumnLayout {
     property color dotColor: "transparent"
     readonly property string memberId: String(member.id || "")
     readonly property bool open: member.left_on === null || member.left_on === undefined
+    property bool readOnly: false
     property bool editing: false
     property bool saving: false
     property string errorText: ""
@@ -27,6 +30,7 @@ ColumnLayout {
     ]
     spacing: 6
     Layout.fillWidth: true
+    onReadOnlyChanged: if (readOnly) { editing = false; errorText = "" }
 
     function startEdit() {
         editKind = String(member.kind || "growth")
@@ -95,7 +99,7 @@ ColumnLayout {
         }
         AppButton {
             objectName: "attachmentEdit_" + row.memberId
-            visible: !row.editing
+            visible: !row.readOnly && !row.editing
             win: row.win
             implicitHeight: 32
             text: qsTr("Edit")
@@ -103,7 +107,7 @@ ColumnLayout {
         }
         AppButton {
             objectName: "attachmentDetach_" + row.memberId
-            visible: !row.editing && row.open
+            visible: !row.readOnly && !row.editing && row.open
             enabled: !row.saving
             win: row.win
             implicitHeight: 32
@@ -112,7 +116,7 @@ ColumnLayout {
         }
         AppButton {
             objectName: "attachmentDelete_" + row.memberId
-            visible: !row.editing
+            visible: !row.readOnly && !row.editing
             enabled: !row.saving
             win: row.win
             implicitHeight: 32
@@ -122,7 +126,7 @@ ColumnLayout {
     }
 
     ColumnLayout {
-        visible: row.editing
+        visible: row.editing && !row.readOnly
         Layout.fillWidth: true
         Layout.leftMargin: 20
         spacing: 8

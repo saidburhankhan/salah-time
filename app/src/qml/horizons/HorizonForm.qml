@@ -22,6 +22,8 @@ ColumnLayout {
 
     function reset() {
         var h = horizon || {}
+        // Read `horizon` directly: onHorizonChanged may run before `editing` updates.
+        var editing = !!horizon
         nameField.text = editing ? String(h.name || "") : ""
         startField.text = editing ? String(h.start_day || "") : backend.todayDay
         openEnded = editing ? (h.length_days === null || h.length_days === undefined) : false

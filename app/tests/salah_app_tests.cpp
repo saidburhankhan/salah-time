@@ -6718,8 +6718,10 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
     }
     // Many horizons: status/day summaries, horizon.list + horizon.get reads,
     // every horizon and attachment write with its params (only changed
-    // fields on edit), the Horizons page (cards, delete behind a confirm,
-    // attach), the project editor's attachments, and no excuse UI anywhere.
+    // fields on edit), the Horizons page (cards, delete behind a confirm, a
+    // read-only project list until Edit, then every project with faded ones
+    // attachable in place; an ended horizon attaches none), the project
+    // editor's attachments, and no excuse UI anywhere.
     static QJsonObject mutationOk(const QJsonObject &request) {
         return QJsonObject{{"revision", 7}, {"op_id", request.value("params").toObject().value("op_id")},
                            {"changed", emptyChanged()}};
@@ -6755,12 +6757,21 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
                                        {"members", QJsonArray{careerMember}}};
         const QJsonArray colours = rpcFixture("horizon_colours").value("result").toArray();
         const auto tracking = trackingHandler(state);
+        bool careerEnded = false;
+        const auto career = [&] {
+            QJsonObject view = careerView();
+            if (careerEnded) view["ended_on"] = "2031-05-30";
+            return view;
+        };
         daemon.setHandler([&](const QJsonObject &request, QLocalSocket *socket, FakeDaemon *server) {
             const QString method = request.value("method").toString();
             const QJsonObject params = request.value("params").toObject();
-            if (method == "horizon.list") server->respond(socket, request, QJsonArray{quranView, careerView()});
-            else if (method == "horizon.get")
-                server->respond(socket, request, params.value("id").toString() == "h2" ? careerDetail : quranDetail);
+            if (method == "horizon.list") server->respond(socket, request, QJsonArray{quranView, career()});
+            else if (method == "horizon.get") {
+                QJsonObject detail = careerDetail;
+                detail["horizon"] = career();
+                server->respond(socket, request, params.value("id").toString() == "h2" ? detail : quranDetail);
+            }
             else if (method == "horizon.colours") server->respond(socket, request, colours);
             else if (method.startsWith("horizon.") || method.startsWith("project.join") || method.startsWith("project.membership")
                      || method == "project.leave")
@@ -6934,18 +6945,47 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QTRY_VERIFY(firstShown(window, "horizonDeleteDialog_h2Confirm"));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonDeleteDialog_h2Confirm"), "clicked"));
         QTRY_COMPARE(requestCount(daemon, "horizon.remove"), removes + 1);
-        // Attach from the horizon: project picker plus type.
+        // View mode: attached projects as a read-only list, no attachment actions.
+        QTRY_VERIFY(firstShown(window, "attachmentLabel_m2"));
+        QVERIFY(firstShown(window, "attachmentLabel_m2")->property("text").toString().startsWith("Quran"));
+        for (const char *hidden : {"attachmentEdit_m2", "attachmentDetach_m2", "attachmentDelete_m2", "horizonAttach_h2",
+                                   "horizonCandidate_h2_study", "horizonAttachSave_h2", "horizonFormName"})
+            QVERIFY2(!firstShown(window, hidden), hidden);
+        QVERIFY(hasVisualText(window, "Projects (1)"));
+        // Edit: the horizon form plus every live project; attached ones keep
+        // their actions, the others are faded and attach in place.
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_h2"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "horizonFormName"));
+        QCOMPARE(firstShown(window, "horizonFormName")->property("text").toString(), QString("Career season"));
+        for (const char *shown : {"attachmentEdit_m2", "attachmentDetach_m2", "attachmentDelete_m2", "horizonCandidate_h2_study"})
+            QVERIFY2(firstShown(window, shown), shown);
+        QVERIFY(!firstShown(window, "horizonCandidate_h2_quran"));   // already attached here
+        QVERIFY(firstShown(window, "horizonCandidate_h2_study")->property("opacity").toDouble() < 0.5);
+        QTRY_VERIFY(firstShown(window, "horizonCandidate_h2_study")->property("enabled").toBool());   // once the delete answered
+        QVERIFY(!firstShown(window, "horizonAttachSave_h2"));
+        QVERIFY(!firstShown(window, "attachmentEdit_<id:2>"));   // the other card stays in view mode
+        // Clicking a faded project opens its type and first day; Cancel closes them.
         const int joins = requestCount(daemon, "project.join");
-        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonAttach_h2"), "clicked"));
-        QTRY_VERIFY(firstShown(window, "horizonAttachProject_h2_study"));
-        QVERIFY(!firstShown(window, "horizonAttachProject_h2_quran"));   // already attached here
-        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonAttachProject_h2_study"), "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonCandidate_h2_study"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "horizonAttachSave_h2"));
+        QCOMPARE(firstShown(window, "horizonCandidate_h2_study")->property("opacity").toDouble(), 1.0);
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonAttachCancel_h2"), "clicked"));
+        QTRY_VERIFY(!firstShown(window, "horizonAttachSave_h2"));
+        QVERIFY(firstShown(window, "horizonCandidate_h2_study"));
+        QCOMPARE(requestCount(daemon, "project.join"), joins);
+        // Attach with a type and a first day.
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonCandidate_h2_study"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "horizonAttachSave_h2"));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonAttachKind_h2_process"), "clicked"));
+        firstShown(window, "horizonAttachFrom_h2")->setProperty("text", "2031-05-25");
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonAttachSave_h2"), "clicked"));
         QTRY_COMPARE(requestCount(daemon, "project.join"), joins + 1);
         params = lastRequest(daemon, "project.join").value("params").toObject();
+        QCOMPARE(params.value("horizon_id").toString(), QString("h2"));
         QCOMPARE(params.value("project_id").toString(), QString("study"));
         QCOMPARE(params.value("kind").toString(), QString("process"));
+        QCOMPARE(params.value("joined_on").toString(), QString("2031-05-25"));
+        QTRY_VERIFY(!firstShown(window, "horizonAttachSave_h2"));
         // Detach asks first too.
         const int leaves = requestCount(daemon, "project.leave");
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "attachmentDetach_m2"), "clicked"));
@@ -6953,11 +6993,38 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "attachmentDetachDialog_m2Confirm"), "clicked"));
         QTRY_COMPARE(requestCount(daemon, "project.leave"), leaves + 1);
         QCOMPARE(lastRequest(daemon, "project.leave").value("params").toObject().value("id").toString(), QString("m2"));
+        // Cancel leaves edit mode; Edit pressed twice does too.
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonFormCancel"), "clicked"));
+        QTRY_VERIFY(!firstShown(window, "horizonFormName"));
+        for (const char *hidden : {"attachmentEdit_m2", "attachmentDetach_m2", "horizonCandidate_h2_study"})
+            QVERIFY2(!firstShown(window, hidden), hidden);
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_h2"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "horizonCandidate_h2_study"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_h2"), "clicked"));
+        QTRY_VERIFY(!firstShown(window, "horizonCandidate_h2_study"));
+        QVERIFY(!firstShown(window, "attachmentDelete_m2"));
         // Links to the horizon's report and checkpoint review.
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonBlockReport_h2"), "clicked"));
         QCOMPARE(root->property("page").toInt(), 10);
         QCOMPARE(findByName(root.data(), "reportsPage")->property("tab").toString(), QString("block"));
         QTRY_COMPARE(backend.reportHorizonId(), QString("h2"));
+
+        // An ended horizon edits the same way, but its faded projects attach none.
+        careerEnded = true;
+        backend.loadHorizons();
+        QMetaObject::invokeMethod(root.data(), "showPage", Q_ARG(QVariant, QVariant("horizons")));
+        QTRY_VERIFY(firstShown(window, "horizonsShowEnded"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonsShowEnded"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "horizonReopen_h2"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_h2"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "horizonCandidate_h2_study"));
+        QVERIFY(!firstShown(window, "horizonCandidate_h2_study")->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonCandidate_h2_study"), "clicked"));
+        QVERIFY(!firstShown(window, "horizonAttachSave_h2"));
+        QVERIFY(firstShown(window, "attachmentEdit_m2"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_h2"), "clicked"));
+        QTRY_VERIFY(!firstShown(window, "horizonCandidate_h2_study"));
+        const int joinsEnded = requestCount(daemon, "project.join");
 
         // The project editor lists the project's horizons with their actions.
         QMetaObject::invokeMethod(root.data(), "openSettings", Q_ARG(QVariant, QVariant("projects")));
@@ -6975,7 +7042,8 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QVERIFY(!firstShown(window, "projectAttachChoice_h2"));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "projectAttachKind_maintenance"), "clicked"));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "projectAttachSave"), "clicked"));
-        QTRY_COMPARE(requestCount(daemon, "project.join"), joins + 2);
+        QTRY_COMPARE(requestCount(daemon, "project.join"), joinsEnded + 1);
+        QCOMPARE(joinsEnded, joins + 1);
         params = lastRequest(daemon, "project.join").value("params").toObject();
         QCOMPARE(params.value("horizon_id").toString(), QString("<id:1>"));
         QCOMPARE(params.value("project_id").toString(), QString("quran"));
