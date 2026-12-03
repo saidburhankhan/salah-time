@@ -36,7 +36,7 @@ ColumnLayout {
     }
     function tint(cp) {
         var s = cpState(cp)
-        return s === "decided" ? "#6c9a64" : s === "reached" ? "#c49a45" : track.win.muted
+        return s === "decided" ? track.win.stateGreen : s === "reached" ? track.win.stateYellow : track.win.muted
     }
 
     Item {

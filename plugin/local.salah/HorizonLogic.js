@@ -6,9 +6,6 @@
 // day goal (floor / standard and state). Pure logic: QML passes already
 // translated strings and renders the result.
 
-// Muted tints for the dark surface (GoalLogic's palette). None and paused
-// stay neutral ("").
-var TINTS = { red: "#b5574a", yellow: "#c49a45", green: "#6c9a64", over: "#6a8fb3" }
 // The panel lists at most this many horizons, then "+n more".
 var MAX_LINES = 3
 
@@ -25,12 +22,12 @@ function list(rows) {
   return Array.prototype.slice.call(rows)
 }
 
-// A day's tint: its colour, or the over tint when a green day went over a
-// ceiling (over counts as green and raises a flag).
-function dayTint(colour, over) {
+// A day's state for GoalLogic.stateTint (the one palette): its colour, or
+// "over" when a green day went over a ceiling; "" for no colour.
+function dayState(colour, over) {
   var key = text(colour)
-  if (key === "green" && over === true) return TINTS.over
-  return TINTS.hasOwnProperty(key) ? TINTS[key] : ""
+  if (key === "green" && over === true) return "over"
+  return ["red", "yellow", "green"].indexOf(key) >= 0 ? key : ""
 }
 
 // The live horizons (status `horizons`, not ended), in position order.
@@ -52,13 +49,13 @@ function firstRunning(status) {
 }
 
 // The bar's compact mark beside the countdown: "D12" of the first running
-// horizon and the day's tint. Nothing when no horizon runs today.
+// horizon and the day's state. Nothing when no horizon runs today.
 function barMark(status, strings) {
   var horizon = firstRunning(status)
   if (!horizon) return null
   return {
     text: text(strings && strings.dayShort ? strings.dayShort : "D%1").replace("%1", String(number(horizon.day))),
-    tint: dayTint(status.day_colour, status.day_over),
+    state: dayState(status.day_colour, status.day_over),
     horizonId: text(horizon.id)
   }
 }
@@ -120,7 +117,7 @@ function summary(status, strings) {
     line: parts.join(" · "),
     lines: lines,
     more: extra > 0 ? text(s.more).replace("%1", String(extra)) : "",
-    tint: started ? dayTint(status.day_colour, status.day_over) : "",
+    state: started ? dayState(status.day_colour, status.day_over) : "",
     // Checkpoints waiting for the checkpoint review (0 when none).
     due: Math.max(0, Math.floor(number(status.checkpoints_due) || 0))
   }
@@ -140,7 +137,7 @@ function trimmed(value) {
 }
 
 // The day goal of a planned routine (`item_id` scope): minutes goals first.
-// Returns {text, state, tint} or null. Its standard is already the row's
+// Returns {text, state} or null. Its standard is already the row's
 // planned minutes; the text shows floor / standard ("15 / 60"), the standard
 // alone without a floor, or "≤ 30" for an at-most goal.
 function routineGoal(goals, itemId, strings) {
@@ -163,5 +160,5 @@ function routineGoal(goals, itemId, strings) {
   var progress = goal.progress || {}
   var state = goal.paused === true ? "paused" : text(progress.state)
   if (["red", "yellow", "green", "over", "none", "paused"].indexOf(state) < 0) state = "none"
-  return { text: body, state: state, tint: TINTS.hasOwnProperty(state) ? TINTS[state] : "" }
+  return { text: body, state: state }
 }

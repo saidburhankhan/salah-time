@@ -20,9 +20,9 @@ Item {
         visible: bar.total > 0
         Repeater {
             model: [
-                { n: Number(bar.adherence.green || 0), tint: "#6c9a64" },
-                { n: Number(bar.adherence.yellow || 0), tint: "#c49a45" },
-                { n: Number(bar.adherence.red || 0), tint: "#b5574a" }
+                { n: Number(bar.adherence.green || 0), tint: bar.win.stateGreen },
+                { n: Number(bar.adherence.yellow || 0), tint: bar.win.stateYellow },
+                { n: Number(bar.adherence.red || 0), tint: bar.win.stateRed }
             ]
             Rectangle {
                 required property var modelData

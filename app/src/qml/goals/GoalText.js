@@ -51,7 +51,7 @@ function state(goal, row) {
 // A period that reached its target: green, or over the ceiling.
 function reached(s) { return s === "green" || s === "over" }
 
-// 0..1 fill of the progress bar; an at-most goal fills towards its ceiling
+// 0..1 fill of the progress track (the server sends no fraction); an at-most goal fills towards its ceiling
 // (or its target without one), an at-least goal towards its target.
 function ratio(goal) {
     var progress = goal.progress || {}
@@ -60,18 +60,6 @@ function ratio(goal) {
     if (progress.value === null || progress.value === undefined || isNaN(value) || !(limit > 0))
         return 0
     return Math.max(0, Math.min(1, value / limit))
-}
-
-// Muted tints for the dark surface, one per state; none and paused are
-// neutral (`fallback`, the caller's muted colour).
-function stateTint(s, fallback) {
-    switch (s) {
-    case "green": return "#6c9a64"
-    case "yellow": return "#c49a45"
-    case "red": return "#b5574a"
-    case "over": return "#6a8fb3"
-    default: return fallback
-    }
 }
 
 function stateText(s) {

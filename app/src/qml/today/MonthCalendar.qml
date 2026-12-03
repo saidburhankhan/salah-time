@@ -17,7 +17,7 @@ Card {
     Component.onCompleted: if (rangeFrom !== "") backend.loadDayColours(rangeFrom, rangeTo)
     function dayTint(mark) {
         if (!mark || !mark.colour) return "transparent"
-        return GoalText.stateTint(mark.colour === "green" && mark.over ? "over" : mark.colour, "transparent")
+        return win.dayTint(mark.colour, mark.over, "transparent")
     }
     ColumnLayout {
         anchors.fill: parent

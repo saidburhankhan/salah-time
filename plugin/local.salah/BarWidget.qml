@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "CreationLogic.js" as CreationLogic
 import "DragLogic.js" as DragLogic
+import "GoalLogic.js" as GoalLogic
 import "HorizonLogic.js" as HorizonLogic
 import "ResourceLogic.js" as ResourceLogic
 import "ReviewLogic.js" as ReviewLogic
@@ -847,7 +848,7 @@ BarWidget {
     width: size
     height: size
     radius: size / 2
-    color: root.horizonMark && root.horizonMark.tint !== "" ? root.horizonMark.tint : root.mutedForeground
+    color: (root.horizonMark ? GoalLogic.stateTint(root.horizonMark.state) : "") || root.mutedForeground
     x: Math.round(button.x + (button.width - button.labelWidth) / 2 + horizonPrefixMetrics.advanceWidth
       + (barGapMetrics.advanceWidth - size) / 2)
     y: Math.round((button.height - size) / 2)
@@ -1056,7 +1057,7 @@ BarWidget {
             var routineGoal = HorizonLogic.routineGoal(status.goals, item.itemId, {
               tiers: strings.t("goal.routineTiers"), atMost: strings.t("goal.routineAtMost") })
             item.goalText = routineGoal ? routineGoal.text : ""
-            item.goalTint = routineGoal ? routineGoal.tint : ""
+            item.goalTint = routineGoal ? GoalLogic.stateTint(routineGoal.state) : ""
             item.scheduleText = String(source.schedule_text || "")
             item.nextOccurrence = source.next_occurrence ? String(source.next_occurrence) : ""
             item.carried = source.carried === true

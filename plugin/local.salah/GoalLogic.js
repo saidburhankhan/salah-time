@@ -63,8 +63,12 @@ function chipFor(goal, ctx) {
   var target = number(goal.target)
   var value = number(progress.value)
   var atMost = goal.direction === "at_most"
+  // Fill: value over the ceiling for an at-most goal that has one, else over the target
+  // (the same rule as the app's goal row; the server sends no fraction).
+  var ceiling = number(goal.ceiling)
+  var limit = atMost && ceiling !== null && ceiling > 0 ? ceiling : target
   var fraction = 0
-  if (value !== null && target !== null && target > 0) fraction = Math.min(1, Math.max(0, value / target))
+  if (value !== null && limit !== null && limit > 0) fraction = Math.min(1, Math.max(0, value / limit))
 
   // What the goal counts is the server's Counts text ("Counts: Quran").
   var counts = text(goal.counts_text)

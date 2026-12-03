@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 
 // A neutral segmented control: one choice among a few (a report range, the
-// bar size). The selected segment is a subtle raised surface, never the
+// bucket size). The selected segment is a subtle raised surface, never the
 // accent (docs/design.md). `model`: [{ id, name, enabled }]; each segment is
 // named `namePrefix + id` and has `selected`.
 Rectangle {

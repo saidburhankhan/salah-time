@@ -18,7 +18,6 @@
         <file alias="qml/reports/AdherenceBar.qml">qml/reports/AdherenceBar.qml</file>
         <file alias="qml/reports/ColourDot.qml">qml/reports/ColourDot.qml</file>
         <file alias="qml/reports/GoalMeter.qml">qml/reports/GoalMeter.qml</file>
-        <file alias="qml/reports/GoalLine.qml">qml/reports/GoalLine.qml</file>
         <file alias="qml/reports/ReportSection.qml">qml/reports/ReportSection.qml</file>
         <file alias="qml/reports/TestList.qml">qml/reports/TestList.qml</file>
         <file alias="qml/reports/CheckpointTrack.qml">qml/reports/CheckpointTrack.qml</file>

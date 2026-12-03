@@ -160,7 +160,7 @@ ColumnLayout {
     function showByName(choice) {
         return choice === "hour" ? qsTr("Hour") : choice === "day" ? qsTr("Day") : choice === "week" ? qsTr("Week") : qsTr("Month")
     }
-    function tint(colour, over) { return colour ? ReportText.dayTint(colour, over, win.muted) : "#4a4740" }
+    function tint(colour, over) { return colour ? win.dayTint(colour, over, win.muted) : "#4a4740" }
     function shortDay(iso) { return Qt.locale("en_US").toString(new Date(String(iso) + "T00:00:00"), "d MMM") }
     // A bucket's server label, "*" when the range cuts it.
     function barLabel(row) { return String(row.label || "") + (row.partial ? "*" : "") }
@@ -342,7 +342,7 @@ ColumnLayout {
             onClicked: view.anchor = ""
         }
         Item { Layout.fillWidth: true }
-        // Show by: the bar size, only the sizes this range allows.
+        // Show by: the bucket size, only the sizes this range allows.
         Label {
             text: qsTr("Show by")
             color: view.win.muted
@@ -511,7 +511,7 @@ ColumnLayout {
                         row.target === null || row.target === undefined ? "—" : view.win.formatMinutes(Math.round(row.target))]
             }
         }
-        // The selected bar: its goals against their tiers, its sessions (a
+        // The selected point: its goals against their tiers, its sessions (a
         // day) and its hour of day.
         Rectangle {
             id: details
@@ -684,7 +684,7 @@ ColumnLayout {
                     })
                     targets: rows.map(p => p.target === null || p.target === undefined ? null : Number(p.target))
                     floors: rows.map(p => p.floor === null || p.floor === undefined ? null : Number(p.floor))
-                    pointColours: rows.map(p => GoalText.stateTint(p.state, String(view.win.muted)))
+                    pointColours: rows.map(p => view.win.stateTint(p.state, String(view.win.muted)))
                     summaryText: own.length === 0 ? qsTr("no period yet")
                         : rows.length === 1 ? qsTr("1 period so far (%1)").arg(view.spanText(rows[0].from, rows[0].to))
                         : qsTr("%1 of %2 reached").arg(reached).arg(own.length)

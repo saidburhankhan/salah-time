@@ -16,14 +16,14 @@ ReportSection {
     id: card
     objectName: "todayDayReport"
     readonly property string day: backend.selectedDay
-    readonly property var report: backend.horizonReports.day || null
+    readonly property var report: backend.dayReport.day ? backend.dayReport : null
     // The report is for the selected day once it arrives.
     readonly property bool current: !!report && String(report.day || "") === day
     readonly property var running: current ? (report.horizons || []).filter(h => h.running) : []
     title: qsTr("Day report")
     detail: day ? win.dateLabel(day) : ""
 
-    function load() { if (card.visible && card.day) backend.loadHorizonReport("day", card.day) }
+    function load() { if (card.visible && card.day) backend.loadDayReport(card.day) }
     onDayChanged: load()
     onVisibleChanged: load()
     Component.onCompleted: load()
@@ -116,7 +116,7 @@ ReportSection {
                             text: GoalText.progressAmount(card.win, goalRow.modelData, goalRow.modelData.progress || {})
                                 + " / " + GoalText.amount(card.win, goalRow.modelData, goalRow.modelData.target)
                             textFormat: Text.PlainText
-                            color: GoalText.stateTint(goalRow.goalState, card.win.muted)
+                            color: card.win.stateTint(goalRow.goalState, card.win.muted)
                             font.pixelSize: 12
                             font.features: { "tnum": 1 }
                         }
@@ -158,7 +158,7 @@ ReportSection {
                            points: hours.map(h => ({ day: String(h.hour), value: Number(h.minutes || 0) })) })
                 // An hour with work in the horizon's day colour; empty hours neutral.
                 pointColours: hours.map(h => Number(h.minutes) > 0
-                    ? ReportText.dayTint(block.modelData.colour, block.modelData.over, card.win.neutralMark) : card.win.neutralMark)
+                    ? card.win.dayTint(block.modelData.colour, block.modelData.over, card.win.neutralMark) : card.win.neutralMark)
                 showSummary: false
                 axisFormat: v => card.win.durationText(Math.round(v))
                 xLabelOf: (p, index) => index % 6 === 0 ? String(p.day).padStart(2, "0") : ""

@@ -164,7 +164,7 @@ ColumnLayout {
         text: qsTr("Choose what this goal counts, or turn on All work.")
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
-        color: "#c49a45"
+        color: editor.win.stateYellow
         font.pixelSize: 12
     }
     ScopePicker {

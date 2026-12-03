@@ -355,7 +355,7 @@ ColumnLayout {
                                    points: rows.map(r => ({ day: r.from, value: r.value === null || r.value === undefined ? null : Number(r.value) })) })
                         targets: rows.map(r => r.target === null || r.target === undefined ? null : Number(r.target))
                         floors: rows.map(r => r.floor === null || r.floor === undefined ? null : Number(r.floor))
-                        pointColours: rows.map(r => GoalText.stateTint(r.state, String(detail.win.muted)))
+                        pointColours: rows.map(r => detail.win.stateTint(r.state, String(detail.win.muted)))
                         summaryText: qsTr("%1 of %2 reached").arg(rows.filter(r => GoalText.reached(r.state)).length).arg(rows.length)
                         labelOf: p => detail.win.shortDate(p.day)
                         axisFormat: goalEntry.modelData.metric_id ? null : (v => detail.minutesText(v))
@@ -430,7 +430,7 @@ ColumnLayout {
                 readonly property var rows: detail.recentRows
                 series: ({ name: "", unit: "min", rollup: "sum",
                            points: rows.map(p => ({ day: p.from, value: p.from > backend.todayDay ? null : Number(p.minutes || 0) })) })
-                pointColours: rows.map(p => p.colour ? ReportText.dayTint(p.colour, p.over, detail.win.muted) : "#4a4740")
+                pointColours: rows.map(p => p.colour ? detail.win.dayTint(p.colour, p.over, detail.win.muted) : "#4a4740")
                 targets: rows.map(p => p.target === null || p.target === undefined ? null : Number(p.target))
                 floors: rows.map(p => p.floor === null || p.floor === undefined ? null : Number(p.floor))
                 showSummary: false

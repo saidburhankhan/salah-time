@@ -4,20 +4,6 @@
 // Pure helpers: `win` is Main.qml (durations, dates); nothing here talks to
 // the backend.
 
-var MUTED = "#8f8a80"
-
-// A day's or project's tint: red / yellow / green, the over tint when a green
-// day went over a ceiling, and none for no colour.
-function dayTint(colour, over, fallback) {
-    var muted = fallback || MUTED
-    switch (String(colour || "")) {
-    case "green": return over === true ? "#6a8fb3" : "#6c9a64"
-    case "yellow": return "#c49a45"
-    case "red": return "#b5574a"
-    default: return muted
-    }
-}
-
 function kindText(kind) {
     switch (String(kind || "")) {
     case "growth": return qsTr("Growth")
@@ -64,18 +50,6 @@ function percent(value) {
     if (value === null || value === undefined || isNaN(Number(value)))
         return "—"
     return String(Math.round(Number(value) * 10) / 10) + "%"
-}
-
-// "2 red · 1 yellow · 3 green" over a ColourCounts; zero counts are left out.
-function countsText(counts) {
-    var c = counts || {}
-    var parts = []
-    if (c.green) parts.push(qsTr("%1 green").arg(c.green))
-    if (c.yellow) parts.push(qsTr("%1 yellow").arg(c.yellow))
-    if (c.red) parts.push(qsTr("%1 red").arg(c.red))
-    if (c.over) parts.push(qsTr("%1 over").arg(c.over))
-    if (c.none) parts.push(qsTr("%1 without goal").arg(c.none))
-    return parts.length ? parts.join("  ·  ") : qsTr("No days yet")
 }
 
 // "3 green · 1 yellow · 2 red" over a goal's StateCounts (its scored

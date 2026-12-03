@@ -31,7 +31,7 @@ Card {
     }
     function tint() {
         if (!summary.colour) return win.muted
-        return GoalText.stateTint(summary.colour === "green" && summary.over ? "over" : summary.colour, win.muted)
+        return win.dayTint(summary.colour, summary.over, win.muted)
     }
     function dayText(h) {
         if (h.day === null || h.day === undefined)

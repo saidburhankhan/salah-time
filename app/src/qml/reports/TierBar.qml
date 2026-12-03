@@ -35,7 +35,7 @@ Item {
         width: bar.offset(bar.value)
         height: 6
         radius: 3
-        color: bar.goal ? GoalText.stateTint(bar.goalState, bar.win.muted) : "#7d786e"
+        color: bar.goal ? bar.win.stateTint(bar.goalState, bar.win.muted) : "#7d786e"
         opacity: bar.goal && (bar.goalState === "none" || bar.goalState === "paused") ? 0.5 : 1
     }
     Rectangle {

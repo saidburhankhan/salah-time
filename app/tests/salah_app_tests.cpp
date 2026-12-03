@@ -6693,8 +6693,6 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         backend.addGoal({{"horizon_id", "h1"}, {"period", "day"}, {"target", 10}, {"item_id", "dhikr"}});
         QTRY_COMPARE_WITH_TIMEOUT(requestCount(daemon, "goal.add"), 4, 3000);
         QCOMPARE(lastRequest(daemon, "goal.add").value("params").toObject().value("item_id").toString(), QString("dhikr"));
-        // A target of zero never reaches the daemon.
-        backend.addGoal({{"horizon_id", "h1"}, {"period", "day"}, {"target", 0}});
         // Counts and Except lists: include entries (targets or scope entries),
         // an explicit empty exclude is sent as [].
         backend.addGoal({{"horizon_id", "h1"}, {"period", "day"}, {"target", 45},
@@ -6725,7 +6723,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QVERIFY(!params.contains("floor") && !params.contains("ceiling"));
         QCOMPARE(params.value("expected_version").toInt(), 1);
         QVERIFY(params.contains("op_id"));
-        // goal.edit sends the whole tier; an out-of-order tier never leaves.
+        // goal.edit sends the whole tier.
         const int editsBefore = requestCount(daemon, "goal.edit");
         backend.editGoal("g1", {{"floor", 20}, {"target", 55}, {"ceiling", 90}});
         QTRY_COMPARE_WITH_TIMEOUT(requestCount(daemon, "goal.edit"), editsBefore + 1, 3000);
@@ -6735,7 +6733,8 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QCOMPARE(params.value("ceiling").toDouble(), 90.0);
         backend.editGoal("g1", {{"floor", 60}, {"target", 55}});
         backend.editGoal("g1", {{"target", 55}, {"ceiling", 40}});
-        QCOMPARE(requestCount(daemon, "goal.edit"), editsBefore + 1);
+        // The server judges the tier: both reach it as typed.
+        QTRY_COMPARE_WITH_TIMEOUT(requestCount(daemon, "goal.edit"), editsBefore + 3, 3000);
         // A minutes goal may be at_most (no floor is sent) and monthly.
         backend.addGoal({{"horizon_id", "h1"}, {"period", "month"}, {"target", 120}, {"floor", 30}, {"ceiling", 180},
                          {"direction", "at_most"}});
@@ -6756,10 +6755,10 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         // A kind-only edit sends no tier; "" clears it.
         backend.editGoal("g1", {{"kind", "growth"}});
         backend.editGoal("g1", {{"kind", ""}});
-        QTRY_COMPARE_WITH_TIMEOUT(requestCount(daemon, "goal.edit"), editsBefore + 3, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(requestCount(daemon, "goal.edit"), editsBefore + 5, 3000);
         params = lastRequest(daemon, "goal.edit").value("params").toObject();
         QVERIFY(params.contains("kind") && params.value("kind").isNull() && !params.contains("target"));
-        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 19, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 18, 3000);
         QVERIFY(finished.at(2).at(0).toBool());
         // Every write reloads the list.
         QTRY_VERIFY_WITH_TIMEOUT(requestCount(daemon, "goals.list") > listsBefore, 3000);
@@ -7559,14 +7558,13 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         waitForBackendIdle(backend);
         QCOMPARE(backend.statusHorizon().value("checkpoints_due").toInt(), 2);
         // report.day only (Today's day report): the asked day, nothing for a malformed one.
-        backend.loadHorizonReports();
-        QTRY_COMPARE(backend.horizonReports().size(), 1);
+        backend.loadDayReport();
+        QTRY_VERIFY(!backend.dayReport().isEmpty());
         QCOMPARE(lastRequest(daemon, "report.day").value("params").toObject(), QJsonObject{});
-        backend.loadHorizonReport("day", "2031-05-13");
+        backend.loadDayReport("2031-05-13");
         QTRY_COMPARE(lastRequest(daemon, "report.day").value("params").toObject(), (QJsonObject{{"day", "2031-05-13"}}));
         const int days = requestCount(daemon, "report.day");
-        backend.loadHorizonReport("day", "14 May");
-        backend.loadHorizonReport("week", "2031-05-12");
+        backend.loadDayReport("14 May");
         QCOMPARE(requestCount(daemon, "report.day"), days);
         for (const char *gone : {"report.week", "report.month", "report.block", "report.horizon"})
             QCOMPARE(requestCount(daemon, gone), 0);
@@ -7607,7 +7605,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
                                     QVariantMap{{"goal_id", "<id:7>"}, {"decision", "end"}}};
         // Refused locally: no horizon, a horizon decision as a goal's, a
         // duplicate goal, a final checkpoint without the horizon decision, a
-        // bad renew length, an adjusted tier out of order or without a target.
+        // bad renew length. Tiers are the server's to judge.
         backend.saveCheckpointReview({{"checkpoint", 40}, {"decisions", keepBoth}});
         backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40},
                                       {"decisions", QVariantList{QVariantMap{{"goal_id", "<id:6>"}, {"decision", "renew"}}}}});
@@ -7616,13 +7614,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40}, {"final", true}, {"decisions", keepBoth}});
         backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40}, {"final", true}, {"decisions", keepBoth},
                                       {"horizon_decision", "renew"}, {"renew_length_days", "0"}});
-        backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40},
-                                      {"decisions", QVariantList{QVariantMap{{"goal_id", "<id:6>"}, {"decision", "adjust"},
-                                                                             {"floor", "50"}, {"target", "40"}}}}});
-        backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40},
-                                      {"decisions", QVariantList{QVariantMap{{"goal_id", "<id:6>"}, {"decision", "adjust"},
-                                                                             {"floor", "10"}, {"target", ""}}}}});
-        QCOMPARE(finished.size(), 7);
+        QCOMPARE(finished.size(), 5);
         QCOMPARE(requestCount(daemon, "checkpoint.review"), 0);
         backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40}, {"final", true}, {"decisions", keepBoth},
                                       {"horizon_decision", "renew"}, {"renew_length_days", "30"}, {"note", "  Both on track "},
@@ -7635,7 +7627,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
                                       {"renew_length_days", 30}, {"note", "Both on track"}, {"focus_project_id", "<id:4>"},
                                       {"decisions", QJsonArray{QJsonObject{{"goal_id", "<id:6>"}, {"decision", "keep"}, {"note", "Steady"}},
                                                                QJsonObject{{"goal_id", "<id:7>"}, {"decision", "end"}}}}}));
-        QTRY_COMPARE(finished.size(), 8);
+        QTRY_COMPARE(finished.size(), 6);
         QCOMPARE(finished.last().at(0).toString(), QString("review"));
         QCOMPARE(finished.last().at(1).toBool(), true);
         backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40}, {"final", true}, {"decisions", QVariantList{}},
@@ -8082,11 +8074,8 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QCOMPARE(firstShown(window, "checkpointTierCeiling_<id:6>")->property("text").toString(), QString());
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "checkpointHorizonDecision_end"), "clicked"));
         QTRY_VERIFY(save->property("enabled").toBool());
-        // An out-of-order tier blocks Save until it is fixed.
+        // The tier is sent as typed; the server judges it.
         QObject *target = firstShown(window, "checkpointTierTarget_<id:6>");
-        target->setProperty("text", "20");
-        QMetaObject::invokeMethod(target, "textEdited");
-        QTRY_VERIFY(!save->property("enabled").toBool());
         target->setProperty("text", "75");
         QMetaObject::invokeMethod(target, "textEdited");
         QObject *ceiling = firstShown(window, "checkpointTierCeiling_<id:6>");

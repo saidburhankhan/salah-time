@@ -54,7 +54,7 @@ ScrollView {
         memory = next
     }
     function closeHorizon() { openId = "" }
-    // Esc: clears the open report's selected bar; true when there was one.
+    // Esc: clears the open report's selected point; true when there was one.
     function clearSelection() { return !!horizonLoader.item && horizonLoader.item.clearSelection() }
 
     onVisibleChanged: if (visible) open()

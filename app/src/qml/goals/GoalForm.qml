@@ -51,11 +51,8 @@ ColumnLayout {
     property string chosenName: ""
     readonly property bool metricAvailable: metricId === "" || effectiveMetrics.some(metric => String(metric.id) === metricId)
     readonly property bool atMost: direction === "at_most"
-    readonly property var floorValue: atMost ? null : boundValue(floorField.text)
-    readonly property var ceilingValue: boundValue(ceilingField.text)
-    readonly property bool canSubmit: !pending && horizonId !== "" && scopeEditor.chosen && metricAvailable && Number.isFinite(targetValue()) && targetValue() > 0
-        && (floorValue === null || (Number.isFinite(floorValue) && floorValue >= 0 && floorValue <= targetValue()))
-        && (ceilingValue === null || (Number.isFinite(ceilingValue) && ceilingValue >= targetValue()))
+    readonly property bool canSubmit: !pending && horizonId !== "" && scopeEditor.chosen && metricAvailable
+        && String(targetField.text).trim() !== ""
     signal added()
     signal cancelled()
     spacing: 8
@@ -129,17 +126,10 @@ ColumnLayout {
         targetField.text = ""
         ceilingField.text = ""
     }
-    function targetValue() { return Number(String(targetField.text).replace(",", ".")) }
-    // An empty bound is none.
-    function boundValue(text) {
-        var t = String(text).trim()
-        return t === "" ? null : Number(t.replace(",", "."))
-    }
     function submit() {
-        var value = targetValue()
         if (!canSubmit)
             return
-        var fields = { horizon_id: horizonId, period: period, target: value }
+        var fields = { horizon_id: horizonId, period: period, target: targetField.text }
         // All work is explicit; otherwise the chosen Counts entries.
         if (scopeEditor.allWork) fields.all_work = true
         else fields.include = scopeEditor.include
@@ -150,8 +140,9 @@ ColumnLayout {
             fields.exclude = scopeEditor.exclude
         if (metricId !== "") fields.metric_id = metricId
         if (metricId !== "" || atMost) fields.direction = direction
-        if (floorValue !== null) fields.floor = floorValue
-        if (ceilingValue !== null) fields.ceiling = ceilingValue
+        // The tier goes as typed; the server judges it and its error shows below.
+        if (!atMost) fields.floor = floorField.text
+        fields.ceiling = ceilingField.text
         errorText = ""
         pending = true
         backend.addGoal(fields)
@@ -328,7 +319,7 @@ ColumnLayout {
         text: form.errorText
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
-        color: "#b5574a"
+        color: form.win.stateRed
         font.pixelSize: 13
     }
 }

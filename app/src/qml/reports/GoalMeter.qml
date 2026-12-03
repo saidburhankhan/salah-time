@@ -25,7 +25,7 @@ ColumnLayout {
             width: 8
             height: 8
             radius: 4
-            color: GoalText.stateTint(meter.goalState, "transparent")
+            color: meter.win.stateTint(meter.goalState, "transparent")
             border.width: meter.goalState === "none" || meter.goalState === "paused" ? 1 : 0
             border.color: meter.win.muted
         }
@@ -51,7 +51,7 @@ ColumnLayout {
             text: GoalText.progressAmount(meter.win, meter.goal, meter.progress)
                 + " / " + GoalText.amount(meter.win, meter.goal, meter.goal.target)
             textFormat: Text.PlainText
-            color: GoalText.stateTint(meter.goalState, meter.win.muted)
+            color: meter.win.stateTint(meter.goalState, meter.win.muted)
             font.pixelSize: 13
             font.features: { "tnum": 1 }
         }

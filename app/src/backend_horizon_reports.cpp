@@ -13,27 +13,13 @@
 #include <optional>
 
 namespace {
-const QStringList kReportKinds{QStringLiteral("day")};
 const QStringList kDecisions{QStringLiteral("keep"), QStringLiteral("adjust"), QStringLiteral("end"),
                              QStringLiteral("replace")};
 const QStringList kHorizonDecisions{QStringLiteral("renew"), QStringLiteral("end")};
 
-// An optional decision tier bound: absent, null or "" is none.
-std::optional<double> tierBound(const QVariantMap &row, const char *key, bool *bad) {
-    const QVariant value = row.value(QLatin1String(key));
-    if (!value.isValid() || value.isNull() || value.toString().trimmed().isEmpty()) return std::nullopt;
-    bool ok = false;
-    const double number = value.toString().trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
-    if (!ok || !std::isfinite(number)) {
-        *bad = true;
-        return std::nullopt;
-    }
-    return number;
-}
-
 // [{goal_id, decision, note?, floor?, target?, ceiling?}] from the page's
-// rows, or an error. Tiers go with `adjust` only, and then need a target
-// (floor <= target <= ceiling); an adjust without them only records.
+// rows, or an error. Tiers go with `adjust` only, as typed; the server
+// judges them.
 QString decisionRows(const QVariantList &decisions, QJsonArray &rows) {
     QSet<QString> seen;
     for (const QVariant &entry : decisions) {
@@ -48,20 +34,9 @@ QString decisionRows(const QVariantList &decisions, QJsonArray &rows) {
         if (text.size() > 500) return QObject::tr("Keep each goal note under 500 characters.");
         if (!text.isEmpty()) out.insert(QStringLiteral("note"), text);
         if (decision == QLatin1String("adjust")) {
-            bool bad = false;
-            const auto floor = tierBound(row, "floor", &bad);
-            const auto target = tierBound(row, "target", &bad);
-            const auto ceiling = tierBound(row, "ceiling", &bad);
-            if (bad) return QObject::tr("Enter the new floor, target and ceiling as numbers.");
-            if ((floor || ceiling) && !target) return QObject::tr("An adjusted tier needs a target.");
-            if (target) {
-                if (!(*target > 0)) return QObject::tr("The target must be greater than zero.");
-                if (floor && (*floor < 0 || *floor > *target))
-                    return QObject::tr("The floor must be between zero and the target.");
-                if (ceiling && *ceiling < *target) return QObject::tr("The ceiling must be at least the target.");
-                out.insert(QStringLiteral("target"), *target);
-                if (floor) out.insert(QStringLiteral("floor"), *floor);
-                if (ceiling) out.insert(QStringLiteral("ceiling"), *ceiling);
+            for (const char *key : {"floor", "target", "ceiling"}) {
+                const QJsonValue bound = typedBound(row.value(QLatin1String(key)));
+                if (!bound.isUndefined()) out.insert(QLatin1String(key), bound);
             }
         }
         rows.append(out);
@@ -69,38 +44,29 @@ QString decisionRows(const QVariantList &decisions, QJsonArray &rows) {
     return {};
 }
 
-// The params of report.day for `day` ("" for today), or nothing when the
-// day is malformed.
-std::optional<QJsonObject> reportParams(const QString &kind, const QString &period) {
-    const QString value = period.trimmed();
-    if (value.isEmpty()) return QJsonObject{};
-    const QDate date = QDate::fromString(value, Qt::ISODate);
-    if (!date.isValid()) return std::nullopt;
-    return QJsonObject{{kind, date.toString(Qt::ISODate)}};
-}
 } // namespace
 
-void Backend::loadHorizonReports() {
-    for (const QString &kind : kReportKinds) loadHorizonReport(kind, m_reportPeriods.value(kind));
-}
-
-void Backend::loadHorizonReport(const QString &kind, const QString &period) {
-    if (!kReportKinds.contains(kind)) return;
-    auto params = reportParams(kind, period);
-    if (!params) return;
-    m_reportsLoaded = true;
-    m_reportPeriods.insert(kind, period.trimmed());
-    const quint64 request = ++m_reportRequests[kind];
-    m_client.rpcRead(QStringLiteral("report.") + kind, *params, [this, kind, request](const CoreClient::Result &result) {
-        if (request != m_reportRequests.value(kind)) return;
+void Backend::loadDayReport(const QString &day) {
+    const QString value = day.trimmed();
+    QJsonObject params;
+    if (!value.isEmpty()) {
+        const QDate date = QDate::fromString(value, Qt::ISODate);
+        if (!date.isValid()) return;
+        params.insert(QStringLiteral("day"), date.toString(Qt::ISODate));
+    }
+    m_dayReportLoaded = true;
+    m_dayReportDay = value;
+    const quint64 request = ++m_dayReportRequest;
+    m_client.rpcRead(QStringLiteral("report.day"), params, [this, request](const CoreClient::Result &result) {
+        if (request != m_dayReportRequest) return;
         if (const auto *data = std::get_if<Dto::Json>(&result.value); result.ok && data) {
-            m_horizonReports.insert(kind, data->json.toVariantMap());
+            m_dayReport = data->json.toVariantMap();
         } else {
             // An older daemon or the CLI fallback: the report stays hidden.
-            m_horizonReports.remove(kind);
+            m_dayReport.clear();
             if (!result.ok && result.error.rpcCode != -32601 && !m_client.offline()) fail(result.error.message);
         }
-        emit horizonReportsChanged();
+        emit dayReportChanged();
     });
 }
 
@@ -219,7 +185,7 @@ void Backend::refreshHorizonReports(const QStringList &scopes) {
     for (const QString &scope : wanted)
         if (scopes.contains(scope)) touched = true;
     if (!touched) return;
-    if (m_reportsLoaded) loadHorizonReports();
+    if (m_dayReportLoaded) loadDayReport(m_dayReportDay);
     if (m_cardsLoaded) loadHorizonCards();
     if (!m_seriesParams.isEmpty())
         loadHorizonSeries(m_seriesParams.value(QStringLiteral("horizon_id")).toString(),
@@ -248,7 +214,7 @@ CoreClient::Callback Backend::checkpointResponse(const QString &kind) {
         m_refreshPending = true;
         loadCheckpointPending();
         refreshHorizonViews({QStringLiteral("checkpoint_reviews"), QStringLiteral("horizon")});
-        if (m_reportsLoaded) loadHorizonReports();
+        if (m_dayReportLoaded) loadDayReport(m_dayReportDay);
         if (m_cardsLoaded) loadHorizonCards();
     };
 }

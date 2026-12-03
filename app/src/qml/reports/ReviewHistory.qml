@@ -143,7 +143,7 @@ ColumnLayout {
                        review.modelData.focus_project ? qsTr("Focus: %1").arg(review.modelData.focus_project.name) : ""]
                       .filter(Boolean).join("  ·  ")
                 textFormat: Text.PlainText
-                color: review.modelData.horizon_decision ? "#c49a45" : history.win.muted
+                color: review.modelData.horizon_decision ? history.win.stateYellow : history.win.muted
                 font.pixelSize: 12
             }
             Repeater {

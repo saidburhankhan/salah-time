@@ -81,17 +81,16 @@ Rectangle {
         editing = true
         targetField.forceActiveFocus()
     }
-    // An empty bound is none; anything else must be a finite number.
+    // An empty bound is none. Only used to see whether the tier changed; the
+    // typed text is what is sent and the server judges it.
     function boundValue(text) {
         var t = String(text).trim()
         return t === "" ? null : Number(t.replace(",", "."))
     }
-    readonly property real editTarget: Number(String(targetField.text).replace(",", "."))
+    readonly property var editTarget: boundValue(targetField.text)
     readonly property var editFloor: atMost ? null : boundValue(floorField.text)
     readonly property var editCeiling: boundValue(ceilingField.text)
-    readonly property bool validTarget: Number.isFinite(editTarget) && editTarget > 0
-        && (editFloor === null || (Number.isFinite(editFloor) && editFloor >= 0 && editFloor <= editTarget))
-        && (editCeiling === null || (Number.isFinite(editCeiling) && editCeiling >= editTarget))
+    readonly property bool validTarget: editTarget !== null
     // What it counts is chosen: Counts entries or the explicit All work.
     readonly property bool validScope: !goal.scope || scopeEditor.chosen
     function commitEdit() {
@@ -112,9 +111,9 @@ Rectangle {
         var fields = {}
         if (kindChanged) fields.kind = editKind
         if (tierChanged) {
-            fields.target = editTarget
-            if (editFloor !== null) fields.floor = editFloor
-            if (editCeiling !== null) fields.ceiling = editCeiling
+            fields.target = targetField.text
+            if (!atMost) fields.floor = floorField.text
+            fields.ceiling = ceilingField.text
         }
         // Full replacements, applied from the current period on.
         if (scopeChanged) {
@@ -201,7 +200,7 @@ Rectangle {
                 objectName: "goalMet"
                 visible: row.met
                 text: row.goalState === "over" ? "▲" : "✓"
-                color: GoalText.stateTint(row.goalState, row.win.muted)
+                color: row.win.stateTint(row.goalState, row.win.muted)
                 font.pixelSize: 16
             }
             Label {
@@ -231,7 +230,7 @@ Rectangle {
                 width: parent.width * GoalText.ratio(row.goal)
                 height: parent.height
                 radius: 4
-                color: GoalText.stateTint(row.goalState, row.win.muted)
+                color: row.win.stateTint(row.goalState, row.win.muted)
                 opacity: row.goalState === "paused" || row.goalState === "none" ? 0.55 : 0.85
             }
         }

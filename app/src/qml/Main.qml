@@ -103,6 +103,26 @@ ApplicationWindow {
     readonly property color raisedBorder: "#5a554a"
     readonly property color danger: "#d9786a"
     readonly property color dangerBorder: "#5a2f29"
+    // The one home of state colours: muted on the dark surface. Every state
+    // tint (goal rows, days, adherence, checkpoints) comes from here.
+    readonly property color stateGreen: "#6c9a64"
+    readonly property color stateYellow: "#c49a45"
+    readonly property color stateRed: "#b5574a"
+    readonly property color stateOver: "#6a8fb3"
+    // A goal or day state (red, yellow, green, over; green + over flag) as a
+    // colour; anything else is `fallback`.
+    function stateTint(state, fallback) {
+        switch (String(state || "")) {
+        case "green": return stateGreen
+        case "yellow": return stateYellow
+        case "red": return stateRed
+        case "over": return stateOver
+        default: return fallback
+        }
+    }
+    function dayTint(colour, over, fallback) {
+        return stateTint(colour === "green" && over === true ? "over" : colour, fallback)
+    }
     // Data without a state (hour-of-day bars, minutes per project).
     readonly property color neutralMark: "#8a857a"
     // "Needs attention" (a due checkpoint): the accent as a tint.
@@ -495,8 +515,8 @@ ApplicationWindow {
             return "transparent"
         var top = Math.max(2, Number(max || 5))
         var t = Math.max(0, Math.min(1, (Number(value) - 1) / (top - 1)))
-        var low = t < 0.5 ? Qt.color("#b5574a") : Qt.color("#c49a45")
-        var high = t < 0.5 ? Qt.color("#c49a45") : Qt.color("#6c9a64")
+        var low = t < 0.5 ? stateRed : stateYellow
+        var high = t < 0.5 ? stateYellow : stateGreen
         var f = t < 0.5 ? t * 2 : (t - 0.5) * 2
         return Qt.rgba(low.r + (high.r - low.r) * f, low.g + (high.g - low.g) * f,
                        low.b + (high.b - low.b) * f, 0.26)

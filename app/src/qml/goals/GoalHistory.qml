@@ -117,7 +117,7 @@ ColumnLayout {
                     horizontalAlignment: Text.AlignRight
                     text: GoalText.stateText(rowState)
                     textFormat: Text.PlainText
-                    color: GoalText.stateTint(rowState, history.win.muted)
+                    color: history.win.stateTint(rowState, history.win.muted)
                     font.pixelSize: 12
                 }
             }

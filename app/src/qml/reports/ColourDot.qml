@@ -12,7 +12,7 @@ Rectangle {
     width: size
     height: size
     radius: square ? 3 : size / 2
-    color: colour ? ReportText.dayTint(colour, over, win.muted) : "transparent"
+    color: colour ? win.dayTint(colour, over, win.muted) : "transparent"
     border.width: colour ? 0 : 1
     border.color: win.muted
 }

@@ -475,7 +475,7 @@ ScrollView {
                                                 width: 10
                                                 height: 10
                                                 radius: 2
-                                                color: GoalText.stateTint(periodState, "transparent")
+                                                color: page.win.stateTint(periodState, "transparent")
                                                 border.width: periodState === "none" || periodState === "paused" ? 1 : 0
                                                 border.color: page.win.muted
                                             }
@@ -492,7 +492,7 @@ ScrollView {
                                                 + GoalText.stateText(GoalText.state(null, weekGoal.last)) : "—"
                                         textFormat: Text.PlainText
                                         color: weekGoal.modelData.period === "day" ? page.win.text
-                                            : GoalText.stateTint(weekGoal.last ? GoalText.state(null, weekGoal.last) : "none", page.win.muted)
+                                            : page.win.stateTint(weekGoal.last ? GoalText.state(null, weekGoal.last) : "none", page.win.muted)
                                         font.pixelSize: 13
                                         font.features: { "tnum": 1 }
                                     }
@@ -545,7 +545,7 @@ ScrollView {
                                     + " / " + GoalText.amount(page.win, met.modelData, met.modelData.target)
                                 textFormat: Text.PlainText
                                 // green, or the muted blue of a period over its ceiling
-                                color: GoalText.stateTint(GoalText.state(met.modelData), page.win.text)
+                                color: page.win.stateTint(GoalText.state(met.modelData), page.win.text)
                                 font.pixelSize: 13
                                 font.features: { "tnum": 1 }
                             }

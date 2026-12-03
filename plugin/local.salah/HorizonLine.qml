@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Ui
+import "GoalLogic.js" as GoalLogic
 
 // The horizons under the next prayer: the day's colour, streak and the
 // nearest checkpoint over every horizon, then one line per horizon (Day N of
@@ -28,7 +29,7 @@ Column {
       width: Style.space(8)
       height: width
       radius: width / 2
-      color: line.summary && line.summary.tint !== "" ? line.summary.tint : line.host.mutedForeground
+      color: (line.summary ? GoalLogic.stateTint(line.summary.state) : "") || line.host.mutedForeground
     }
 
     Text {

@@ -112,10 +112,9 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantMap horizonRecent READ horizonRecent NOTIFY horizonRecentChanged)
     // horizon.colours of the calendar's range, by date: {date, colour, over}.
     Q_PROPERTY(QVariantMap dayColours READ dayColours NOTIFY dayColoursChanged)
-    // Horizon reports by kind: "day" is report.day for the day it was asked
-    // for (Today's day report); missing until loaded or when the daemon
-    // lacks it.
-    Q_PROPERTY(QVariantMap horizonReports READ horizonReports NOTIFY horizonReportsChanged)
+    // report.day for the day it was asked for (Today's day report); empty until
+    // loaded or when the daemon lacks it.
+    Q_PROPERTY(QVariantMap dayReport READ dayReport NOTIFY dayReportChanged)
     // checkpoint.pending (everything the checkpoint review shows) and
     // checkpoint.reviews (past reviews, newest first).
     Q_PROPERTY(QVariantMap checkpointPending READ checkpointPending NOTIFY checkpointPendingChanged)
@@ -182,7 +181,7 @@ public:
     QVariantMap horizonBucket() const { return m_horizonBucket; }
     QVariantMap horizonRecent() const { return m_horizonRecent; }
     QVariantMap dayColours() const { return m_dayColours; }
-    QVariantMap horizonReports() const { return m_horizonReports; }
+    QVariantMap dayReport() const { return m_dayReport; }
     QVariantMap checkpointPending() const { return m_checkpointPending; }
     QVariantList checkpointReviews() const { return m_checkpointReviews; }
     QVariantList metrics() const { return m_metrics; }
@@ -347,8 +346,8 @@ public:
     Q_INVOKABLE void removeHorizonProject(const QString &horizonId, const QString &projectId);
     Q_INVOKABLE void loadHorizonRecent(const QString &horizonId, int days = 14);
     // Horizon reports and the checkpoint review (backend_horizon_reports.cpp).
-    // loadHorizonReport takes a kind ("day") and its period (YYYY-MM-DD, or
-    // "" for today); loadHorizonReports reloads it at its period.
+    // loadDayReport reads report.day for a day (YYYY-MM-DD, or "" for today);
+    // a malformed day sends nothing.
     // loadHorizonCards reads report.horizons with the ended ones;
     // loadHorizonSeries reads report.series for one horizon's range kind
     // ("day", "week", "month", "block", "all", "custom"), with an anchor day
@@ -362,8 +361,7 @@ public:
     // horizon_decision?, renew_length_days? / renew_open?, note?,
     // focus_project_id?}. editCheckpointReview takes note, focus_project_id,
     // horizon_decision, renew_length_days, decisions (each "" clears).
-    Q_INVOKABLE void loadHorizonReports();
-    Q_INVOKABLE void loadHorizonReport(const QString &kind, const QString &period = {});
+    Q_INVOKABLE void loadDayReport(const QString &day = {});
     Q_INVOKABLE void loadHorizonCards();
     Q_INVOKABLE void loadHorizonSeries(const QString &horizonId, const QString &range, const QString &anchor = {},
                                        const QString &from = {}, const QString &to = {},
@@ -434,7 +432,7 @@ signals:
     void statusHorizonChanged();
     void horizonsChanged();
     void dayColoursChanged();
-    void horizonReportsChanged();
+    void dayReportChanged();
     void horizonCardsChanged();
     void horizonSeriesChanged();
     void horizonBucketChanged();
@@ -572,12 +570,12 @@ private:
     bool m_cardsLoaded = false;
     quint64 m_horizonRequest = 0, m_coloursRequest = 0;
     bool m_horizonLoaded = false;
-    QVariantMap m_horizonReports, m_checkpointPending;
+    QVariantMap m_dayReport, m_checkpointPending;
     QVariantList m_checkpointReviews;
-    QHash<QString, QString> m_reportPeriods;
-    QHash<QString, quint64> m_reportRequests;
+    QString m_dayReportDay;
+    quint64 m_dayReportRequest = 0;
     quint64 m_checkpointRequest = 0, m_checkpointReviewsRequest = 0;
-    bool m_reportsLoaded = false, m_checkpointLoaded = false;
+    bool m_dayReportLoaded = false, m_checkpointLoaded = false;
     QString m_goalHistoryId;
     quint64 m_goalsRequest = 0;
     quint64 m_goalHistoryRequest = 0;
@@ -619,3 +617,8 @@ private:
     quint64 m_sessionsRequest = 0;
     bool m_sessionsLoading = false;
 };
+
+// A tier bound as the user typed it: nothing for empty, a number when the text
+// is one ("," read as "."), else the text itself so the server rejects it.
+// The server judges the tier (floor <= target <= ceiling); this only parses.
+QJsonValue typedBound(const QVariant &value);

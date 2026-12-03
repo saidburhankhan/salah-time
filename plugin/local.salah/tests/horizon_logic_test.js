@@ -39,7 +39,7 @@ function career(extra) {
 test("fixture: bar mark and panel lines from status.get", () => {
   const mark = logic.barMark(status, strings)
   assert.equal(mark.text, "D14")
-  assert.equal(mark.tint, "#c49a45")
+  assert.equal(mark.state, "yellow")
   assert.equal(mark.excused, undefined)
   const sum = logic.summary(status, strings)
   assert.equal(sum.started, true)
@@ -49,7 +49,7 @@ test("fixture: bar mark and panel lines from status.get", () => {
     { id: status.horizons[1].id, text: "Later · starts in 48 d · ∞ · checkpoint 100 in 147 d", running: false }
   ])
   assert.equal(sum.more, "")
-  assert.equal(sum.tint, "#c49a45")
+  assert.equal(sum.state, "yellow")
   assert.equal(logic.summaryText(sum), "Streak 14 · Quran checkpoint in 86 d\nQuran · Day 14 / 250 · checkpoint 100 in 86 d"
     + "\nLater · starts in 48 d · ∞ · checkpoint 100 in 147 d")
 })
@@ -99,7 +99,7 @@ test("no horizon shows nothing; before every Day 1 only the countdown lines", ()
   const sum = logic.summary(early, strings)
   assert.equal(sum.started, false)
   assert.equal(sum.line, "")
-  assert.equal(sum.tint, "")
+  assert.equal(sum.state, "")
   assert.equal(logic.summaryText(sum), "Quran · starts in 3 d · 250 d")
 })
 
@@ -113,12 +113,12 @@ test("at most three horizon lines, then +n more", () => {
 })
 
 test("over is green with the over tint; a null colour is neutral", () => {
-  assert.equal(logic.dayTint("green", true), "#6a8fb3")
-  assert.equal(logic.dayTint("green", false), "#6c9a64")
-  assert.equal(logic.dayTint("red", false), "#b5574a")
-  assert.equal(logic.dayTint(null, false), "")
+  assert.equal(logic.dayState("green", true), "over")
+  assert.equal(logic.dayState("green", false), "green")
+  assert.equal(logic.dayState("red", false), "red")
+  assert.equal(logic.dayState(null, false), "")
   const plainDay = Object.assign({}, status, { day_colour: null })
-  assert.equal(logic.barMark(plainDay, strings).tint, "")
+  assert.equal(logic.barMark(plainDay, strings).state, "")
 })
 
 test("checkpoint today", () => {
@@ -158,9 +158,9 @@ test("routine goal: floor / standard and state, minutes goal first", () => {
     { id: "p", item_id: "r3", period: "day", metric_id: null, target: 20, floor: null,
       direction: "at_least", paused: true, progress: { state: "red" } }
   ]
-  assert.deepEqual(plain(logic.routineGoal(goals, "r1", strings)), { text: "15 / 60", state: "yellow", tint: "#c49a45" })
-  assert.deepEqual(plain(logic.routineGoal(goals, "r2", strings)), { text: "≤ 30", state: "green", tint: "#6c9a64" })
-  assert.deepEqual(plain(logic.routineGoal(goals, "r3", strings)), { text: "20", state: "paused", tint: "" })
+  assert.deepEqual(plain(logic.routineGoal(goals, "r1", strings)), { text: "15 / 60", state: "yellow" })
+  assert.deepEqual(plain(logic.routineGoal(goals, "r2", strings)), { text: "≤ 30", state: "green" })
+  assert.deepEqual(plain(logic.routineGoal(goals, "r3", strings)), { text: "20", state: "paused" })
   assert.equal(logic.routineGoal(goals, "none", strings), null)
   assert.equal(logic.routineGoal(goals, "", strings), null)
   assert.equal(logic.routineGoal(null, "r1", strings), null)

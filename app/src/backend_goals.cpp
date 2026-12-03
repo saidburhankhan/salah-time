@@ -7,35 +7,28 @@
 #include <cmath>
 #include <optional>
 
+QJsonValue typedBound(const QVariant &value) {
+    const QString typed = value.isNull() ? QString() : value.toString().trimmed();
+    if (typed.isEmpty()) return QJsonValue(QJsonValue::Undefined);
+    bool ok = false;
+    const double number = QString(typed).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+    return ok && std::isfinite(number) ? QJsonValue(number) : QJsonValue(typed);
+}
+
 namespace {
 const QStringList kKinds{QStringLiteral("growth"), QStringLiteral("maintenance"), QStringLiteral("process"),
                          QStringLiteral("limit")};
 
 QString text(const QVariantMap &fields, const char *key) { return fields.value(QLatin1String(key)).toString(); }
 
-// An optional tier bound: absent, null or empty means none.
-std::optional<double> bound(const QVariantMap &fields, const char *key) {
-    const QVariant value = fields.value(QLatin1String(key));
-    if (!value.isValid() || value.isNull() || value.toString().trimmed().isEmpty()) return std::nullopt;
-    bool ok = false;
-    const double number = value.toDouble(&ok);
-    if (!ok || !std::isfinite(number)) return std::nullopt;
-    return number;
-}
-
-// floor (at_least only) <= target <= ceiling, target > 0. Writes the tier
-// into `params` and returns an empty string, or the reason it is invalid.
-QString writeTier(const QVariantMap &fields, bool atMost, QJsonObject &params) {
-    const auto target = bound(fields, "target");
-    if (!target || !(*target > 0)) return Backend::tr("The target must be greater than zero.");
-    const auto floor = atMost ? std::nullopt : bound(fields, "floor");
-    const auto ceiling = bound(fields, "ceiling");
-    if (floor && (*floor < 0 || *floor > *target)) return Backend::tr("The floor must be between zero and the target.");
-    if (ceiling && *ceiling < *target) return Backend::tr("The ceiling must be at least the target.");
-    params.insert(QStringLiteral("target"), *target);
-    if (floor) params.insert(QStringLiteral("floor"), *floor);
-    if (ceiling) params.insert(QStringLiteral("ceiling"), *ceiling);
-    return {};
+// Writes the typed tier into `params`: what was entered, never judged here
+// (an at-most goal has no floor). The server validates and its error is shown.
+void writeTier(const QVariantMap &fields, bool atMost, QJsonObject &params) {
+    for (const char *key : {"target", "floor", "ceiling"}) {
+        if (atMost && QLatin1String(key) == QLatin1String("floor")) continue;
+        const QJsonValue bound = typedBound(fields.value(QLatin1String(key)));
+        if (!bound.isUndefined()) params.insert(QLatin1String(key), bound);
+    }
 }
 
 // A scope list from QML as `[ScopeTarget]`: each entry is either a target
@@ -131,10 +124,7 @@ void Backend::addGoal(const QVariantMap &fields) {
         }
         params.insert(QStringLiteral("kind"), kind);
     }
-    if (const QString invalid = writeTier(fields, atMost, params); !invalid.isEmpty()) {
-        emit goalWriteFinished(false, invalid);
-        return;
-    }
+    writeTier(fields, atMost, params);
     // Scope lists. An omitted exclude list on an all-work goal lets the
     // server prefill the projects that do not count as work; an explicit
     // empty list means truly all work.
@@ -172,12 +162,7 @@ void Backend::editGoal(const QString &id, const QVariantMap &fields) {
     const bool kinded = fields.contains(QStringLiteral("kind"));
     // goal.edit writes the whole tier: an omitted floor or ceiling is none.
     // A scope- or kind-only edit leaves the tier out and keeps it.
-    if (fields.contains(QStringLiteral("target")) || !(scoped || kinded)) {
-        if (const QString invalid = writeTier(fields, atMost, params); !invalid.isEmpty()) {
-            emit goalWriteFinished(false, invalid);
-            return;
-        }
-    }
+    if (fields.contains(QStringLiteral("target")) || !(scoped || kinded)) writeTier(fields, atMost, params);
     // Full replacements from the current period on; an omitted list is kept.
     for (const char *key : {"include", "exclude"})
         if (fields.contains(QLatin1String(key)))

@@ -39,7 +39,7 @@ ScrollView {
     property string errorText: ""
     property bool savedOnce: false
     readonly property var draftNow: draftFor(currentId)
-    readonly property bool complete: due && (!current.final || draftNow.horizonDecision !== "") && tiersValid
+    readonly property bool complete: due && (!current.final || draftNow.horizonDecision !== "")
     readonly property var shownReviews: backend.checkpointReviews || []
     clip: true
     contentWidth: availableWidth
@@ -86,17 +86,6 @@ ScrollView {
         decisions[goalId] = row
         setDraft("decisions", decisions)
     }
-    // An adjusted tier: a target above zero, floor <= target <= ceiling.
-    function tierValid(goalId) {
-        if (decisionOf(goalId) !== "adjust") return true
-        var num = t => String(t).trim() === "" ? null : Number(String(t).replace(",", "."))
-        var floor = num(tierOf(goalId, "floor")), target = num(tierOf(goalId, "target")), ceiling = num(tierOf(goalId, "ceiling"))
-        if (target === null) return floor === null && ceiling === null
-        return Number.isFinite(target) && target > 0
-            && (floor === null || (Number.isFinite(floor) && floor >= 0 && floor <= target))
-            && (ceiling === null || (Number.isFinite(ceiling) && ceiling >= target))
-    }
-    readonly property bool tiersValid: !due || (current.goals || []).every(g => tierValid(String(g.id)))
     // The focus project: the draft's, else the horizon's current focus.
     function focusId() {
         if (draftNow.focus !== null) return draftNow.focus
@@ -271,7 +260,7 @@ ScrollView {
                     text: modelData.name + "  " + modelData.now + "  (" + qsTr("was %1").arg(modelData.before) + ")"
                     textFormat: Text.PlainText
                     color: modelData.delta === null ? page.win.text
-                        : modelData.delta > 0 ? "#6c9a64" : modelData.delta < 0 ? "#b5574a" : page.win.text
+                        : modelData.delta > 0 ? page.win.stateGreen : modelData.delta < 0 ? page.win.stateRed : page.win.text
                     font.pixelSize: 13
                 }
             }
@@ -385,12 +374,11 @@ ScrollView {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: !page.tierValid(goalRow.goalId) ? qsTr("Floor ≤ target ≤ ceiling, target above zero.")
-                            : page.tierOf(goalRow.goalId, "target").trim() === "" ? qsTr("Empty target: only record the adjust.")
+                        text: page.tierOf(goalRow.goalId, "target").trim() === "" ? qsTr("Empty target: only record the adjust.")
                             : qsTr("Applies from the current period; past periods keep theirs.")
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        color: page.tierValid(goalRow.goalId) ? page.win.muted : "#b5574a"
+                        color: page.win.muted
                         font.pixelSize: 12
                     }
                 }
@@ -513,7 +501,6 @@ ScrollView {
                 Label {
                     Layout.fillWidth: true
                     text: page.errorText || (page.complete ? ""
-                        : !page.tiersValid ? qsTr("Fix the adjusted tiers first.")
                         : qsTr("Choose whether to renew or end the horizon."))
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
