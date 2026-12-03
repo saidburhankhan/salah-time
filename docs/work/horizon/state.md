@@ -98,3 +98,11 @@ counts, lines removed) to the planning session. Never merge to main.
 - Phase 4c running (doc = code test, goals.history counts_text, days running:false, fixed
   horizon stops counting after L with final_review_due, horizon.reorder, dead domain code, stale
   docs); 4d (app cleanup) running.
+- Phase 4c (see the commit after c10c54e): protocol_doc test (doc = code), goals.history
+  counts_text, days[].running, final_review_due (fixed horizon stops colouring after Day L;
+  week/month goal periods past L still score), horizon.reorder, GoalView.progress_fraction,
+  dead domain code, stale docs. 367 tests.
+- Phase 4d ff68236: the server judges tiers; one state palette per side; dead app code removed.
+  +173/−275.
+- Next: 4e. The app/widget switch to horizon.reorder, progress_fraction, final_review_due and
+  days[].running. Then phase 5 (QML splits), then install.
