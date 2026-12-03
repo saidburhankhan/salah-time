@@ -76,6 +76,8 @@ const METHODS: &[(&str, Kind, Handler)] = &[
     ("report.month", Kind::Read, horizon::report_month),
     ("report.block", Kind::Read, horizon::report_block),
     ("report.horizon", Kind::Read, horizon::report_horizon),
+    ("report.horizons", Kind::Read, horizon::report_horizons),
+    ("report.series", Kind::Read, horizon::report_series),
     (
         "checkpoint.pending",
         Kind::Read,

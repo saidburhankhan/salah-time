@@ -191,6 +191,8 @@ fn mutations_are_exactly_the_writing_methods() {
         "report.month",
         "report.block",
         "report.horizon",
+        "report.horizons",
+        "report.series",
         "checkpoint.pending",
         "checkpoint.reviews",
         "horizon.colours",

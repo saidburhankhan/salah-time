@@ -69,14 +69,6 @@ void Backend::loadHorizons() {
         }
         m_horizonDetails = kept;
         emit horizonsChanged();
-        // Block and Horizon follow the selected horizon, or the first one
-        // when it is gone or none was chosen.
-        if (m_reportsLoaded) {
-            if (!m_reportHorizonId.isEmpty() && reportHorizonId() != m_reportHorizonId) m_reportHorizonId.clear();
-            for (const QString &kind : {QStringLiteral("block"), QStringLiteral("horizon")})
-                if (m_reportPeriods.value(QStringLiteral("_horizon") + kind) != reportHorizonId())
-                    loadHorizonReport(kind, kind == QLatin1String("block") ? QString() : m_reportPeriods.value(kind));
-        }
         for (const QVariant &entry : std::as_const(m_horizons))
             loadHorizonDetail(entry.toMap().value(QStringLiteral("id")).toString(), request);
     });

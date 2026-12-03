@@ -4,7 +4,9 @@
 //! from `stats.table` over the same range, so they equal the Statistics
 //! figure for that range.
 mod periods;
+mod series;
 pub use periods::*;
+pub use series::*;
 
 use crate::{
     Store,

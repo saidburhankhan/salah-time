@@ -282,6 +282,41 @@ pub(crate) fn report_horizon(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Va
     to_value(reports::horizon(ctx.store, &config, &p.horizon_id, today)?)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportSeries {
+    horizon_id: String,
+    from: String,
+    to: String,
+    #[serde(default)]
+    interval: reports::Interval,
+}
+
+pub(crate) fn report_series(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: ReportSeries = parse(call.params)?;
+    let config = ctx.config.load()?;
+    let today = day::current(&config, ctx.now())?;
+    let range = salah_core::stats::Range {
+        from: parse_day("from", &p.from)?,
+        to: parse_day("to", &p.to)?,
+    };
+    to_value(reports::series(
+        ctx.store,
+        &config,
+        &p.horizon_id,
+        range,
+        p.interval,
+        today,
+    )?)
+}
+
+pub(crate) fn report_horizons(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: List = parse(call.params)?;
+    let config = ctx.config.load()?;
+    let today = day::current(&config, ctx.now())?;
+    to_value(reports::cards(ctx.store, today, p.include_ended)?)
+}
+
 pub(crate) fn checkpoint_pending(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
     let p: ByHorizon = parse(call.params)?;
     let config = ctx.config.load()?;

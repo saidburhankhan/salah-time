@@ -1,0 +1,158 @@
+{
+  "id": 2,
+  "jsonrpc": "2.0",
+  "result": [
+    {
+      "colour": "red",
+      "horizon": {
+        "block": null,
+        "block_days": 100,
+        "checkpoint_every": 100,
+        "checkpoints_due": 0,
+        "created_at": "2031-04-01T07:00:00Z",
+        "day": null,
+        "deleted_at": null,
+        "effective_block_days": 100,
+        "ended_on": "2031-04-20",
+        "ends_on": null,
+        "goal_count": 1,
+        "id": "<id:1>",
+        "length_days": null,
+        "name": "Old",
+        "next_checkpoint": null,
+        "outcome": null,
+        "position": 0,
+        "projects": [
+          {
+            "color": "#4c8bf5",
+            "id": "<id:2>",
+            "name": "Quran",
+            "via_goal_ids": [
+              "<id:3>"
+            ]
+          }
+        ],
+        "start_day": "2031-04-01",
+        "starts_in": null,
+        "updated_at": "2031-05-01T07:00:00Z",
+        "version": 2
+      },
+      "over": false,
+      "streak": 0,
+      "week": {
+        "from": "2031-05-12",
+        "green": 0,
+        "none": 0,
+        "over": 0,
+        "red": 0,
+        "to": "2031-05-18",
+        "yellow": 0
+      }
+    },
+    {
+      "colour": "yellow",
+      "horizon": {
+        "block": 1,
+        "block_days": 100,
+        "checkpoint_every": 100,
+        "checkpoints_due": 0,
+        "created_at": "2031-04-01T07:00:00Z",
+        "day": 14,
+        "deleted_at": null,
+        "effective_block_days": 100,
+        "ended_on": null,
+        "ends_on": "2031-08-08",
+        "goal_count": 2,
+        "id": "<id:4>",
+        "length_days": 100,
+        "name": "Quran",
+        "next_checkpoint": {
+          "checkpoint": 50,
+          "date": "2031-06-19",
+          "days_left": 36,
+          "final": false
+        },
+        "outcome": null,
+        "position": 1,
+        "projects": [
+          {
+            "color": "#4c8bf5",
+            "id": "<id:2>",
+            "name": "Quran",
+            "via_goal_ids": [
+              "<id:5>",
+              "<id:6>"
+            ]
+          }
+        ],
+        "start_day": "2031-05-01",
+        "starts_in": null,
+        "updated_at": "2031-04-01T07:00:00Z",
+        "version": 1
+      },
+      "over": false,
+      "streak": 3,
+      "week": {
+        "from": "2031-05-12",
+        "green": 1,
+        "none": 0,
+        "over": 1,
+        "red": 0,
+        "to": "2031-05-18",
+        "yellow": 2
+      }
+    },
+    {
+      "colour": "red",
+      "horizon": {
+        "block": 1,
+        "block_days": 100,
+        "checkpoint_every": 100,
+        "checkpoints_due": 0,
+        "created_at": "2031-04-01T07:00:00Z",
+        "day": 10,
+        "deleted_at": null,
+        "effective_block_days": 40,
+        "ended_on": null,
+        "ends_on": "2031-06-13",
+        "goal_count": 1,
+        "id": "<id:7>",
+        "length_days": 40,
+        "name": "Health",
+        "next_checkpoint": {
+          "checkpoint": 20,
+          "date": "2031-05-24",
+          "days_left": 10,
+          "final": false
+        },
+        "outcome": null,
+        "position": 2,
+        "projects": [
+          {
+            "color": "#4c8bf5",
+            "id": "<id:8>",
+            "name": "Health",
+            "via_goal_ids": [
+              "<id:9>"
+            ]
+          }
+        ],
+        "start_day": "2031-05-05",
+        "starts_in": null,
+        "updated_at": "2031-04-01T07:00:00Z",
+        "version": 1
+      },
+      "over": false,
+      "streak": 1,
+      "week": {
+        "from": "2031-05-12",
+        "green": 1,
+        "none": 0,
+        "over": 0,
+        "red": 2,
+        "to": "2031-05-18",
+        "yellow": 0
+      }
+    }
+  ]
+}

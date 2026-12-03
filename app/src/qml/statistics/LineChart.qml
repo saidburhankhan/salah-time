@@ -3,12 +3,19 @@ import QtQuick.Controls
 
 // One metric over the range. Averages (scales) are a line through the days
 // that have a value, with gaps where a day has none; sums (counts, checks)
-// are a column per day.
+// are a column per day. `targets` (one per point, null for none) draws a
+// muted stepped target line; `pointColours` (one per point) tints the dots;
+// `summaryText` replaces the total / average on the right; `labelOf(point)`
+// labels the first and last point under a weekly chart.
 Rectangle {
     id: chart
     property var win
     // stats.series row: {metric_id, name, unit, rollup, points: [{day, value|null}]}
     property var series: ({})
+    property var targets: []
+    property var pointColours: []
+    property string summaryText: ""
+    property var labelOf: null
     // The y axis top: a scale's maximum, otherwise the data's.
     property real ceiling: 0
     readonly property var points: series.points || []
@@ -19,6 +26,8 @@ Rectangle {
         var top = 1
         for (var i = 0; i < present.length; i++)
             top = Math.max(top, Number(present[i].value))
+        for (var t = 0; t < targets.length; t++)
+            if (targets[t] !== null && targets[t] !== undefined) top = Math.max(top, Number(targets[t]))
         return top
     }
     property var weightedAverage: null
@@ -54,6 +63,8 @@ Rectangle {
     onWidthChanged: canvas.requestPaint()
     onYTopChanged: canvas.requestPaint()
     onAsLineChanged: canvas.requestPaint()
+    onTargetsChanged: canvas.requestPaint()
+    onPointColoursChanged: canvas.requestPaint()
 
     Row {
         x: 18
@@ -89,12 +100,13 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: 18
         y: 15
-        text: chart.weekly ? qsTr("%1 of %2 weeks with values").arg(chart.present.length).arg(chart.points.length)
+        text: chart.summaryText !== "" ? chart.summaryText
+            : chart.weekly ? qsTr("%1 of %2 weeks with values").arg(chart.present.length).arg(chart.points.length)
             : chart.summary == null && chart.present.length > 0 ? "—"
             : chart.present.length === 0 ? qsTr("no values")
             : (chart.series.rollup === "avg" ? qsTr("avg %1") : qsTr("total %1")).arg(chart.format(chart.summary))
         textFormat: Text.PlainText
-        color: chart.weekly || chart.present.length === 0 ? chart.win.muted : theme.accent
+        color: chart.summaryText !== "" || chart.weekly || chart.present.length === 0 ? chart.win.muted : theme.accent
         font.family: chart.win.mono
         font.pixelSize: 13
     }
@@ -134,7 +146,7 @@ Rectangle {
                 required property var modelData
                 required property int index
                 width: parent.width / Math.min(2, chart.points.length)
-                text: chart.win.shortDate(modelData.day)
+                text: typeof chart.labelOf === "function" ? chart.labelOf(modelData) : chart.win.shortDate(modelData.day)
                 textFormat: Text.PlainText
                 color: chart.win.muted
                 horizontalAlignment: chart.points.length === 1 ? Text.AlignHCenter : index ? Text.AlignRight : Text.AlignLeft
@@ -168,6 +180,24 @@ Rectangle {
             }
             function xAt(i) { return n === 1 ? width / 2 : 3 + i * (width - 6) / (n - 1) }
             function yAt(v) { return height - 3 - (height - 6) * Math.min(1, Number(v) / chart.yTop) }
+            if (chart.targets.length) {
+                ctx.strokeStyle = String(chart.win.muted)
+                ctx.lineWidth = 1
+                ctx.setLineDash([4, 3])
+                ctx.beginPath()
+                var on = false
+                for (var k = 0; k < n; k++) {
+                    var level = chart.targets[k]
+                    if (level === null || level === undefined) { on = false; continue }
+                    var half = n === 1 ? width / 2 : (width - 6) / (n - 1) / 2
+                    if (!on) ctx.moveTo(Math.max(0, xAt(k) - half), yAt(level))
+                    else ctx.lineTo(xAt(k) - half, yAt(level))
+                    ctx.lineTo(Math.min(width, xAt(k) + half), yAt(level))
+                    on = true
+                }
+                ctx.stroke()
+                ctx.setLineDash([])
+            }
             if (chart.series.rollup !== "avg" && !chart.asLine) {
                 var slot = width / n
                 var barWidth = Math.max(2, Math.min(24, slot - 3))
@@ -198,11 +228,11 @@ Rectangle {
                 drawing = true
             }
             ctx.stroke()
-            ctx.fillStyle = String(theme.accent)
             for (var j = 0; j < n; j++) {
                 var value = chart.points[j].value
                 if (value === null || value === undefined)
                     continue
+                ctx.fillStyle = String(chart.pointColours[j] || theme.accent)
                 ctx.beginPath()
                 ctx.arc(xAt(j), yAt(value), 2.5, 0, 2 * Math.PI)
                 ctx.fill()

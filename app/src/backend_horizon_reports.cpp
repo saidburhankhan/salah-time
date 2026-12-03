@@ -1,26 +1,21 @@
-// Horizon reports (report.day / week / month / block / horizon) and the
-// checkpoint review (checkpoint.pending / reviews / review / edit / remove).
-// Each report is kept with the period it was asked for, so a `changed`
-// notification reloads the same periods. Block and Horizon read one horizon
-// (reportHorizonId). A report's `available` flag decides whether the page
-// shows its data or says when it becomes available; the server answers with
-// data either way.
+// Horizon reports and the checkpoint review: report.day (Today's day report,
+// kept with the day it was asked for), report.horizons (the Reports page's
+// cards), report.series (one horizon's report page, kept with its request),
+// and checkpoint.pending / reviews / review / edit / remove. A `changed`
+// notification reloads each with the same parameters.
 #include "backend.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QRegularExpression>
 
 #include <cmath>
 #include <optional>
 
 namespace {
-const QStringList kReportKinds{QStringLiteral("day"), QStringLiteral("week"), QStringLiteral("month"),
-                               QStringLiteral("block"), QStringLiteral("horizon")};
+const QStringList kReportKinds{QStringLiteral("day")};
 const QStringList kDecisions{QStringLiteral("keep"), QStringLiteral("adjust"), QStringLiteral("end"),
                              QStringLiteral("replace")};
 const QStringList kHorizonDecisions{QStringLiteral("renew"), QStringLiteral("end")};
-const QString kUsedHorizon = QStringLiteral("_horizon");
 
 // An optional decision tier bound: absent, null or "" is none.
 std::optional<double> tierBound(const QVariantMap &row, const char *key, bool *bad) {
@@ -73,51 +68,19 @@ QString decisionRows(const QVariantList &decisions, QJsonArray &rows) {
     return {};
 }
 
-// The params of one report for `period` ("" for the current one), or
-// nothing when the period is malformed.
+// The params of report.day for `day` ("" for today), or nothing when the
+// day is malformed.
 std::optional<QJsonObject> reportParams(const QString &kind, const QString &period) {
     const QString value = period.trimmed();
-    if (value.isEmpty() || kind == QLatin1String("horizon")) return QJsonObject{};
-    if (kind == QLatin1String("day") || kind == QLatin1String("week")) {
-        const QDate date = QDate::fromString(value, Qt::ISODate);
-        if (!date.isValid()) return std::nullopt;
-        return QJsonObject{{kind, date.toString(Qt::ISODate)}};
-    }
-    if (kind == QLatin1String("month")) {
-        static const QRegularExpression month(QStringLiteral("^\\d{4}-(0[1-9]|1[0-2])$"));
-        if (!month.match(value).hasMatch()) return std::nullopt;
-        return QJsonObject{{kind, value}};
-    }
-    bool ok = false;
-    const int block = value.toInt(&ok);
-    if (!ok || block < 1) return std::nullopt;
-    return QJsonObject{{kind, block}};
+    if (value.isEmpty()) return QJsonObject{};
+    const QDate date = QDate::fromString(value, Qt::ISODate);
+    if (!date.isValid()) return std::nullopt;
+    return QJsonObject{{kind, date.toString(Qt::ISODate)}};
 }
 } // namespace
 
-QString Backend::reportHorizonId() const {
-    QVariantList list = m_horizons;
-    if (list.isEmpty()) list = m_statusHorizon.value(QStringLiteral("horizons")).toList();
-    QString first, firstRunning;
-    for (const QVariant &entry : std::as_const(list)) {
-        const QVariantMap horizon = entry.toMap();
-        const QString id = horizon.value(QStringLiteral("id")).toString();
-        if (!m_reportHorizonId.isEmpty() && id == m_reportHorizonId) return id;
-        if (first.isEmpty()) first = id;
-        if (firstRunning.isEmpty() && horizon.value(QStringLiteral("ended_on")).isNull()) firstRunning = id;
-    }
-    return firstRunning.isEmpty() ? first : firstRunning;
-}
-
 void Backend::loadHorizonReports() {
     for (const QString &kind : kReportKinds) loadHorizonReport(kind, m_reportPeriods.value(kind));
-}
-
-void Backend::setReportHorizon(const QString &horizonId) {
-    m_reportHorizonId = horizonId;
-    m_reportPeriods.insert(QStringLiteral("block"), QString());
-    loadHorizonReport(QStringLiteral("block"));
-    loadHorizonReport(QStringLiteral("horizon"));
 }
 
 void Backend::loadHorizonReport(const QString &kind, const QString &period) {
@@ -127,16 +90,6 @@ void Backend::loadHorizonReport(const QString &kind, const QString &period) {
     m_reportsLoaded = true;
     m_reportPeriods.insert(kind, period.trimmed());
     const quint64 request = ++m_reportRequests[kind];
-    if (kind == QLatin1String("block") || kind == QLatin1String("horizon")) {
-        const QString horizonId = reportHorizonId();
-        m_reportPeriods.insert(kUsedHorizon + kind, horizonId);
-        if (horizonId.isEmpty()) {
-            // No horizon yet: nothing to read.
-            if (m_horizonReports.remove(kind) > 0) emit horizonReportsChanged();
-            return;
-        }
-        params->insert(QStringLiteral("horizon_id"), horizonId);
-    }
     m_client.rpcRead(QStringLiteral("report.") + kind, *params, [this, kind, request](const CoreClient::Result &result) {
         if (request != m_reportRequests.value(kind)) return;
         if (const auto *data = std::get_if<Dto::Json>(&result.value); result.ok && data) {
@@ -147,6 +100,45 @@ void Backend::loadHorizonReport(const QString &kind, const QString &period) {
             if (!result.ok && result.error.rpcCode != -32601 && !m_client.offline()) fail(result.error.message);
         }
         emit horizonReportsChanged();
+    });
+}
+
+void Backend::loadHorizonCards() {
+    m_cardsLoaded = true;
+    const quint64 request = ++m_cardsRequest;
+    m_client.rpcRead(QStringLiteral("report.horizons"), {{QStringLiteral("include_ended"), true}},
+                     [this, request](const CoreClient::Result &result) {
+        if (request != m_cardsRequest) return;
+        const auto *data = std::get_if<Dto::Json>(&result.value);
+        m_horizonCards = result.ok && data ? data->value.toArray().toVariantList() : QVariantList();
+        if (!result.ok && result.error.rpcCode != -32601 && !m_client.offline()) fail(result.error.message);
+        emit horizonCardsChanged();
+    });
+}
+
+void Backend::loadHorizonSeries(const QString &horizonId, const QString &from, const QString &to,
+                                const QString &interval) {
+    const QDate first = QDate::fromString(from.trimmed(), Qt::ISODate);
+    const QDate last = QDate::fromString(to.trimmed(), Qt::ISODate);
+    if (horizonId.isEmpty() || !first.isValid() || !last.isValid() || last < first || first.daysTo(last) >= 730
+        || (interval != QLatin1String("day") && interval != QLatin1String("week")))
+        return;
+    m_seriesParams = QJsonObject{{QStringLiteral("horizon_id"), horizonId},
+                                 {QStringLiteral("from"), first.toString(Qt::ISODate)},
+                                 {QStringLiteral("to"), last.toString(Qt::ISODate)},
+                                 {QStringLiteral("interval"), interval}};
+    const QJsonObject params = m_seriesParams;
+    const quint64 request = ++m_seriesRequest;
+    m_client.rpcRead(QStringLiteral("report.series"), params, [this, request, params](const CoreClient::Result &result) {
+        if (request != m_seriesRequest) return;
+        if (const auto *data = std::get_if<Dto::Json>(&result.value); result.ok && data) {
+            m_horizonSeries = data->json.toVariantMap();
+            m_horizonSeries.insert(QStringLiteral("_request"), params.toVariantMap());
+        } else {
+            m_horizonSeries.clear();
+            if (!result.ok && result.error.rpcCode != -32601 && !m_client.offline()) fail(result.error.message);
+        }
+        emit horizonSeriesChanged();
     });
 }
 
@@ -182,6 +174,12 @@ void Backend::refreshHorizonReports(const QStringList &scopes) {
         if (scopes.contains(scope)) touched = true;
     if (!touched) return;
     if (m_reportsLoaded) loadHorizonReports();
+    if (m_cardsLoaded) loadHorizonCards();
+    if (!m_seriesParams.isEmpty())
+        loadHorizonSeries(m_seriesParams.value(QStringLiteral("horizon_id")).toString(),
+                          m_seriesParams.value(QStringLiteral("from")).toString(),
+                          m_seriesParams.value(QStringLiteral("to")).toString(),
+                          m_seriesParams.value(QStringLiteral("interval")).toString());
     if (m_checkpointLoaded) loadCheckpointPending();
 }
 
@@ -199,6 +197,7 @@ CoreClient::Callback Backend::checkpointResponse(const QString &kind) {
         loadCheckpointPending();
         refreshHorizonViews({QStringLiteral("checkpoint_reviews"), QStringLiteral("horizon")});
         if (m_reportsLoaded) loadHorizonReports();
+        if (m_cardsLoaded) loadHorizonCards();
     };
 }
 

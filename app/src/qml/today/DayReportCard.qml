@@ -1,0 +1,134 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../reports"
+import "../reports/ReportText.js" as ReportText
+import "../goals/GoalText.js" as GoalText
+
+// The day report under the calendar: report.day for the calendar's selected
+// day, one block per horizon running that day (name, Day N), then each of
+// its day goals: what it counts and its kind, the value against floor /
+// standard / ceiling as a tier bar in the state colour, and the amounts.
+ReportSection {
+    id: card
+    objectName: "todayDayReport"
+    readonly property string day: backend.selectedDay
+    readonly property var report: backend.horizonReports.day || null
+    // The report is for the selected day once it arrives.
+    readonly property bool current: !!report && String(report.day || "") === day
+    readonly property var running: current ? (report.horizons || []).filter(h => h.running) : []
+    title: qsTr("Day report")
+    detail: day ? win.dateLabel(day) : ""
+
+    function load() { if (card.visible && card.day) backend.loadHorizonReport("day", card.day) }
+    onDayChanged: load()
+    onVisibleChanged: load()
+    Component.onCompleted: load()
+
+    Label {
+        objectName: "todayDayReportEmpty"
+        visible: card.running.length === 0
+        Layout.fillWidth: true
+        text: backend.offlineMode ? qsTr("Connect to the daemon to see the day report.")
+            : !card.current ? qsTr("Loading…") : qsTr("No horizon runs on this day.")
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: card.win.muted
+        font.pixelSize: 12
+    }
+
+    Repeater {
+        model: card.running
+        ColumnLayout {
+            id: block
+            required property var modelData
+            required property int index
+            objectName: "todayDayHorizon_" + modelData.id
+            Layout.fillWidth: true
+            Layout.topMargin: index > 0 ? 8 : 0
+            spacing: 6
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                ColourDot {
+                    win: card.win
+                    size: 10
+                    colour: block.modelData.colour || null
+                    over: !!block.modelData.over
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: String(block.modelData.name || "")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: card.win.text
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    objectName: "todayDayHorizonDay"
+                    text: block.modelData.length_days ? qsTr("Day %1 / %2").arg(block.modelData.day).arg(block.modelData.length_days)
+                                                      : qsTr("Day %1 / ∞").arg(block.modelData.day)
+                    textFormat: Text.PlainText
+                    color: card.win.muted
+                    font.pixelSize: 12
+                    font.features: { "tnum": 1 }
+                }
+            }
+            Label {
+                visible: (block.modelData.goals || []).length === 0
+                text: qsTr("No day goal.")
+                textFormat: Text.PlainText
+                color: card.win.muted
+                font.pixelSize: 12
+            }
+            Repeater {
+                model: block.modelData.goals || []
+                ColumnLayout {
+                    id: goalRow
+                    required property var modelData
+                    readonly property string goalState: GoalText.state(modelData)
+                    objectName: "todayDayGoal_" + modelData.id
+                    Layout.fillWidth: true
+                    spacing: 2
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Label {
+                            Layout.fillWidth: true
+                            text: GoalText.scopeText(goalRow.modelData)
+                                + (goalRow.modelData.kind ? "  ·  " + ReportText.kindText(goalRow.modelData.kind) : "")
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: "#c4c0b8"
+                            font.pixelSize: 12
+                        }
+                        Label {
+                            objectName: "todayDayGoalAmount"
+                            text: GoalText.progressAmount(card.win, goalRow.modelData, goalRow.modelData.progress || {})
+                                + " / " + GoalText.amount(card.win, goalRow.modelData, goalRow.modelData.target)
+                            textFormat: Text.PlainText
+                            color: GoalText.stateTint(goalRow.goalState, card.win.muted)
+                            font.pixelSize: 12
+                            font.features: { "tnum": 1 }
+                        }
+                    }
+                    TierBar {
+                        Layout.fillWidth: true
+                        win: card.win
+                        goal: goalRow.modelData
+                        value: Number((goalRow.modelData.progress || {}).value || 0)
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: GoalText.tierText(card.win, goalRow.modelData)
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: card.win.muted
+                        font.pixelSize: 10
+                    }
+                }
+            }
+        }
+    }
+}

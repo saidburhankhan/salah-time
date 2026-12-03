@@ -40,8 +40,8 @@ ApplicationWindow {
             loadStatistics()
         return true
     }
-    // From the Horizons page: a horizon's report (Block or Horizon tab) or
-    // its checkpoint review.
+    // From the Horizons page: a horizon's report page (on All, its current
+    // block, for "block"; else on Week) or its checkpoint review.
     function openHorizonReport(horizonId, tab) {
         reportsPage.openForHorizon(String(horizonId), tab || "horizon")
         page = 10
@@ -684,6 +684,7 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     Layout.margins: 26
                     win: win
+                    tip: tip
                 }
                 CheckpointPage {
                     id: checkpointPage

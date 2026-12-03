@@ -348,6 +348,11 @@ impl Coverage {
         })
     }
 
+    /// One horizon alone: its own day goals colour its running days.
+    pub(crate) fn only(h: Horizon) -> Self {
+        Self { horizons: vec![h] }
+    }
+
     pub(crate) fn horizons(&self) -> &[Horizon] {
         &self.horizons
     }
@@ -499,7 +504,7 @@ pub(crate) fn summary(
 
 /// Closed days are read back from the day before `day` in chunks until a red
 /// one or a day no horizon runs.
-fn streak(
+pub(crate) fn streak(
     store: &Store,
     coverage: &Coverage,
     day: NaiveDate,

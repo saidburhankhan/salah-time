@@ -102,6 +102,8 @@ store-wide counter, never a precondition.
 | `report.month` | `month?` (`YYYY-MM`, default this month) | `MonthReport` (below) | validation, storage | — | — |
 | `report.block` | `horizon_id`, `block?` (k ≥ 1, default today's block of that horizon, or 1 before its Day 1) | `BlockReport` (below) | validation, not_found, storage | — | — |
 | `report.horizon` | `horizon_id` | `HorizonReport` (below) | validation, not_found, storage | — | — |
+| `report.horizons` | `include_ended?` (default false) | `[HorizonCard]` (below), position order: the Reports page's cards | storage | — | — |
+| `report.series` | `horizon_id`, `from`, `to` (at most 730 days), `interval?` (`day` default, `week`) | `HorizonSeries` (below): one horizon's charts over the range | validation (reversed or too long range, unknown interval), not_found, storage | — | — |
 | `checkpoint.pending` | `horizon_id?` (omitted: every horizon not ended) | `CheckpointPending` (below): everything the review page shows, one entry per horizon with a checkpoint due | not_found, storage | — | — |
 | `checkpoint.reviews` | `horizon_id?` (omitted: every live horizon) | `[CheckpointReview]`, newest first | not_found, storage | — | — |
 | `checkpoint.review` | `op_id`, `horizon_id`, `checkpoint` (a due checkpoint of that horizon), `horizon_decision?` (`renew`/`end`; required at the final checkpoint, refused elsewhere), `renew_length_days?` or `renew_open?` (with `renew` only; default the old length), `decisions?: [{goal_id, decision (`keep`/`adjust`/`end`/`replace`), note? (≤ 500), floor?, target?, ceiling?}]` (goals of that horizon, one each; tiers with `adjust` only and `target` required with them; an ended goal takes only `keep` or a tierless `adjust`; unlisted goals are kept), `note?` (≤ 5000), `focus_project_id?` | mutation result (`changed.checkpoint_reviews`: the review; `changed.horizons`: the horizon it ended and the successor `renew` created; `changed.goals`: goals adjusted or ended, and the copies `renew` made in the successor) | validation (checkpoint not due, horizon decision missing or not allowed, duplicate goal, tiers on another decision, decision on an ended goal, `renew_*` without `renew`), not_found (a goal not of that horizon), storage | yes | no |
@@ -607,6 +609,40 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
     block through today or its end), goals: [HorizonGoal], tests: [OutcomeTest]}`.
     `HorizonGoal` = `GoalView` + `blocks: [{block, from, to} + StateCounts]` +
     `counts: StateCounts` (each over the goal's periods through today).
+  - `HorizonCard {horizon: HorizonView, colour, over (its own day colour today, or on its
+    last day once ended; null when it does not run then or nothing scores), week: {from
+    (this Monday), to (Sunday)} + ColourCounts (its own colours over its running days of
+    this week through today), streak}`. `streak` is the global streak rule read over the
+    horizon's own day goals at today (at its last day once ended); 0 when it does not
+    run then. Clients fold ended horizons (`horizon.ended_on`) below the others.
+  - `HorizonSeries {horizon: HorizonView, from, to, interval, periods: [SeriesPeriod],
+    minutes, days: [{date, colour, over}], goals: [GoalPeriods], by_hour: [{hour,
+    minutes}], tests: [OutcomeTest], checkpoints: [CheckpointView]}`. A session
+    **counts toward the horizon** when it counts toward any of its goals live on the
+    session's day (that goal's Counts / Except lists for the period containing the day),
+    once however many goals it matches; so a horizon whose goals all count one project
+    has exactly `stats.table`'s minutes for that project, range and day or week grouping
+    (tested). `periods` are the range's days, or its Monday-to-Sunday weeks clipped to
+    the range (as `stats.table`'s week rows). `SeriesPeriod {from, to, minutes, colour,
+    over, colours: ColourCounts, floor, target}`: `colour` is the horizon's own day
+    colour for a day; for a week the worst state of the horizon's week goals in it, or
+    without one the most frequent colour of its scored days (a tie takes the worse);
+    null for a period after today or with nothing scored. `colours` counts the
+    horizon's day colours in the period through today. `floor` and `target` sum, over
+    the horizon's `at_least` minutes goals, each scored goal period's floor (its target
+    without a floor) and target, prorated by the days it shares with the bar (one
+    decimal; null with no such goal period read, so nothing after today's period).
+    `days` lists the horizon's colour on each running day of the range through today;
+    `goals` is `report.block`'s list for the range (each goal of the horizon live in it
+    with its scored periods through today). `by_hour` has 24 rows of the counted timed
+    sessions' minutes by local start hour, as `insights.get.by_hour` (logged sessions
+    without a start time have no hour). `tests` are the outcome tests on the horizon's
+    projects in the range through today; `checkpoints` is the whole timeline
+    (`report.horizon`'s). The app's Reports page reads `report.horizons`, each horizon's
+    page reads `report.series` (Week: a Monday-to-Sunday week by day; Month: a calendar
+    month by week; All: one block of the horizon by week) plus `checkpoint.reviews`, and
+    Today reads `report.day` for the calendar's day. `report.week`, `report.month`,
+    `report.block` and `report.horizon` stay for the CLI (`salah report …`).
 - **Checkpoint review** (per horizon). One review per horizon checkpoint covers all that
   horizon's goals. `CheckpointReview {id, horizon_id, horizon_name, checkpoint, date (of
   the checkpoint), final, day (the day it was held), note, focus_project_id,

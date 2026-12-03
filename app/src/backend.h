@@ -95,13 +95,18 @@ class Backend : public QObject {
     // checkpoints, due, goals}); loaded by loadHorizons().
     Q_PROPERTY(QVariantList horizons READ horizons NOTIFY horizonsChanged)
     Q_PROPERTY(QVariantMap horizonDetails READ horizonDetails NOTIFY horizonsChanged)
-    // The horizon the Block and Horizon reports read ("" until one exists).
-    Q_PROPERTY(QString reportHorizonId READ reportHorizonId NOTIFY horizonReportsChanged)
+    // report.horizons (include_ended): the Reports page's cards, each
+    // {horizon: HorizonView, colour, over, week: {from, to, red, yellow,
+    // green, over, none}, streak}; loaded by loadHorizonCards().
+    Q_PROPERTY(QVariantList horizonCards READ horizonCards NOTIFY horizonCardsChanged)
+    // report.series of the open horizon report (loadHorizonSeries), with
+    // the request under "_request": {horizon_id, from, to, interval}.
+    Q_PROPERTY(QVariantMap horizonSeries READ horizonSeries NOTIFY horizonSeriesChanged)
     // horizon.colours of the calendar's range, by date: {date, colour, over}.
     Q_PROPERTY(QVariantMap dayColours READ dayColours NOTIFY dayColoursChanged)
-    // Horizon reports by kind (day, week, month, block, horizon): the last
-    // report.* answer for the period each was asked for; a kind is missing
-    // until loaded or when the daemon lacks it.
+    // Horizon reports by kind: "day" is report.day for the day it was asked
+    // for (Today's day report); missing until loaded or when the daemon
+    // lacks it.
     Q_PROPERTY(QVariantMap horizonReports READ horizonReports NOTIFY horizonReportsChanged)
     // checkpoint.pending (everything the checkpoint review shows) and
     // checkpoint.reviews (past reviews, newest first).
@@ -164,7 +169,8 @@ public:
     QVariantMap statusHorizon() const { return m_statusHorizon; }
     QVariantList horizons() const { return m_horizons; }
     QVariantMap horizonDetails() const { return m_horizonDetails; }
-    QString reportHorizonId() const;
+    QVariantList horizonCards() const { return m_horizonCards; }
+    QVariantMap horizonSeries() const { return m_horizonSeries; }
     QVariantMap dayColours() const { return m_dayColours; }
     QVariantMap horizonReports() const { return m_horizonReports; }
     QVariantMap checkpointPending() const { return m_checkpointPending; }
@@ -323,11 +329,12 @@ public:
     Q_INVOKABLE void endHorizon(const QString &id, const QString &endedOn = {});
     Q_INVOKABLE void removeHorizon(const QString &id);
     // Horizon reports and the checkpoint review (backend_horizon_reports.cpp).
-    // loadHorizonReport takes a kind and its period: a day or any day of the
-    // week (YYYY-MM-DD), a month (YYYY-MM), a block number, or "" for the
-    // current one; loadHorizonReports reloads every kind at its period.
-    // Block and Horizon read reportHorizonId (setReportHorizon; "" picks the
-    // first horizon by position). saveCheckpointReview sends one
+    // loadHorizonReport takes a kind ("day") and its period (YYYY-MM-DD, or
+    // "" for today); loadHorizonReports reloads it at its period.
+    // loadHorizonCards reads report.horizons with the ended ones;
+    // loadHorizonSeries reads report.series for one horizon, from..to
+    // (YYYY-MM-DD) by "day" or "week" (anything malformed sends nothing).
+    // saveCheckpointReview sends one
     // checkpoint.review for a horizon's due checkpoint: {horizon_id,
     // checkpoint, decisions: [{goal_id, decision, note?, floor?, target?,
     // ceiling?}] (tiers with adjust only),
@@ -336,7 +343,9 @@ public:
     // horizon_decision, renew_length_days, decisions (each "" clears).
     Q_INVOKABLE void loadHorizonReports();
     Q_INVOKABLE void loadHorizonReport(const QString &kind, const QString &period = {});
-    Q_INVOKABLE void setReportHorizon(const QString &horizonId);
+    Q_INVOKABLE void loadHorizonCards();
+    Q_INVOKABLE void loadHorizonSeries(const QString &horizonId, const QString &from, const QString &to,
+                                       const QString &interval);
     Q_INVOKABLE void loadCheckpointPending();
     Q_INVOKABLE void saveCheckpointReview(const QVariantMap &review);
     Q_INVOKABLE void editCheckpointReview(const QString &id, const QVariantMap &fields);
@@ -402,6 +411,8 @@ signals:
     void horizonsChanged();
     void dayColoursChanged();
     void horizonReportsChanged();
+    void horizonCardsChanged();
+    void horizonSeriesChanged();
     void checkpointPendingChanged();
     void checkpointReviewsChanged();
     // kind: review, edit or remove.
@@ -523,7 +534,12 @@ private:
     QVariantList m_goals, m_goalHistory;
     QVariantMap m_statusHorizon, m_horizonDetails, m_dayColours;
     QVariantList m_horizons;
-    QString m_coloursFrom, m_coloursTo, m_reportHorizonId;
+    QString m_coloursFrom, m_coloursTo;
+    QVariantList m_horizonCards;
+    QVariantMap m_horizonSeries;
+    QJsonObject m_seriesParams;
+    quint64 m_cardsRequest = 0, m_seriesRequest = 0;
+    bool m_cardsLoaded = false;
     quint64 m_horizonRequest = 0, m_coloursRequest = 0;
     bool m_horizonLoaded = false;
     QVariantMap m_horizonReports, m_checkpointPending;

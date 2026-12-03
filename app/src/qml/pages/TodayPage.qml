@@ -61,6 +61,10 @@ RowLayout {
                 height: 360
                 win: todayPage.win
             }
+            DayReportCard {
+                Layout.fillWidth: true
+                win: todayPage.win
+            }
         }
     }
 }

@@ -3,6 +3,11 @@ import QtQuick.Controls
 
 // Minutes per day as columns: the planned minutes as a ghost column behind
 // the minutes actually tracked. Hover shows the day with its capacity.
+// Other pages reuse it with their own rows: `barColour(row)` tints each
+// column, `showLines` draws each row's `floor` and `target` as ticks across
+// its column, `labelOf(row, index)`, `tooltipOf(row)` and `tableOf(row)` /
+// `tableHeads` replace the day texts, and `legend` ([{color, text}]) the
+// tracked / planned legend.
 Rectangle {
     id: chart
     objectName: "dayChart"
@@ -12,10 +17,18 @@ Rectangle {
     property string subtitle: ""
     // stats.days rows: {day, minutes, planned_minutes, capacity_minutes, fulfilment_ratio}
     property var days: []
+    property var barColour: null
+    property var labelOf: null
+    property var tooltipOf: null
+    property var tableOf: null
+    property var tableHeads: null
+    property var legend: null
+    property bool showLines: false
     readonly property real maximum: {
         var top = 30
         for (var i = 0; i < days.length; i++)
-            top = Math.max(top, Number(days[i].minutes || 0), Number(days[i].planned_minutes || 0))
+            top = Math.max(top, Number(days[i].minutes || 0), Number(days[i].planned_minutes || 0),
+                           showLines ? Number(days[i].target || 0) : 0, showLines ? Number(days[i].floor || 0) : 0)
         // Round so each of the four grid lines lands on whole 15 or 60 minutes.
         var unit = (top > 240 ? 60 : 15) * 4
         return Math.ceil(top / unit) * unit
@@ -23,6 +36,7 @@ Rectangle {
     readonly property int axisLines: 4
     property bool tableMode: false
     readonly property var tableRows: days.slice().reverse().map(function(row) {
+        if (typeof tableOf === "function") return tableOf(row)
         var d = Date.fromLocaleString(Qt.locale(), String(row.day), "yyyy-MM-dd")
         return [Qt.locale("en_US").toString(d, "ddd d MMM"), win.formatMinutes(row.minutes),
                 row.planned_minutes > 0 ? win.formatMinutes(row.planned_minutes) : "—",
@@ -41,6 +55,7 @@ Rectangle {
         return Math.floor(minutes / 60) + "h" + (rest ? String(rest).padStart(2, "0") : "")
     }
     function dayLabel(index) {
+        if (typeof labelOf === "function") return labelOf(days[index], index)
         var d = Date.fromLocaleString(Qt.locale(), String(days[index].day), "yyyy-MM-dd")
         if (days.length <= 7)
             return Qt.locale("en_US").toString(d, "ddd")
@@ -50,6 +65,7 @@ Rectangle {
         return (index % every === 0 || last) ? Qt.locale("en_US").toString(d, "d MMM") : ""
     }
     function tooltip(row) {
+        if (typeof tooltipOf === "function") return tooltipOf(row)
         var d = Date.fromLocaleString(Qt.locale(), String(row.day), "yyyy-MM-dd")
         var parts = [Qt.locale("en_US").toString(d, "ddd d MMM"), win.formatMinutes(row.minutes)]
         if (row.planned_minutes > 0)
@@ -85,7 +101,7 @@ Rectangle {
         anchors.topMargin: 50
         anchors.bottomMargin: 12
         win: chart.win
-        columns: [qsTr("DAY"), qsTr("TRACKED"), qsTr("PLANNED"), qsTr("CAPACITY")]
+        columns: chart.tableHeads || [qsTr("DAY"), qsTr("TRACKED"), qsTr("PLANNED"), qsTr("CAPACITY")]
         rows: chart.tableRows
     }
     Row {
@@ -100,15 +116,20 @@ Rectangle {
             color: chart.win.muted
             font.pixelSize: 12
         }
-        Row {
-            spacing: 6
-            Rectangle { width: 10; height: 10; radius: 2; color: theme.accent; anchors.verticalCenter: parent.verticalCenter }
-            Label { text: qsTr("tracked"); color: chart.win.muted; font.pixelSize: 12 }
-        }
-        Row {
-            spacing: 6
-            Rectangle { width: 10; height: 10; radius: 2; color: "#45423b"; anchors.verticalCenter: parent.verticalCenter }
-            Label { text: qsTr("planned"); color: chart.win.muted; font.pixelSize: 12 }
+        Repeater {
+            model: chart.legend || [{ color: theme.accent, text: qsTr("tracked") }, { color: "#45423b", text: qsTr("planned") }]
+            Row {
+                required property var modelData
+                spacing: 6
+                Rectangle {
+                    width: 10
+                    height: modelData.line ? 2 : 10
+                    radius: modelData.line ? 0 : 2
+                    color: modelData.color
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Label { text: modelData.text; textFormat: Text.PlainText; color: chart.win.muted; font.pixelSize: 12 }
+            }
         }
     }
     Item {
@@ -168,7 +189,21 @@ Rectangle {
                         width: Math.max(2, Math.min(30, parent.width - 7))
                         height: plot.height * Number(column.modelData.minutes || 0) / chart.maximum
                         radius: 3
-                        color: theme.accent
+                        color: typeof chart.barColour === "function" ? chart.barColour(column.modelData) : theme.accent
+                    }
+                    Repeater {
+                        model: chart.showLines ? ["floor", "target"] : []
+                        Rectangle {
+                            required property string modelData
+                            readonly property var level: column.modelData[modelData]
+                            visible: level !== null && level !== undefined && Number(level) > 0
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: Math.max(4, Math.min(42, parent.width - 1))
+                            height: modelData === "target" ? 2 : 1
+                            y: plot.height - plot.height * Number(level || 0) / chart.maximum - height / 2
+                            color: modelData === "target" ? chart.win.text : chart.win.muted
+                            opacity: 0.85
+                        }
                     }
                     Label {
                         anchors.top: parent.bottom
