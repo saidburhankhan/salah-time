@@ -237,6 +237,49 @@ fn an_excused_day_is_neutral_keeps_the_streak_and_scales_week_goals() {
 }
 
 #[test]
+fn an_excused_day_never_scales_an_average_metric_goal() {
+    let h = Harness::new();
+    let mut rpc = Session::open(&h, NOW);
+    let study = added(
+        &mut rpc,
+        "project.add",
+        "projects",
+        json!({"op_id":"p","name":"Study"}),
+    );
+    let focus = added(
+        &mut rpc,
+        "goal.add",
+        "goals",
+        json!({"op_id":"g","metric_id":"focus","period":"week","target":3.2}),
+    );
+    good(
+        &mut rpc,
+        "session.log",
+        json!({"op_id":"s","project_id":study,"minutes":30,"values":{"focus":3}}),
+    );
+    let read = |rpc: &mut Session| {
+        good(rpc, "goals.list", json!({}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["id"] == focus)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(read(&mut rpc)["progress"]["state"], "red");
+    good(
+        &mut rpc,
+        "day.excuse",
+        json!({"op_id":"x","day":"2031-05-13","reason":"sick"}),
+    );
+    // An average is not a share of the week: 3.2 stays 3.2 and 3 stays red.
+    let week = read(&mut rpc);
+    assert_eq!(week["excused_days"], 1);
+    assert_eq!(week["target"], 3.2);
+    assert_eq!(week["progress"]["state"], "red");
+}
+
+#[test]
 fn horizon_colours_lists_each_day_from_day_one_through_today() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, "2031-05-10T12:00:00+05:00");

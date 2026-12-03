@@ -129,18 +129,33 @@ fn next_checkpoint(m: &Membership, today: NaiveDate) -> Result<Option<NextCheckp
         .transpose()
 }
 
-/// The checkpoints of an open span due on `today`: reached (goal day ≥ the
-/// checkpoint), undecided, and after the latest decided one. A decision on
-/// one of them passes the earlier ones, which are then no longer due.
+/// The checkpoints of an open span due on `today`, from ALL its stored
+/// decisions (`decided`, whatever interval they were made under). An
+/// intermediate checkpoint is due when reached (goal day ≥ it), undecided and
+/// after the latest decided one: a decision passes the earlier ones. The
+/// final checkpoint L is due whenever it is reached and undecided, even past
+/// a higher decision made under an older interval.
 pub fn due_checkpoints(m: &Membership, decided: &[u32], today: NaiveDate) -> Vec<u32> {
     if m.left_on.is_some() || m.deleted_at.is_some() {
         return Vec::new();
     }
+    let cps = m.checkpoints();
     let latest = decided.iter().copied().max().unwrap_or(0);
-    m.checkpoints()
-        .through(m.goal_day(today))
-        .filter(|c| *c > latest && !decided.contains(c))
+    cps.through(m.goal_day(today))
+        .filter(|c| !decided.contains(c) && (*c > latest || cps.is_final(*c)))
         .collect()
+}
+
+/// The checkpoints of a span due on `today`, read with every decision the
+/// span has stored. `horizon.get.due`, `checkpoint.pending`,
+/// `status.horizon.checkpoints_due` and `checkpoint.review` all read this.
+pub fn due_for(store: &Store, m: &Membership, today: NaiveDate) -> Result<Vec<u32>, Error> {
+    let decided: Vec<u32> = store
+        .checkpoint_decisions(&m.id)?
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect();
+    Ok(due_checkpoints(m, &decided, today))
 }
 
 pub fn member_view(store: &Store, m: Membership, today: NaiveDate) -> Result<MemberView, Error> {
@@ -195,13 +210,7 @@ pub fn get(store: &Store, today: NaiveDate, include_left: bool) -> Result<Overvi
         for member in members.iter().filter(|m| m.membership.left_on.is_none()) {
             let m = &member.membership;
             let cps = m.checkpoints();
-            let decided: Vec<u32> = member
-                .checkpoints
-                .iter()
-                .filter(|v| v.decision.is_some())
-                .map(|v| v.goal_day)
-                .collect();
-            for c in due_checkpoints(m, &decided, today) {
+            for c in due_for(store, m, today)? {
                 due.push(DueCheckpoint {
                     membership_id: m.id.clone(),
                     project: member.project.clone(),
@@ -516,12 +525,7 @@ pub fn status(store: &Store, today: NaiveDate, settle: Settle) -> Result<StatusP
         let mut nearest: Option<StatusCheckpoint> = None;
         let mut checkpoints_due = 0;
         for m in store.memberships(&h.id, false)? {
-            let decided: Vec<u32> = store
-                .checkpoint_decisions(&m.id)?
-                .into_iter()
-                .map(|(c, _)| c)
-                .collect();
-            checkpoints_due += due_checkpoints(&m, &decided, today).len();
+            checkpoints_due += due_for(store, &m, today)?.len();
             if let Some(next) = next_checkpoint(&m, today)?
                 && nearest.as_ref().is_none_or(|n| next.date < n.date)
             {
@@ -806,6 +810,23 @@ pub fn edit(
     }
     if let Some(length) = changes.length_days {
         horizon::validate_length(length)?;
+        // The final checkpoint must come after every decided one: a goal
+        // cannot end on or before a checkpoint already reviewed.
+        let highest = tx
+            .checkpoint_decisions(&m.id)?
+            .into_iter()
+            .map(|(c, _)| c)
+            .max();
+        if let (Some(l), Some(highest)) = (length, highest)
+            && l <= highest
+        {
+            return Err(Error::validation(
+                "length_days",
+                format!(
+                    "checkpoint {highest} is already decided: the goal lasts longer than {highest} days"
+                ),
+            ));
+        }
         m.length_days = length;
     }
     if let Some(value) = changes.checkpoint_every {

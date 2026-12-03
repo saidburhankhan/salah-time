@@ -296,3 +296,54 @@ fn v8_failure_leaves_the_v7_file_in_place() {
     }));
     check_integrity(&conn);
 }
+
+#[test]
+fn v8_collapses_a_chain_whose_latest_successor_was_removed_to_its_earlier_end() {
+    let db = Database::new("horizon-removed-successor");
+    let mut conn = populated_v7(&db);
+    // Edited in a later period (the earlier member ended and stays live), then
+    // the successor was removed inside its own first period.
+    conn.execute_batch(
+        "INSERT INTO goals(id,project_id,epic_id,item_id,period,metric_id,direction,target,
+             starts_on,ends_on,replaces_id,position,created_at,updated_at,deleted_at,version)
+         VALUES
+         ('ended',NULL,'e',NULL,'week',NULL,'at_least',60,'2031-04-28','2031-05-04',NULL,20,
+          '2031-04-28T08:00:00Z','2031-05-05T08:00:00Z',NULL,2),
+         ('ended-2',NULL,'e',NULL,'week',NULL,'at_least',90,'2031-05-05',NULL,'ended',21,
+          '2031-05-05T08:00:00Z','2031-05-06T08:00:00Z','2031-05-06T08:00:00Z',2);",
+    )
+    .unwrap();
+    migrate(&db, &mut conn, 8).unwrap();
+    check_integrity(&conn);
+    // One live goal ending where the earlier member ended, with only its tier.
+    assert_eq!(
+        rows(
+            &conn,
+            "SELECT starts_on, ends_on, deleted_at IS NOT NULL, updated_at, version
+             FROM goals WHERE id='ended'"
+        ),
+        [[
+            text("2031-04-28"),
+            text("2031-05-04"),
+            Value::Integer(0),
+            text("2031-05-06T08:00:00Z"),
+            Value::Integer(4),
+        ]]
+    );
+    assert_eq!(
+        rows(
+            &conn,
+            "SELECT from_day, floor, target, ceiling FROM goal_tiers WHERE goal_id='ended'"
+        ),
+        [[
+            text("2031-04-28"),
+            Value::Null,
+            Value::Real(60.),
+            Value::Null
+        ]]
+    );
+    assert_eq!(
+        rows(&conn, "SELECT count(*) FROM goals WHERE id='ended-2'"),
+        [[Value::Integer(0)]]
+    );
+}

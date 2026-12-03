@@ -164,11 +164,12 @@ impl Schedule {
     }
 }
 
-/// The tier of a period with `excused` of its `days` excused: each standard
-/// scales by the share of non-excused days. A fully excused period keeps its
-/// tier (it reads `paused`).
-fn scaled(tier: &Tier, excused: u32, days: u32) -> Tier {
-    if excused == 0 || excused >= days {
+/// The tier of a period with `excused` of its `days` excused: a summed measure
+/// (minutes, or a `sum` metric) scales each standard by the share of
+/// non-excused days. An average is never scaled. A fully excused period keeps
+/// its tier (it reads `paused`).
+fn scaled(tier: &Tier, rollup: Rollup, excused: u32, days: u32) -> Tier {
+    if rollup == Rollup::Avg || excused == 0 || excused >= days {
         return *tier;
     }
     let share = f64::from(days - excused) / f64::from(days);
@@ -235,7 +236,7 @@ fn periods(store: &Store, g: &Goal, first: NaiveDate, last: NaiveDate) -> Result
             .map(|p| p.project.clone());
         let excused_days = excused.range(from..=to).count() as u32;
         let days = (to - from).num_days() as u32 + 1;
-        let tier = scaled(tier, excused_days, days);
+        let tier = scaled(tier, rollup, excused_days, days);
         let mut progress = progress(
             g,
             &tier,

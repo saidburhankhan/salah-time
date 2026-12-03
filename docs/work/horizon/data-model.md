@@ -122,10 +122,15 @@ CREATE UNIQUE INDEX horizon_projects_open ON horizon_projects (horizon_id, proje
   - open-ended → 100, 200, 300, … (no final checkpoint)
 - A row is one span of membership; its goal days count from its `joined_on`. `kind`,
   `outcome`, `position`, `length_days` and `checkpoint_every` are edited in place (none
-  of them scores a period). Decisions already recorded keep their checkpoint numbers.
+  of them scores a period). Decisions already recorded keep their checkpoint numbers;
+  `length_days` at or below the span's highest decided checkpoint is rejected
+  (validation), so the final checkpoint always comes after every decision.
 - A checkpoint decision `end` closes the row; `replace` closes it and the user joins
   another project; `renew` (final checkpoint only) closes it and opens a new span from
-  the next day with a new length, so the goal starts again at goal day 1.
+  the next day with a new length, so the goal starts again at goal day 1. A decision on
+  the final checkpoint `L` closes the row with `left_on` = the date of goal day `L` (the
+  goal lasts its full length, however late the review); an intermediate `end` /
+  `replace` closes it with `left_on` = yesterday (as `project.leave`).
 - **Outcome tests** (decided 2026-12-02: a flag on the task):
 
   ```sql
@@ -224,7 +229,9 @@ CREATE TABLE goal_tiers (
 
 Migration from v7: each old goal becomes one new goal with one tier row (`target` from
 the old row, no floor or ceiling); a `replaces_id` chain collapses into its first goal,
-one tier row per member at the member's `starts_on`, `ends_on` from the last member.
+one tier row per live member at the member's `starts_on`, `ends_on` from the latest live
+member (a chain whose latest successor was removed inside its first period stays live
+and ends where the earlier member ended).
 Old goals on one-time tasks are ended at their current `ends_on` or the migration day.
 
 ## 5. Excused days
@@ -244,8 +251,9 @@ CREATE UNIQUE INDEX excused_days_by_day ON excused_days (day) WHERE deleted_at I
 ```
 
 - An excused day is neutral for every day goal and skips the streak.
-- A week or month goal's tiers scale by `non-excused days / days in period` (a fully
-  excused period is `paused`).
+- A week or month goal's tiers scale by `non-excused days / days in period` when its
+  measure sums (minutes, or a metric with rollup `sum`); an average (rollup `avg`, e.g.
+  focus) is never scaled. A fully excused period is `paused`.
 - Work done on an excused day still counts in totals and statistics.
 
 ## 6. Checkpoint reviews
@@ -276,8 +284,12 @@ CREATE UNIQUE INDEX checkpoint_decisions_once
     ON checkpoint_decisions (horizon_project_id, checkpoint);
 ```
 
-- A goal's checkpoint is **due** when its goal day ≥ the checkpoint and no decision
-  exists for it. All due checkpoints of all goals are reviewed together in one review,
+- A goal's checkpoint is **due** when its goal day ≥ the checkpoint, no decision exists
+  for it and it comes after the span's latest decided checkpoint; the final checkpoint
+  `L` is due whenever it is reached and undecided, even past a higher decision made
+  under an older `checkpoint_every`. Every stored decision of the span counts, whatever
+  interval it was made under; `horizon.get.due`, `checkpoint.pending`,
+  `status.horizon.checkpoints_due` and `checkpoint.review` share this one rule. All due checkpoints of all goals are reviewed together in one review,
   so the user holds one review, not one per goal.
 - Intermediate checkpoints allow `keep` / `adjust` / `end` / `replace`; a final
   checkpoint (goal day = `length_days`) allows `renew` / `end` / `replace`.

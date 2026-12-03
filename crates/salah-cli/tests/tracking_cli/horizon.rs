@@ -440,7 +440,7 @@ fn checkpoints_are_reviewed_and_long_reports_read_through_the_cli() {
             "--decide",
             "Health=keep",
             "--renew-length",
-            "8",
+            "20",
             "--focus",
             "Health",
             "--note",
@@ -452,10 +452,13 @@ fn checkpoints_are_reviewed_and_long_reports_read_through_the_cli() {
     assert_eq!(review["decisions"].as_array().unwrap().len(), 2);
     assert_eq!(review["decisions"][0]["note"], "again");
     assert_eq!(review["focus_project"]["name"], "Health");
+    // The final checkpoint keeps goal day 4 (2031-05-04) as the last day,
+    // however late the review; the renewal starts the day after.
+    assert_eq!(saved["changed"]["memberships"][0]["left_on"], "2031-05-04");
     let renewed = &saved["changed"]["memberships"][1];
     assert_eq!(
         (&renewed["joined_on"], &renewed["length_days"]),
-        (&json!("2031-05-10"), &json!(8))
+        (&json!("2031-05-05"), &json!(20))
     );
     let reviews = f.json_at(&now, &["checkpoint", "reviews", "--json"]);
     assert_eq!(reviews[0]["note"], "First stop");

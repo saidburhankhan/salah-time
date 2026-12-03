@@ -480,7 +480,9 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   one span of a project in the horizon: a goal whose day 1 is `joined_on` and whose last
   day in the horizon is `left_on` (inclusive; null while open). `length_days` null is
   open-ended. A project has at most one open span. `kind`, `outcome`, `length_days`,
-  `checkpoint_every` and `position` are edited in place. CLI: `salah project join
+  `checkpoint_every` and `position` are edited in place; decisions keep their checkpoint
+  numbers, and `length_days` at or below the span's highest decided checkpoint is a
+  validation error (field `length_days`). CLI: `salah project join
   PROJECT --type growth [--length N | --open] [--every N] [--outcome TEXT] [--from
   YYYY-MM-DD]`, `salah project membership-edit PROJECT [--type K] [--length N | --open]
   [--every N] [--outcome TEXT | --clear-outcome] [--position N]`, `salah project leave
@@ -495,8 +497,12 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   {goal_day, date, days_left, final} | null` (the first checkpoint on or after today; null
   for a left span or a fixed goal past its length). A checkpoint is **due** when today's
   goal day has reached it, no decision is recorded for it and it comes after the span's
-  latest decided checkpoint (a decision passes the earlier undecided ones); `horizon.get.due`
-  lists every due checkpoint of every open span, oldest first. `status.get.horizon.next_checkpoint` is
+  latest decided checkpoint (a decision passes the earlier undecided ones); the final
+  checkpoint `L` is due whenever it is reached and undecided, even past a higher decision
+  made under an older `checkpoint_every`. Every decision the span has stored counts,
+  whatever interval it was made under, and `horizon.get.due`, `checkpoint.pending`,
+  `status.get.horizon.checkpoints_due` and `checkpoint.review` read the same rule.
+  `horizon.get.due` lists every due checkpoint of every open span, oldest first. `status.get.horizon.next_checkpoint` is
   the nearest `next_checkpoint` over open spans.
 - **Day colour**: the worst state over the day goals active that day whose scope (the
   project, an epic's project, or the routine's project as it stood on day `d +
@@ -516,7 +522,9 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   note, created_at, updated_at, deleted_at, version}`, one live row per day. An excused
   day is `paused` for every day goal (`excused_days: 1`), has colour null and is skipped
   by the streak. A week or month goal's `floor`, `target` and `ceiling` scale by
-  `non-excused days / days in period` (420 with 2 of 7 days excused reads 300); a fully
+  `non-excused days / days in period` when its measure sums (minutes, or a metric with
+  rollup `sum`: 420 with 2 of 7 days excused reads 300); an average (rollup `avg`, e.g.
+  focus) is never scaled; a fully
   excused period is `paused`. Work done that day still counts in every total, report and
   statistic. `day.excuse` on an excused day changes its reason and note (version +1).
   CLI: `salah day excuse [YYYY-MM-DD] --reason sick|travel|other [--note TEXT]`, `salah
@@ -588,8 +596,11 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   checkpoint allows `keep`/`adjust`/`end`/`replace`, a final one (goal day = `length_days`)
   `renew`/`end`/`replace`. Deciding a checkpoint passes the span's earlier due ones (they
   keep `decision: null` and are no longer due). `adjust` only records the decision (edit
-  tiers with `goal.edit`). `end`, `replace` and `renew` close the span as `project.leave`
-  does (`left_on` = yesterday, or `joined_on` when the goal began today); `replace` leaves
+  tiers with `goal.edit`). On a final checkpoint `L`, `end`, `replace` and `renew` close
+  the span on its last day, `left_on` = the date of goal day `L` (the goal lasts its full
+  length however late the review). On an intermediate checkpoint, `end` and `replace`
+  close the span as `project.leave` does (`left_on` = yesterday, or `joined_on` when the
+  goal began today). `replace` leaves
   joining the next project to `project.join`. `renew` opens the next span from the day
   after `left_on` with goal day 1 again: `renew_length_days` (or `renew_open: true`;
   default the old length), `renew_kind`, `renew_outcome` and `renew_checkpoint_every`

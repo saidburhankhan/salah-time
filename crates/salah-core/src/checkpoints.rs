@@ -7,7 +7,7 @@ use crate::{
     Store, WriteTx,
     config::Config,
     guard::not_found,
-    horizon::{HorizonView, ProjectRef, Settle, due_checkpoints, project_ref},
+    horizon::{HorizonView, ProjectRef, Settle, due_for, project_ref},
     reports::{Adherence, DayColours, Minutes},
 };
 use chrono::{DateTime, NaiveDate, Utc};
@@ -200,8 +200,7 @@ pub fn pending(store: &Store, config: &Config, today: NaiveDate) -> Result<Pendi
         let mut spans = Vec::new();
         for m in store.memberships(&h.id, false)? {
             let done = decided(store, &m)?;
-            let numbers: Vec<u32> = done.iter().map(|(c, _)| *c).collect();
-            let due = due_checkpoints(&m, &numbers, today);
+            let due = due_for(store, &m, today)?;
             let Some((&checkpoint, passed)) = due.split_last() else {
                 continue;
             };
@@ -386,8 +385,7 @@ pub fn review(
                 "the goal has left the horizon",
             ));
         }
-        let done: Vec<u32> = decided(tx, &m)?.into_iter().map(|(c, _)| c).collect();
-        if !due_checkpoints(&m, &done, today).contains(&d.checkpoint) {
+        if !due_for(tx, &m, today)?.contains(&d.checkpoint) {
             return Err(Error::validation(
                 "checkpoint",
                 format!(
@@ -425,9 +423,17 @@ pub fn review(
     let mut decisions = Vec::new();
     for (mut m, d, decision_note, renewal) in checked {
         if d.decision.closes() {
-            // As `project.leave`: the last day is yesterday (the goal's day 1
-            // at the earliest); a renewed goal starts again the day after.
-            let left = today.pred_opt().unwrap_or(today).max(m.joined_on);
+            // A final checkpoint L closes the goal on its own last day (goal
+            // day L, which is due, so never after today): the goal lasts its
+            // full length however late the review. An intermediate end or
+            // replace closes as `project.leave`: the last day is yesterday
+            // (the goal's day 1 at the earliest). A renewed goal starts again
+            // the day after.
+            let left = if m.checkpoints().is_final(d.checkpoint) {
+                m.date_of(d.checkpoint)?
+            } else {
+                today.pred_opt().unwrap_or(today).max(m.joined_on)
+            };
             m.left_on = Some(left);
             m.updated_at = now;
             tx.put_membership(&mut m)?;

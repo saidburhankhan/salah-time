@@ -195,7 +195,8 @@ fn goals_due_on_the_same_day_share_one_review_and_renew_restarts_the_goal() {
     assert_eq!(spans.len(), 2, "the closed span and the renewed one");
     assert_eq!(
         (&spans[0]["id"], &spans[0]["left_on"]),
-        (&json!(he), &json!("2031-05-13"))
+        (&json!(he), &json!("2031-05-10")),
+        "a final checkpoint keeps the goal's last day, however late the review"
     );
     assert_eq!(
         (
@@ -205,7 +206,7 @@ fn goals_due_on_the_same_day_share_one_review_and_renew_restarts_the_goal() {
             &spans[1]["checkpoint_every"]
         ),
         (
-            &json!("2031-05-14"),
+            &json!("2031-05-11"),
             &json!(30),
             &json!("maintenance"),
             &json!(7)
@@ -215,7 +216,8 @@ fn goals_due_on_the_same_day_share_one_review_and_renew_restarts_the_goal() {
     let again = good(&mut rpc, "checkpoint.review", params);
     assert_eq!(again["changed"], saved["changed"]);
 
-    // Renewed: goal day 1 of 30 again, checkpoints from the new span.
+    // Renewed the day after goal day 10: goal day 4 of 30 on 05-14,
+    // checkpoints from the new span.
     let horizon = good(&mut rpc, "horizon.get", json!({}));
     let renewed = horizon["members"]
         .as_array()
@@ -229,7 +231,7 @@ fn goals_due_on_the_same_day_share_one_review_and_renew_restarts_the_goal() {
             &renewed["length_days"],
             &renewed["next_checkpoint"]["goal_day"]
         ),
-        (&json!(1), &json!(30), &json!(7))
+        (&json!(4), &json!(30), &json!(7))
     );
     assert!(due(&mut rpc).is_empty(), "checkpoint 7 passed with 10");
     let status = good(&mut rpc, "status.get", json!({}));
@@ -258,7 +260,7 @@ fn goals_due_on_the_same_day_share_one_review_and_renew_restarts_the_goal() {
         .iter()
         .find(|g| g["membership_id"] == he)
         .unwrap();
-    assert_eq!(closed["left_on"], "2031-05-13");
+    assert_eq!(closed["left_on"], "2031-05-10");
     assert_eq!(closed["checkpoints"][1]["decision"], "renew");
 }
 
@@ -530,4 +532,158 @@ fn month_block_and_horizon_reports_match_fixtures_and_stats_table() {
         good(&mut fresh, "report.horizon", json!({}))["available"],
         true
     );
+}
+
+/// Every read of what is due: `horizon.get.due`, `checkpoint.pending` (the
+/// checkpoint it shows and those it passes) and `status.horizon.checkpoints_due`.
+fn due_everywhere(rpc: &mut Session) -> (Vec<Value>, Vec<Value>, Value) {
+    let get: Vec<Value> = good(rpc, "horizon.get", json!({}))["due"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["checkpoint"].clone())
+        .collect();
+    let pending = good(rpc, "checkpoint.pending", json!({}));
+    let mut listed = Vec::new();
+    for g in pending["goals"].as_array().unwrap() {
+        listed.extend(g["passed"].as_array().unwrap().iter().cloned());
+        listed.push(g["checkpoint"].clone());
+    }
+    let status = good(rpc, "status.get", json!({}));
+    (get, listed, status["horizon"]["checkpoints_due"].clone())
+}
+
+#[test]
+fn membership_edits_after_a_decision_keep_every_due_read_consistent() {
+    let h = Harness::new();
+    let mut rpc = Session::open(&h, "2031-01-01T12:00:00+05:00");
+    good(
+        &mut rpc,
+        "horizon.set",
+        json!({"op_id":"h","start_day":"2031-01-01"}),
+    );
+    let mut spans = Vec::new();
+    for name in ["Quran", "Health"] {
+        let project = added(
+            &mut rpc,
+            "project.add",
+            "projects",
+            json!({"op_id":format!("p{name}"),"name":name}),
+        );
+        spans.push(added(
+            &mut rpc,
+            "project.join",
+            "memberships",
+            json!({"op_id":format!("j{name}"),"project_id":project,"kind":"growth",
+                   "length_days":1000,"checkpoint_every":100}),
+        ));
+    }
+    let (q, he) = (&spans[0], &spans[1]);
+    // Goal day 100 (2031-04-10): checkpoint 100 of both is kept.
+    let mut rpc = Session::open(&h, "2031-04-10T12:00:00+05:00");
+    good(
+        &mut rpc,
+        "checkpoint.review",
+        json!({"op_id":"r100","decisions":[
+            {"membership_id":q,"checkpoint":100,"decision":"keep"},
+            {"membership_id":he,"checkpoint":100,"decision":"keep"}
+        ]}),
+    );
+    // The goal cannot end on or before a decided checkpoint.
+    for length in [50, 100] {
+        bad(
+            &mut rpc,
+            "project.membership_edit",
+            json!({"op_id":format!("e{length}"),"id":q,"length_days":length}),
+            "validation",
+            Some("length_days"),
+        );
+    }
+    // Goal day 152 (2031-06-01): Quran shortened to 120 days has its final
+    // checkpoint due; Health checked every 30 days passes 120 for 150.
+    let mut rpc = Session::open(&h, "2031-06-01T12:00:00+05:00");
+    good(
+        &mut rpc,
+        "project.membership_edit",
+        json!({"op_id":"e120","id":q,"length_days":120}),
+    );
+    good(
+        &mut rpc,
+        "project.membership_edit",
+        json!({"op_id":"e30","id":he,"checkpoint_every":30}),
+    );
+    let (get, pending, count) = due_everywhere(&mut rpc);
+    assert_eq!(get, [json!(120), json!(120), json!(150)]);
+    let mut sorted = pending.clone();
+    sorted.sort_by_key(|c| c.as_u64());
+    assert_eq!(sorted, get);
+    assert_eq!(count, 3);
+    let page = good(&mut rpc, "checkpoint.pending", json!({}));
+    let quran = page["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["membership_id"] == *q)
+        .unwrap();
+    assert_eq!(
+        (&quran["checkpoint"], &quran["final"]),
+        (&json!(120), &json!(true))
+    );
+    // The final checkpoint is decided, and closes on its own day (goal day 120).
+    let saved = good(
+        &mut rpc,
+        "checkpoint.review",
+        json!({"op_id":"r120","decisions":[{"membership_id":q,"checkpoint":120,"decision":"end"}]}),
+    );
+    assert_eq!(saved["changed"]["memberships"][0]["left_on"], "2031-04-30");
+    assert_eq!(
+        due_everywhere(&mut rpc),
+        (
+            vec![json!(120), json!(150)],
+            vec![json!(120), json!(150)],
+            json!(2)
+        )
+    );
+}
+
+#[test]
+fn a_final_decision_closes_the_goal_on_its_last_day_however_late() {
+    let h = Harness::new();
+    let mut rpc = Session::open(&h, "2031-05-01T12:00:00+05:00");
+    good(
+        &mut rpc,
+        "horizon.set",
+        json!({"op_id":"h","start_day":"2031-05-01"}),
+    );
+    let mut spans = Vec::new();
+    for name in ["Quran", "Health"] {
+        let project = added(
+            &mut rpc,
+            "project.add",
+            "projects",
+            json!({"op_id":format!("p{name}"),"name":name}),
+        );
+        spans.push(added(
+            &mut rpc,
+            "project.join",
+            "memberships",
+            json!({"op_id":format!("j{name}"),"project_id":project,"kind":"growth",
+                   "length_days":10,"checkpoint_every":7}),
+        ));
+    }
+    let renew = |op: &str, m: &str| json!({"op_id":op,"decisions":[{"membership_id":m,"checkpoint":10,"decision":"renew"}]});
+    // Held on goal day 10 (2031-05-10) and three days late (2031-05-13):
+    // both close on goal day 10 and renew from the next day.
+    for (now, m) in [
+        ("2031-05-10T12:00:00+05:00", &spans[0]),
+        ("2031-05-13T12:00:00+05:00", &spans[1]),
+    ] {
+        let mut rpc = Session::open(&h, now);
+        let saved = good(&mut rpc, "checkpoint.review", renew(&format!("r{m}"), m));
+        let spans = saved["changed"]["memberships"].as_array().unwrap();
+        assert_eq!(
+            (&spans[0]["left_on"], &spans[1]["joined_on"]),
+            (&json!("2031-05-10"), &json!("2031-05-11"))
+        );
+    }
 }
