@@ -87,3 +87,7 @@ counts, lines removed) to the planning session. Never merge to main.
   Lead decision for phase 4: a fixed horizon past its last day (before its final review) stops
   counting goals after day L; Day N shows "final review due" instead of colouring days red.
 - Phase 3 running: upgrade safety.
+- Phase 3 done: migration 013 (scope_key + unique goals_one_per_rule, tier/decision/name
+  checks), one never-self-pruned pre-upgrade snapshot per run, step-local FK check. 360 tests.
+  Live copy v12→v13: 173 sessions, 4 goals and 4 horizons unchanged, no goal ended.
+- Phase 4 running: 4a one session matcher; 4d app-side cleanup (in parallel).
