@@ -216,128 +216,11 @@ ScrollView {
         font.weight: Font.DemiBold
         textFormat: Text.PlainText
     }
-    component Total: RowLayout {
-        id: total
-        property string name: ""
-        property real minutes: 0
-        property real maxMinutes: 1
-        Layout.fillWidth: true
-        spacing: 12
-        Label {
-            Layout.preferredWidth: 150
-            text: total.name
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
-            color: page.win.text
-            font.pixelSize: 13
-        }
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 6
-            radius: 3
-            color: page.win.border
-            Rectangle {
-                width: parent.width * total.minutes / Math.max(1, total.maxMinutes)
-                height: parent.height
-                radius: 3
-                color: page.win.neutralMark
-            }
-        }
-        Label {
-            Layout.preferredWidth: 64
-            horizontalAlignment: Text.AlignRight
-            text: page.win.durationText(total.minutes)
-            textFormat: Text.PlainText
-            color: page.win.text
-            font.pixelSize: 13
-            font.features: { "tnum": 1 }
-        }
-    }
-    component Totals: Pane {
-        id: totals
-        property string title: ""
-        property var rows: []
-        property bool byEpic: false
-        readonly property real largest: rows.reduce((m, r) => Math.max(m, r.minutes), 1)
-        Layout.fillWidth: true
-        Layout.alignment: Qt.AlignTop
-        padding: 18
-        background: Card { win: page.win }
-        contentItem: ColumnLayout {
-            spacing: 9
-            SectionTitle { text: totals.title }
-            Repeater {
-                model: totals.rows
-                Total {
-                    required property var modelData
-                    name: {
-                        var epic = totals.byEpic ? page.win.epicById(modelData.id) : null
-                        var project = page.win.projectById(totals.byEpic ? epic?.project_id : modelData.id)
-                        return page.win.reportLabel(modelData.name, epic?.paused || project?.archived)
-                    }
-                    minutes: modelData.minutes
-                    maxMinutes: totals.largest
-                }
-            }
-            Label {
-                visible: totals.rows.length === 0
-                text: qsTr("No tracked minutes this week.")
-                color: page.win.muted
-                font.pixelSize: 13
-            }
-        }
-    }
-
     ColumnLayout {
         width: page.availableWidth
         spacing: 14
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            AppButton {
-                objectName: "reviewPrevWeek"
-                win: page.win
-                text: "‹"
-                Accessible.name: qsTr("Previous week")
-                implicitWidth: 42
-                onClicked: page.shift(-1)
-            }
-            Label {
-                objectName: "reviewWeekLabel"
-                text: page.weekText(page.week)
-                textFormat: Text.PlainText
-                color: page.win.text
-                font.pixelSize: 16
-                font.weight: Font.DemiBold
-                horizontalAlignment: Text.AlignHCenter
-                Layout.preferredWidth: 220
-            }
-            AppButton {
-                objectName: "reviewNextWeek"
-                win: page.win
-                text: "›"
-                Accessible.name: qsTr("Next week")
-                implicitWidth: 42
-                enabled: page.week < page.currentWeek
-                onClicked: page.shift(1)
-            }
-            ChoiceChip {
-                objectName: "reviewLastWeek"
-                win: page.win
-                text: qsTr("Last week")
-                selected: page.week === page.lastFullWeek
-                onClicked: page.setWeek(page.lastFullWeek)
-            }
-            ChoiceChip {
-                objectName: "reviewThisWeek"
-                win: page.win
-                text: qsTr("This week")
-                selected: page.week === page.currentWeek
-                onClicked: page.setWeek(page.currentWeek)
-            }
-            Item { Layout.fillWidth: true }
-        }
+        ReviewWeekBar { page: page }
 
         Label {
             visible: !page.hasReview
@@ -356,12 +239,14 @@ ScrollView {
                 columns: page.availableWidth > 900 ? 2 : 1
                 columnSpacing: 14
                 rowSpacing: 14
-                Totals {
+                ReviewTotals {
+                    page: page
                     objectName: "reviewByProject"
                     title: qsTr("Minutes by project")
                     rows: (page.summary && page.summary.by_project) || []
                 }
-                Totals {
+                ReviewTotals {
+                    page: page
                     objectName: "reviewByEpic"
                     title: qsTr("Minutes by epic")
                     byEpic: true
@@ -369,196 +254,11 @@ ScrollView {
                 }
             }
 
-            Pane {
-                Layout.fillWidth: true
-                padding: 18
-                background: Card { win: page.win }
-                contentItem: ColumnLayout {
-                    spacing: 10
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 24
-                        ColumnLayout {
-                            spacing: 2
-                            Label { text: qsTr("Open backlog"); color: page.win.muted; font.pixelSize: 12 }
-                            Label {
-                                objectName: "reviewBacklogCount"
-                                text: page.summary ? String(page.summary.open_backlog_count) : "—"
-                                textFormat: Text.PlainText
-                                color: page.win.text
-                                font.pixelSize: 20
-                            }
-                        }
-                        ColumnLayout {
-                            spacing: 2
-                            Label { text: qsTr("Distractions per hour"); color: page.win.muted; font.pixelSize: 12 }
-                            Label {
-                                objectName: "reviewDistractions"
-                                text: page.summary ? page.perHour(page.summary.distractions_per_hour) : "—"
-                                textFormat: Text.PlainText
-                                color: page.win.text
-                                font.pixelSize: 20
-                            }
-                        }
-                        ColumnLayout {
-                            spacing: 2
-                            Label { text: qsTr("Previous week"); color: page.win.muted; font.pixelSize: 12 }
-                            Label {
-                                objectName: "reviewPreviousDistractions"
-                                text: page.summary ? page.perHour(page.summary.previous_distractions_per_hour) : "—"
-                                textFormat: Text.PlainText
-                                color: page.win.muted
-                                font.pixelSize: 20
-                            }
-                        }
-                        Item { Layout.fillWidth: true }
-                    }
-                }
-            }
+            ReviewFigures { page: page }
 
-            Pane {
-                objectName: "reviewGoalStates"
-                visible: page.weekGoals.length > 0
-                Layout.fillWidth: true
-                padding: 18
-                background: Card { win: page.win }
-                contentItem: ColumnLayout {
-                    spacing: 8
-                    SectionTitle {
-                        text: qsTr("Goals this week") + "  ·  " + page.weekGoalsCount
-                    }
-                    Repeater {
-                        model: page.goalGroups
-                        ColumnLayout {
-                            id: goalGroup
-                            required property var modelData
-                            objectName: "reviewGoalGroup_" + modelData.id
-                            Layout.fillWidth: true
-                            spacing: 6
-                            Label {
-                                objectName: "reviewGoalGroupName_" + goalGroup.modelData.id
-                                Layout.topMargin: 4
-                                text: goalGroup.modelData.name
-                                textFormat: Text.PlainText
-                                color: page.win.muted
-                                font.pixelSize: 12
-                                font.weight: Font.DemiBold
-                            }
-                            Repeater {
-                                model: goalGroup.modelData.goals
-                                RowLayout {
-                                    id: weekGoal
-                                    required property var modelData
-                                    readonly property var periods: modelData.periods || []
-                                    readonly property var last: periods.length ? periods[periods.length - 1] : null
-                                    readonly property var counts: modelData.counts || ({})
-                                    Layout.fillWidth: true
-                                    spacing: 12
-                                    Label {
-                                        Layout.fillWidth: true
-                                        text: String(weekGoal.modelData.counts_text || "") + "  ·  "
-                                            + GoalText.metricName(page.win, weekGoal.modelData) + "  ·  "
-                                            + GoalText.periodText(weekGoal.modelData, qsTr("Day"), qsTr("Week"), qsTr("Month"))
-                                        textFormat: Text.PlainText
-                                        elide: Text.ElideRight
-                                        color: page.win.text
-                                        font.pixelSize: 13
-                                    }
-                                    // One dot per scored period (the week's days for a day goal).
-                                    Row {
-                                        spacing: 4
-                                        Repeater {
-                                            model: weekGoal.periods
-                                            Rectangle {
-                                                required property var modelData
-                                                readonly property string periodState: GoalText.state(weekGoal.modelData, modelData)
-                                                width: 10
-                                                height: 10
-                                                radius: 2
-                                                color: page.win.stateTint(periodState, "transparent")
-                                                border.width: periodState === "none" || periodState === "paused" ? 1 : 0
-                                                border.color: page.win.muted
-                                            }
-                                        }
-                                    }
-                                    Label {
-                                        Layout.preferredWidth: 190
-                                        horizontalAlignment: Text.AlignRight
-                                        text: weekGoal.modelData.period === "day"
-                                            ? qsTr("%1 of %2 reached").arg((weekGoal.counts.green || 0) + (weekGoal.counts.over || 0))
-                                                .arg(weekGoal.periods.length)
-                                            : weekGoal.last ? GoalText.amount(page.win, weekGoal.modelData, weekGoal.last.value) + " / "
-                                                + GoalText.amount(page.win, weekGoal.modelData, weekGoal.last.target) + "  "
-                                                + GoalText.stateText(GoalText.state(null, weekGoal.last)) : "—"
-                                        textFormat: Text.PlainText
-                                        color: weekGoal.modelData.period === "day" ? page.win.text
-                                            : page.win.stateTint(weekGoal.last ? GoalText.state(null, weekGoal.last) : "none", page.win.muted)
-                                        font.pixelSize: 13
-                                        font.features: { "tnum": 1 }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            ReviewGoalStates { page: page }
 
-            Pane {
-                Layout.fillWidth: true
-                padding: 18
-                background: Card { win: page.win }
-                contentItem: ColumnLayout {
-                    spacing: 8
-                    SectionTitle {
-                        objectName: "reviewGoalsTitle"
-                        text: qsTr("Goals met") + "  ·  " + page.goalsMetCount
-                            + (page.goalsMet.length < page.goalsMetCount
-                                ? "  ·  " + qsTr("%1 shown").arg(page.goalsMet.length) : "")
-                    }
-                    Repeater {
-                        model: page.goalsMet
-                        RowLayout {
-                            id: met
-                            required property var modelData
-                            Layout.fillWidth: true
-                            spacing: 12
-                            Label {
-                                Layout.fillWidth: true
-                                text: (met.modelData.horizon_name ? String(met.modelData.horizon_name) + "  ·  " : "")
-                                    + String(met.modelData.counts_text || "") + "  ·  " + GoalText.metricName(page.win, met.modelData)
-                                textFormat: Text.PlainText
-                                elide: Text.ElideRight
-                                color: page.win.text
-                                font.pixelSize: 13
-                            }
-                            Label {
-                                text: met.modelData.period === "day" ? page.win.shortDate(met.modelData.progress.from)
-                                    : GoalText.periodText(met.modelData, "", qsTr("Week"), qsTr("Month"))
-                                textFormat: Text.PlainText
-                                color: page.win.muted
-                                font.pixelSize: 13
-                            }
-                            Label {
-                                Layout.preferredWidth: 150
-                                horizontalAlignment: Text.AlignRight
-                                text: GoalText.amount(page.win, met.modelData, met.modelData.progress.value)
-                                    + " / " + GoalText.amount(page.win, met.modelData, met.modelData.target)
-                                textFormat: Text.PlainText
-                                // green, or the muted blue of a period over its ceiling
-                                color: page.win.stateTint(GoalText.state(met.modelData), page.win.text)
-                                font.pixelSize: 13
-                                font.features: { "tnum": 1 }
-                            }
-                        }
-                    }
-                    Label {
-                        visible: page.goalsMet.length === 0
-                        text: page.goalsMetCount ? qsTr("No goal details available.") : qsTr("No goals met this week.")
-                        color: page.win.muted
-                        font.pixelSize: 13
-                    }
-                }
-            }
+            ReviewGoalsMet { page: page }
 
             RowLayout {
                 Layout.fillWidth: true

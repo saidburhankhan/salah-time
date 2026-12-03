@@ -43,7 +43,7 @@ ApplicationWindow {
     // From the Horizons page: a horizon's report page (on All, its current
     // block, for "block"; else on Week) or its checkpoint review.
     function openHorizonReport(horizonId, tab) {
-        reportsPage.openForHorizon(String(horizonId), tab || "horizon")
+        pages.reportsPage.openForHorizon(String(horizonId), tab || "horizon")
         page = 10
     }
     // Goals live in their horizons: the editors' Goals sections open them.
@@ -52,7 +52,7 @@ ApplicationWindow {
         page = 12
     }
     function openCheckpointFor(horizonId) {
-        checkpointPage.selectedId = String(horizonId || "")
+        pages.checkpointPage.selectedId = String(horizonId || "")
         page = 11
     }
     property string epicId: ""
@@ -130,20 +130,20 @@ ApplicationWindow {
     readonly property color attentionFill: selectedFill
     readonly property color attentionBorder: selectedBorder
 
-    property alias timelineModel: todayPage.timelineModel
-    property alias dragging: todayPage.dragging
-    property alias dragId: todayPage.dragId
-    property alias dragPointerY: todayPage.dragPointerY
-    property alias dragTitle: todayPage.dragTitle
-    property alias dragDetail: todayPage.dragDetail
-    property alias dragDone: todayPage.dragDone
-    property alias dragPayload: todayPage.dragPayload
+    property alias timelineModel: pages.timelineModel
+    property alias dragging: pages.dragging
+    property alias dragId: pages.dragId
+    property alias dragPointerY: pages.dragPointerY
+    property alias dragTitle: pages.dragTitle
+    property alias dragDetail: pages.dragDetail
+    property alias dragDone: pages.dragDone
+    property alias dragPayload: pages.dragPayload
     property alias backlogDrag: backlogDrag
 
-    function beginDrag(rowIndex, id, globalY, title, detail, done) { todayPage.beginDrag(rowIndex, id, globalY, title, detail, done) }
-    function updateDrag(globalY) { todayPage.updateDrag(globalY) }
-    function finishDrag(cancelled) { todayPage.finishDrag(cancelled) }
-    function syncTimeline() { todayPage.syncTimeline() }
+    function beginDrag(rowIndex, id, globalY, title, detail, done) { pages.todayPage.beginDrag(rowIndex, id, globalY, title, detail, done) }
+    function updateDrag(globalY) { pages.todayPage.updateDrag(globalY) }
+    function finishDrag(cancelled) { pages.todayPage.finishDrag(cancelled) }
+    function syncTimeline() { pages.todayPage.syncTimeline() }
 
     function openQuick(block) {
         quickBlock = block || ""
@@ -183,21 +183,10 @@ ApplicationWindow {
     }
     function locationName() { return backend.config.locationName || backend.config.location || qsTr("Location") }
     function methodName() { return backend.config.methodName || backend.config.method || "—" }
-    function capitalized(s) { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1) }
-    function weekdayId(d) { return ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][d.getDay()] }
-    function shortDate(value) {
-        var d = value instanceof Date ? value : Date.fromLocaleString(Qt.locale(), String(value || ""), "yyyy-MM-dd")
-        return Qt.locale("en_US").toString(d, "ddd d MMM")
-    }
-    // shortDate, with the year added when the date is not in `today`'s year
-    // (default now): "Sat 5 May" this year, "Sat 5 May 2029" otherwise.
-    function dateLabel(value, today) {
-        var d = value instanceof Date ? value : Date.fromLocaleString(Qt.locale(), String(value || ""), "yyyy-MM-dd")
-        var now = today instanceof Date ? today : new Date()
-        if (isNaN(d.getTime()) || d.getFullYear() === now.getFullYear())
-            return shortDate(d)
-        return Qt.locale("en_US").toString(d, "ddd d MMM yyyy")
-    }
+    function capitalized(s) { return lookups.capitalized(s) }
+    function weekdayId(d) { return lookups.weekdayId(d) }
+    function shortDate(value) { return lookups.shortDate(value) }
+    function dateLabel(value, today) { return lookups.dateLabel(value, today) }
     function countdownFromNext() {
         var at = Date.parse(String(backend.nowState.nextAt || ""))
         if (isNaN(at))
@@ -281,95 +270,33 @@ ApplicationWindow {
         if (quickVisible) { quickVisible = false; return true }
         if (dragging) { finishDrag(true); return true }
         if (backlogDrag.active) { backlogDrag.finish(true); return true }
-        if (reportsPage.visible && reportsPage.clearSelection()) return true
-        if (horizonsPage.visible && horizonsPage.closeForm()) return true
-        if (statisticsPage.visible && statisticsPage.tab === "charts")
-            statisticsPage.clearTrendHighlight()
+        if (pages.reportsPage.visible && pages.reportsPage.clearSelection()) return true
+        if (pages.horizonsPage.visible && pages.horizonsPage.closeForm()) return true
+        if (pages.statisticsPage.visible && pages.statisticsPage.tab === "charts")
+            pages.statisticsPage.clearTrendHighlight()
         return false
     }
-    function joinedDetail(block, schedule) {
-        var parts = []
-        if (block) parts.push(block === "night" ? qsTr("Before Fajr") : capitalized(block))
-        if (schedule) parts.push(schedule)
-        return parts.join("  ·  ")
-    }
-    function calendarDate(offset) {
-        var base = Date.fromLocaleString(Qt.locale(), backend.selectedDay || backend.todayDay, "yyyy-MM-dd")
-        var first = new Date(base.getFullYear(), base.getMonth(), 1)
-        var monday = (first.getDay() + 6) % 7
-        return new Date(first.getFullYear(), first.getMonth(), 1 - monday + offset)
-    }
-    function monthStep(day, amount) {
-        var d = day instanceof Date ? day : Date.fromLocaleString(Qt.locale(), String(day), "yyyy-MM-dd")
-        var targetFirst = new Date(d.getFullYear(), d.getMonth() + amount, 1)
-        var lastDay = new Date(targetFirst.getFullYear(), targetFirst.getMonth() + 1, 0).getDate()
-        return new Date(targetFirst.getFullYear(), targetFirst.getMonth(), Math.min(d.getDate(), lastDay))
-    }
-    function iso(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") }
-    function statsBounds(mode, anchor, from, to) {
-        var a = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate()), first, last
-        if (mode === "month") { first = new Date(a.getFullYear(), a.getMonth(), 1); last = new Date(a.getFullYear(), a.getMonth() + 1, 0) }
-        else if (mode === "custom") { first = new Date(from.getFullYear(), from.getMonth(), from.getDate()); last = new Date(to.getFullYear(), to.getMonth(), to.getDate()); if (first > last) { var swap = first; first = last; last = swap } }
-        else { var monday = (a.getDay() + 6) % 7; first = new Date(a.getFullYear(), a.getMonth(), a.getDate() - monday); last = new Date(first.getFullYear(), first.getMonth(), first.getDate() + 6) }
-        return { from: iso(first), to: iso(last), first: first, last: last }
-    }
-    function stepStats(amount) { statisticsPage.filterBar.stepRange(amount) }
+    function joinedDetail(block, schedule) { return lookups.joinedDetail(block, schedule) }
+    function calendarDate(offset) { return lookups.calendarDate(offset) }
+    function monthStep(day, amount) { return lookups.monthStep(day, amount) }
+    function iso(d) { return lookups.iso(d) }
+    function statsBounds(mode, anchor, from, to) { return lookups.statsBounds(mode, anchor, from, to) }
+    function stepStats(amount) { pages.statisticsPage.filterBar.stepRange(amount) }
     // The Statistics page owns its range (7/28/90 days) and filter.
-    function loadStatistics() { statisticsPage.open() }
+    function loadStatistics() { pages.statisticsPage.open() }
     function statsRangeLabel() {
         var b = statsBounds(statsMode, statsAnchor, customFrom, customTo), l = Qt.locale("en_US")
         if (statsMode === "month") return l.toString(b.first, "MMMM yyyy")
         if (b.first.getMonth() === b.last.getMonth()) return l.toString(b.first, "d") + "–" + l.toString(b.last, "d MMM yyyy")
         return l.toString(b.first, "d MMM") + " – " + l.toString(b.last, "d MMM yyyy")
     }
-    // Settings lists (projects, tags, metrics) as plain lookups. Reading
-    // backend.* inside these keeps bindings that call them live.
-    function projectById(id) {
-        if (!id)
-            return null
-        var list = backend.projects || []
-        for (var i = 0; i < list.length; i++) {
-            if (String(list[i].id) === String(id))
-                return list[i]
-        }
-        return null
-    }
-    function projectName(id) {
-        var project = projectById(id)
-        return project ? String(project.name || "") : ""
-    }
-    function projectColor(id) {
-        var project = projectById(id)
-        return project ? String(project.color || "#78909c") : "transparent"
-    }
-    function epicById(id) {
-        if (!id)
-            return null
-        var list = backend.epics || []
-        for (var i = 0; i < list.length; i++) {
-            if (String(list[i].id) === String(id))
-                return list[i]
-        }
-        return null
-    }
-    function reportLabel(name, archived) {
-        return archived ? qsTr("%1 (archived)").arg(name) : name
-    }
-    function epicName(id) {
-        var epic = epicById(id)
-        return epic ? String(epic.name || "") : ""
-    }
-    // A project's epics, active first; finished ones only when asked for.
-    function projectEpics(projectId, includeFinished) {
-        if (!projectId)
-            return []
-        var list = (backend.epics || []).filter(function(e) {
-            return String(e.project_id) === String(projectId) && (includeFinished || (!e.paused && e.status !== "finished"))
-        })
-        return list.sort(function(a, b) {
-            return (a.status === "finished" ? 1 : 0) - (b.status === "finished" ? 1 : 0)
-        })
-    }
+    function projectById(id) { return lookups.projectById(id) }
+    function projectName(id) { return lookups.projectName(id) }
+    function projectColor(id) { return lookups.projectColor(id) }
+    function epicById(id) { return lookups.epicById(id) }
+    function reportLabel(name, archived) { return lookups.reportLabel(name, archived) }
+    function epicName(id) { return lookups.epicName(id) }
+    function projectEpics(projectId, includeFinished) { return lookups.projectEpics(projectId, includeFinished) }
     function openEpic(id) {
         if (!id)
             return
@@ -378,94 +305,15 @@ ApplicationWindow {
         entryVisible = false
         epicId = String(id)
         page = 4
-        epicPage.open()
+        pages.epicPage.open()
     }
-    function activeProjects() {
-        return (backend.projects || []).filter(function(p) { return !p.archived })
-    }
-    function tagById(id) {
-        var list = backend.tags || []
-        for (var i = 0; i < list.length; i++) {
-            if (String(list[i].id) === String(id))
-                return list[i]
-        }
-        return null
-    }
-    function metricById(id) {
-        var list = backend.metrics || []
-        for (var i = 0; i < list.length; i++) {
-            if (String(list[i].id) === String(id))
-                return list[i]
-        }
-        return null
-    }
-    function metricKindText(metric) {
-        if (!metric)
-            return ""
-        if (metric.kind === "scale")
-            return qsTr("Scale 1–%1").arg(metric.scale_max || 5)
-        if (metric.kind === "check")
-            return qsTr("Yes / no")
-        return metric.unit ? qsTr("Count · %1").arg(metric.unit) : qsTr("Count")
-    }
-    function projectSummary(project) {
-        var parts = []
-        var tagNames = (project.tag_ids || []).map(function(id) {
-            var tag = tagById(id)
-            return tag ? String(tag.name) : ""
-        }).filter(function(name) { return name !== "" })
-        if (tagNames.length > 0)
-            parts.push(tagNames.join(", "))
-        var metricNames = (project.metrics || []).map(function(link) {
-            var metric = link.metric || metricById(link.metric_id)
-            var name = metric ? String(metric.name) : String(link.metric_id)
-            return name
-        })
-        parts.push(metricNames.length > 0 ? metricNames.join(", ") : qsTr("no metrics"))
-        return parts.join("  ·  ")
-    }
-    function distractionMetric() {
-        return metricById("distractions") || {
-            id: "distractions", name: qsTr("Distractions"), unit: qsTr("times"), kind: "count"
-        }
-    }
-    function promptMetrics(projectId, values, asked, editing) {
-        var list = []
-        var project = projectById(projectId)
-        var seen = new Set()
-        function add(metric) {
-            if (!metric)
-                return
-            var id = String(metric.metric_id || metric.id)
-            if (seen.has(id))
-                return
-            seen.add(id)
-            list.push({ metric_id: id, name: String(metric.name || id),
-                        unit: String(metric.unit || ""), kind: String(metric.kind || "scale"),
-                        scale_max: metric.scale_max || 5 })
-        }
-        if (asked !== null && asked !== undefined) {
-            for (var i = 0; i < asked.length; i++)
-                add(asked[i])
-        } else if (project) {
-            var links = project.metrics || []
-            for (var j = 0; j < links.length; j++) {
-                var metric = links[j].metric || metricById(links[j].metric_id)
-                if (metric && !metric.archived)
-                    add(metric)
-            }
-        } else if (!projectId) {
-            add(metricById("focus") || { id: "focus", name: qsTr("Focus"), kind: "scale", scale_max: 5 })
-            add(metricById("quality") || { id: "quality", name: qsTr("Quality"), kind: "scale", scale_max: 5 })
-            add(distractionMetric())
-        }
-        // Retain fields for recorded values even if the task's asks have changed.
-        for (var key in (values || {}))
-            add(key === "distractions" ? distractionMetric() : metricById(key))
-        if (editing)
-            add(distractionMetric())
-        return list
-    }
+    function activeProjects() { return lookups.activeProjects() }
+    function tagById(id) { return lookups.tagById(id) }
+    function metricById(id) { return lookups.metricById(id) }
+    function metricKindText(metric) { return lookups.metricKindText(metric) }
+    function projectSummary(project) { return lookups.projectSummary(project) }
+    function distractionMetric() { return lookups.distractionMetric() }
+    function promptMetrics(projectId, values, asked, editing) { return lookups.promptMetrics(projectId, values, asked, editing) }
     function elapsedMinutes(startedAt) {
         var ms = Date.parse(String(startedAt || ""))
         if (isNaN(ms))
@@ -479,35 +327,11 @@ ApplicationWindow {
         var total = isNaN(ms) ? 0 : Math.max(0, Math.floor((timerNow - ms) / 1000))
         return formatElapsed(total)
     }
-    function formatElapsed(total) {
-        return String(Math.floor(total / 60)).padStart(2, "0") + ":" + String(total % 60).padStart(2, "0")
-    }
-    function durationText(minutes) {
-        minutes = Math.max(0, Math.round(Number(minutes || 0)))
-        if (minutes < 60)
-            return minutes + "m"
-        return Math.floor(minutes / 60) + "h " + String(minutes % 60).padStart(2, "0") + "m"
-    }
-    function clockTime(iso) {
-        var ms = Date.parse(String(iso || ""))
-        return isNaN(ms) ? "" : Qt.formatTime(new Date(ms), "HH:mm")
-    }
-    function noteEntryText(entry) {
-        return [clockTime(entry.at), String(entry.text || "")].filter(Boolean).join("  ")
-    }
-    function valuesText(values) {
-        var parts = []
-        for (var key in (values || {})) {
-            var metric = metricById(key)
-            var value = Number(values[key])
-            if (metric && metric.kind === "check")
-                parts.push(String(metric.name) + (value ? " ✓" : " ✗"))
-            else
-                parts.push((metric ? String(metric.name) : key) + " " + (Math.round(value * 10) / 10)
-                    + (metric && metric.unit ? " " + metric.unit : ""))
-        }
-        return parts.join("  ·  ")
-    }
+    function formatElapsed(total) { return lookups.formatElapsed(total) }
+    function durationText(minutes) { return lookups.durationText(minutes) }
+    function clockTime(iso) { return lookups.clockTime(iso) }
+    function noteEntryText(entry) { return lookups.noteEntryText(entry) }
+    function valuesText(values) { return lookups.valuesText(values) }
     // Muted red → amber → green for a scale value (1..max) on the dark
     // surface; transparent without a value.
     function scaleTint(value, max) {
@@ -521,31 +345,8 @@ ApplicationWindow {
         return Qt.rgba(low.r + (high.r - low.r) * f, low.g + (high.g - low.g) * f,
                        low.b + (high.b - low.b) * f, 0.26)
     }
-    // One decimal at most, no trailing ".0"; "—" without a value.
-    function numberText(value) {
-        if (value === null || value === undefined || isNaN(Number(value)))
-            return "—"
-        return String(Math.round(Number(value) * 10) / 10)
-    }
-    function editReportSession(session) {
-        var project = session.project || null
-        var item = session.item || null
-        openSessionPrompt({
-            mode: "edit",
-            tick: session.minutes === null || session.minutes === undefined,
-            version: session.version,
-            sessionId: String(session.id),
-            itemId: String(session.item_id || ""),
-            projectId: String(session.project_id || ""),
-            title: item ? String(item.title || "") : (project ? String(project.name || "") : qsTr("Session")),
-            color: project ? String(project.color || "") : "",
-            minutes: session.minutes || 0,
-            values: session.values || {},
-            notes: session.notes || [],
-            notesMore: !!session.notes_more,
-            note: String(session.note || "")
-        })
-    }
+    function numberText(value) { return lookups.numberText(value) }
+    function editReportSession(session) { return sessionActions.editReportSession(session) }
 
     function openSessionPrompt(options) {
         sessionPrompt.show(options)
@@ -563,41 +364,13 @@ ApplicationWindow {
         }
         pauseRunning()
     }
-    function pauseRunning() {
-        var running = backend.running
-        if (!running || !running.id)
-            return
-        var started = Date.parse(String(running.started_at || ""))
-        var elapsed = isNaN(started) ? 0 : Math.round((Date.now() - started) / 60000)
-        // The server stops a timer at its day's Sleep and accepts at most
-        // max_minutes; never offer more than that.
-        var cap = Number(running.max_minutes)
-        var hasCap = running.max_minutes !== undefined && running.max_minutes !== null && !isNaN(cap)
-        if (hasCap)
-            elapsed = Math.min(elapsed, cap)
-        openSessionPrompt({
-            mode: "pause",
-            sessionId: String(running.id),
-            itemId: String(running.item_id || ""),
-            title: backend.runningTitle,
-            color: backend.runningColor,
-            projectId: String(running.project_id || ""),
-            version: running.version,
-            notes: running.notes || [],
-            note: running.note || "",
-            minutes: Math.max(1, Math.min(1440, elapsed)),
-            maxMinutes: hasCap ? Math.max(1, cap) : 0,
-            stale: running.stale === true,
-            metrics: backend.runningPrompt,
-            values: running.values || {}
-        })
-    }
+    function pauseRunning() { return sessionActions.pauseRunning() }
     function openSettings(section) {
         entryVisible = false
         page = 3
-        settingsPage.section = section || "general"
+        pages.settingsPage.section = section || "general"
     }
-    function formatMinutes(n) { n = Number(n || 0); return n >= 60 ? Math.floor(n / 60) + " h " + (n % 60) + " m" : n + " m" }
+    function formatMinutes(n) { return lookups.formatMinutes(n) }
     function isTyping() { var f = win.activeFocusItem; return f && f.inputMethodHints !== undefined }
 
     GlobalShortcuts {
@@ -605,6 +378,9 @@ ApplicationWindow {
     }
 
     onActiveChanged: if (active) backend.reload()
+    MainLookups { id: lookups }
+    SessionActions { id: sessionActions; win: win }
+
     Component.onCompleted: backend.loadSettings()
 
     Connections {
@@ -626,130 +402,13 @@ ApplicationWindow {
             id: sidebar
             win: win
         }
-        Item {
+        PageStack {
+            id: pages
             Layout.fillWidth: true
             Layout.fillHeight: true
-            ColumnLayout {
-                anchors.fill: parent
-                // The resource drawer sits beside the page, not over it.
-                anchors.rightMargin: resourceDrawer.visible ? resourceDrawer.width : 0
-                spacing: 0
-                AppHeader {
-                    win: win
-                }
-                ErrorBanner {
-                    win: win
-                }
-
-                Item {
-                    visible: win.page === 0 || win.page === 5
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.margins: 28
-                    TodayPage {
-                        id: todayPage
-                        anchors.fill: parent
-                        visible: win.page === 0
-                        win: win
-                    }
-                    BacklogPage {
-                        id: backlogPage
-                        anchors.fill: parent
-                        visible: win.page === 5 || backlogDrag.active
-                        // A drag handle keeps its mouse grab across navigation.
-                        opacity: win.page === 5 ? 1 : 0
-                        enabled: win.page === 5 || backlogDrag.active
-                        win: win
-                    }
-                }
-                RoutinesPage {
-                    visible: win.page === 1
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.margins: 30
-                    win: win
-                }
-                StatisticsPage {
-                    id: statisticsPage
-                    visible: win.page === 2
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.margins: 26
-                    win: win
-                    tip: tip
-                }
-                EpicPage {
-                    id: epicPage
-                    visible: win.page === 4
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.margins: 26
-                    win: win
-                }
-                Loader {
-                    id: insightsLoader
-                    readonly property var appWindow: win
-                    active: false
-                    visible: win.page === 7
-                    onVisibleChanged: {
-                        if (visible && item) item.open()
-                        else if (visible) active = true
-                    }
-                    onLoaded: item.open()
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.margins: 26
-                    sourceComponent: InsightsPage { win: insightsLoader.appWindow }
-                }
-                NotesPage {
-                    visible: win.page === 9
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.margins: 26
-                    win: win
-                }
-                ReviewPage {
-                    id: reviewPage
-                    visible: win.page === 8
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.margins: 26
-                    win: win
-                }
-                ReportsPage {
-                    id: reportsPage
-                    visible: win.page === 10
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.margins: 26
-                    win: win
-                    tip: tip
-                }
-                CheckpointPage {
-                    id: checkpointPage
-                    visible: win.page === 11
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.margins: 26
-                    win: win
-                }
-                HorizonsPage {
-                    id: horizonsPage
-                    visible: win.page === 12
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.margins: 26
-                    win: win
-                    tip: tip
-                }
-                SettingsPage {
-                    id: settingsPage
-                    visible: win.page === 3
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    win: win
-                }
-            }
+            win: win
+            tip: tip
+            drawerWidth: resourceDrawer.visible ? resourceDrawer.width : 0
         }
     }
 
@@ -759,8 +418,8 @@ ApplicationWindow {
     BacklogDrag {
         id: backlogDrag
         win: win
-        backlogPage: backlogPage
-        todayPage: todayPage
+        backlogPage: pages.backlogPage
+        todayPage: pages.todayPage
         todayLink: sidebar.todayLink
     }
     ScheduleDialog {
@@ -772,27 +431,9 @@ ApplicationWindow {
         win: win
     }
 
-    Rectangle {
+    AppTooltip {
         id: tip
-        objectName: "statsTooltip"
-        z: 3000
-        visible: false
-        property alias text: tipLabel.text
-        width: Math.min(win.width - 24, tipLabel.implicitWidth + 24)
-        height: tipLabel.implicitHeight + 20
-        radius: 7
-        color: "#35322c"
-        border.color: "#575249"
-        Label {
-            id: tipLabel
-            width: parent.width - 24
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            anchors.centerIn: parent
-            color: win.text
-            font.family: win.mono
-            font.pixelSize: 11
-        }
+        win: win
     }
 
     QuickAdd {
