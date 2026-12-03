@@ -30,10 +30,26 @@ overlapping days. A stray scratch `salah serve` (pid 2208464) may still run.
 
 ## Next
 
-1. User live check (Horizons page = home of goals; Today day report; Reports cards and
-   horizon page; Checkpoint per goal; widget). `omarchy restart shell` if the bar label
-   is stale.
-2. Fix observed failures; merge `horizon` to `main` only when the user says so.
+In progress: item 14 app (line charts everywhere, master/detail Horizons, Projects
+editor); backend 35e1282 and 12B ebaef2b are committed but not installed. Then: backup,
+install (migration 012), journal check, remove test horizons "Horizon" and "Quan" via
+`salah horizon remove` (user: horizon/goal data is test-only; keep "Quran"), report.
+
+Queued after the item 14 install is reported (user request, 2026-12-03):
+A. Delegation rules in docs/START.md "Delegating to workers", applied from then on:
+   one narrow slice per worker with named files; mechanical work on Sonnet; a step cap
+   of ~150 (stop, stash or commit, report, fresh worker continues); briefs carry the
+   needed facts; the lead checks each diff and test result before reporting.
+B. Read-only architecture review of `horizon` vs `main`. Look for:
+   - leftovers from removed models (attachments v1, excused days, Goals page, bars);
+   - duplicated scoring/tier/bucket logic across core, protocol and app;
+   - consistency of migrations 008–012, and whether fresh install = upgrade;
+   - protocol drift from docs/protocol-v1.md;
+   - oversized QML files;
+   - test gaps.
+   Findings ranked by severity in docs/work/horizon/review.md. No code changes; the
+   user picks the fixes.
+C. Merge `horizon` to `main` only when the user says so.
 
 ## Interfaces
 
