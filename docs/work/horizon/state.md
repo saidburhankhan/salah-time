@@ -47,7 +47,9 @@ ALL of them plus a layering cleanup ("wrong code architecture cost us a lot"). S
    a DB guard for one goal per rule (migration 013).
 4. Cleanup: one session matcher; drop report.week/month/block/horizon (move the CLI to the new reads);
    a single Counts text; protocol doc exact (incl. series future days); dead code removed.
-5. Split QML files over 400 lines; no behaviour change. Also fix the nested goal form's double accent.
+5. Split QML files over 400 lines; no behaviour change.
+Phase 1 DONE (d8ce449, then 1b). Gaps for phase 4: goals.history rows lack counts_text;
+report.series `days` lists running days only (Days strip lost the dimmed non-running days). Also fix the nested goal form's double accent.
 Before the install: backup to ~/salah-backups/<date>-pre-arch-cleanup/; check user_version,
 sessions (166+), horizons and goals unchanged; before/after shots. Report per phase (commit, test
 counts, lines removed) to the planning session. Never merge to main.
