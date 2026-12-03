@@ -82,16 +82,22 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList goals READ goals NOTIFY goalsChanged)
     Q_PROPERTY(QVariantList goalHistory READ goalHistory NOTIFY goalHistoryChanged)
     Q_PROPERTY(QString goalHistoryId READ goalHistoryId NOTIFY goalHistoryChanged)
-    // The selected day's horizon summary from day.get ({day, block, colour,
-    // over, excused, excuse, streak}; empty without a horizon) and its excuse
-    // (ExcusedDay, with or without a horizon).
+    // The selected day's horizon summary from day.get ({horizons: [{id, name,
+    // day, block, starts_in, length_days}], colour, over, streak}; empty when
+    // no live horizon exists).
     Q_PROPERTY(QVariantMap dayHorizon READ dayHorizon NOTIFY fulfilmentChanged)
-    Q_PROPERTY(QVariantMap dayExcuse READ dayExcuse NOTIFY fulfilmentChanged)
-    // status.get.horizon: the clock and the nearest goal checkpoint.
+    // status.get's horizon fields: {horizons: [HorizonView], next_checkpoint
+    // ({horizon_id, horizon_name, checkpoint, date, days_left, final} or
+    // null), checkpoints_due, day_colour, day_over, streak}.
     Q_PROPERTY(QVariantMap statusHorizon READ statusHorizon NOTIFY statusHorizonChanged)
-    // horizon.get: {horizon, members, due}; loaded by loadHorizon().
-    Q_PROPERTY(QVariantMap horizon READ horizon NOTIFY horizonChanged)
-    // horizon.colours of the calendar's range, by date: {date, day, colour, over, excused}.
+    // horizon.list with ended ones ([HorizonView], position order) and each
+    // one's horizon.get with left spans, by id ({horizon, checkpoints, due,
+    // members}); loaded by loadHorizons().
+    Q_PROPERTY(QVariantList horizons READ horizons NOTIFY horizonsChanged)
+    Q_PROPERTY(QVariantMap horizonDetails READ horizonDetails NOTIFY horizonsChanged)
+    // The horizon the Block and Horizon reports read ("" until one exists).
+    Q_PROPERTY(QString reportHorizonId READ reportHorizonId NOTIFY horizonReportsChanged)
+    // horizon.colours of the calendar's range, by date: {date, colour, over}.
     Q_PROPERTY(QVariantMap dayColours READ dayColours NOTIFY dayColoursChanged)
     // Horizon reports by kind (day, week, month, block, horizon): the last
     // report.* answer for the period each was asked for; a kind is missing
@@ -155,9 +161,10 @@ public:
     QVariantList goalHistory() const { return m_goalHistory; }
     QString goalHistoryId() const { return m_goalHistoryId; }
     QVariantMap dayHorizon() const;
-    QVariantMap dayExcuse() const;
     QVariantMap statusHorizon() const { return m_statusHorizon; }
-    QVariantMap horizon() const { return m_horizon; }
+    QVariantList horizons() const { return m_horizons; }
+    QVariantMap horizonDetails() const { return m_horizonDetails; }
+    QString reportHorizonId() const;
     QVariantMap dayColours() const { return m_dayColours; }
     QVariantMap horizonReports() const { return m_horizonReports; }
     QVariantMap checkpointPending() const { return m_checkpointPending; }
@@ -295,31 +302,47 @@ public:
     Q_INVOKABLE void editGoal(const QString &id, const QVariantMap &tier);
     Q_INVOKABLE void endGoal(const QString &id);
     Q_INVOKABLE void removeGoal(const QString &id);
-    // Horizon (backend_horizon.cpp). setHorizon creates the clock or moves
-    // its start / block length (the server refuses both from Day 1 on; a
-    // blockDays of 0 keeps it). joinHorizon/editMembership take kind,
-    // length_days (empty or open=true: open-ended), checkpoint_every and
-    // outcome; leaveHorizon ends the project's open span. excuseDay takes
-    // sick/travel/other; every write reports horizonWriteFinished.
-    Q_INVOKABLE void loadHorizon();
-    Q_INVOKABLE QVariantMap membershipFor(const QString &projectId) const;
+    // Horizons (backend_horizon.cpp). Horizon fields: name, start_day,
+    // length_days (empty or open=true: open-ended), checkpoint_every,
+    // block_days (empty: the server's 100), outcome (empty clears it on
+    // edit), position. editHorizon sends only what differs from the loaded
+    // horizon; moveHorizon renumbers positions. Attachment fields: kind,
+    // joined_on, left_on (empty or reopen=true: open). Every write reports
+    // horizonWriteFinished.
+    Q_INVOKABLE void loadHorizons();
+    // Every span of the project (open ones first), each with `horizon`
+    // {id, name, ended_on, day, starts_in}.
+    Q_INVOKABLE QVariantList attachmentsFor(const QString &projectId) const;
+    Q_INVOKABLE QVariantMap horizonById(const QString &id) const;
     Q_INVOKABLE void loadDayColours(const QString &from, const QString &to);
-    Q_INVOKABLE void setHorizon(const QString &startDay, int blockDays = 0);
-    Q_INVOKABLE void joinHorizon(const QString &projectId, const QVariantMap &fields);
-    Q_INVOKABLE void editMembership(const QString &projectId, const QVariantMap &fields);
-    Q_INVOKABLE void leaveHorizon(const QString &projectId);
-    Q_INVOKABLE void excuseDay(const QString &day, const QString &reason, const QString &note = {});
-    Q_INVOKABLE void unexcuseDay(const QString &day);
+    Q_INVOKABLE void addHorizon(const QVariantMap &fields);
+    Q_INVOKABLE void editHorizon(const QString &id, const QVariantMap &fields);
+    Q_INVOKABLE void moveHorizon(const QString &id, int delta);
+    Q_INVOKABLE void endHorizon(const QString &id, const QString &endedOn = {});
+    Q_INVOKABLE void removeHorizon(const QString &id);
+    Q_INVOKABLE void attachProject(const QString &horizonId, const QString &projectId, const QString &kind,
+                                   const QString &joinedOn = {});
+    Q_INVOKABLE void editAttachment(const QString &membershipId, const QVariantMap &fields);
+    Q_INVOKABLE void detachProject(const QString &membershipId);
+    Q_INVOKABLE void removeAttachment(const QString &membershipId);
     // Horizon reports and the checkpoint review (backend_horizon_reports.cpp).
     // loadHorizonReport takes a kind and its period: a day or any day of the
     // week (YYYY-MM-DD), a month (YYYY-MM), a block number, or "" for the
     // current one; loadHorizonReports reloads every kind at its period.
-    // saveCheckpointReview sends one checkpoint.review for all due goals.
+    // Block and Horizon read reportHorizonId (setReportHorizon; "" picks the
+    // first horizon by position). saveCheckpointReview sends one
+    // checkpoint.review for a horizon's due checkpoint: {horizon_id,
+    // checkpoint, decisions: [{membership_id, decision, note?}],
+    // horizon_decision?, renew_length_days? / renew_open?, note?,
+    // focus_project_id?}. editCheckpointReview takes note, focus_project_id,
+    // horizon_decision, renew_length_days, decisions (each "" clears).
     Q_INVOKABLE void loadHorizonReports();
     Q_INVOKABLE void loadHorizonReport(const QString &kind, const QString &period = {});
+    Q_INVOKABLE void setReportHorizon(const QString &horizonId);
     Q_INVOKABLE void loadCheckpointPending();
-    Q_INVOKABLE void saveCheckpointReview(const QVariantList &decisions, const QString &note,
-                                          const QString &focusProjectId = {});
+    Q_INVOKABLE void saveCheckpointReview(const QVariantMap &review);
+    Q_INVOKABLE void editCheckpointReview(const QString &id, const QVariantMap &fields);
+    Q_INVOKABLE void removeCheckpointReview(const QString &id);
     Q_INVOKABLE bool loadHistoricalTaskForEdit(const QString &id, int request);
     Q_INVOKABLE ItemDraft *itemFromCurrentView(const QVariantMap &row);
     Q_INVOKABLE ItemDraft *itemForId(const QString &id);
@@ -378,13 +401,15 @@ signals:
     // A goal add/edit/end/remove finished; `message` is the server error on failure.
     void goalWriteFinished(bool ok, const QString &message);
     void statusHorizonChanged();
-    void horizonChanged();
+    void horizonsChanged();
     void dayColoursChanged();
     void horizonReportsChanged();
     void checkpointPendingChanged();
     void checkpointReviewsChanged();
-    void checkpointReviewFinished(bool ok, const QString &message);
-    // kind: horizon, membership, leave or excuse; `message` is the error on failure.
+    // kind: review, edit or remove.
+    void checkpointReviewFinished(const QString &kind, bool ok, const QString &message);
+    // kind: horizon, move, end, remove, attach, attachment, detach or
+    // attachment_remove; `message` is the error on failure.
     void horizonWriteFinished(const QString &kind, bool ok, const QString &message);
     // A resource add/edit/remove finished; `message` is the server error on failure.
     void routineEditFinished(const QString &id, bool ok, const QString &error);
@@ -415,7 +440,10 @@ private:
     void loadProjectCatalogues();
     CoreClient::Callback goalResponse();
     CoreClient::Callback horizonResponse(const QString &kind);
-    QString membershipParams(const QVariantMap &fields, bool edit, QJsonObject &params) const;
+    QString horizonParams(const QVariantMap &fields, const QVariantMap &current, QJsonObject &params) const;
+    QVariantMap membershipById(const QString &id) const;
+    void loadHorizonDetail(const QString &id, quint64 generation);
+    CoreClient::Callback checkpointResponse(const QString &kind);
     void applyStatusHorizon(const QJsonObject &status);
     void refreshHorizonViews(const QStringList &scopes);
     void refreshHorizonReports(const QStringList &scopes);
@@ -496,8 +524,9 @@ private:
     bool m_resourcesLoading = false;
     QVariantList m_epicSessions;
     QVariantList m_goals, m_goalHistory;
-    QVariantMap m_statusHorizon, m_horizon, m_dayColours;
-    QString m_coloursFrom, m_coloursTo;
+    QVariantMap m_statusHorizon, m_horizonDetails, m_dayColours;
+    QVariantList m_horizons;
+    QString m_coloursFrom, m_coloursTo, m_reportHorizonId;
     quint64 m_horizonRequest = 0, m_coloursRequest = 0;
     bool m_horizonLoaded = false;
     QVariantMap m_horizonReports, m_checkpointPending;

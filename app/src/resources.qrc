@@ -6,6 +6,12 @@
         <file alias="qml/pages/ReviewPage.qml">qml/pages/ReviewPage.qml</file>
         <file alias="qml/pages/ReportsPage.qml">qml/pages/ReportsPage.qml</file>
         <file alias="qml/pages/CheckpointPage.qml">qml/pages/CheckpointPage.qml</file>
+        <file alias="qml/pages/HorizonsPage.qml">qml/pages/HorizonsPage.qml</file>
+        <file alias="qml/horizons/HorizonCard.qml">qml/horizons/HorizonCard.qml</file>
+        <file alias="qml/horizons/HorizonForm.qml">qml/horizons/HorizonForm.qml</file>
+        <file alias="qml/horizons/AttachmentRow.qml">qml/horizons/AttachmentRow.qml</file>
+        <file alias="qml/horizons/DayField.qml">qml/horizons/DayField.qml</file>
+        <file alias="qml/controls/ConfirmDialog.qml">qml/controls/ConfirmDialog.qml</file>
         <file alias="qml/reports/ReportText.js">qml/reports/ReportText.js</file>
         <file alias="qml/reports/TierBar.qml">qml/reports/TierBar.qml</file>
         <file alias="qml/reports/AdherenceBar.qml">qml/reports/AdherenceBar.qml</file>

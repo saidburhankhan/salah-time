@@ -5,71 +5,109 @@ import "../controls"
 import "../reports"
 import "../reports/ReportText.js" as ReportText
 
-// The checkpoint review: every goal whose checkpoint is due, reviewed
-// together. Per goal the checkpoint, the earlier ones it passes, outcome-test
-// values against the previous checkpoint, adherence and minutes since it, the
-// allowed decisions (renew with a new length or open-ended) and a note; then
-// one review note and the focus project. Save sends one checkpoint.review.
-// Past reviews follow.
+// The checkpoint review, one per horizon checkpoint. A selector picks the
+// horizon when several are due. For the selected horizon: its checkpoint
+// (and the earlier ones it passes), adherence since the previous one, per
+// attached project the outcome-test values against the previous checkpoint,
+// minutes and a decision (keep / adjust / end / replace, default keep) with
+// a note; at the final checkpoint the horizon decision (renew with a new
+// length or open-ended, or end); then the focus project and a review note.
+// Save sends one checkpoint.review. Past reviews follow, each editable and
+// deletable.
 ScrollView {
     id: page
     objectName: "checkpointPage"
     required property var win
     readonly property var pending: backend.checkpointPending
-    readonly property var goals: pending.goals || []
-    readonly property bool due: !!pending.available && goals.length > 0
-    // Drafts by membership id: {decision, note, length, open}.
+    readonly property var dueList: pending.horizons || []
+    // The horizon shown ("" follows the first due one).
+    property string selectedId: ""
+    readonly property var current: {
+        for (var i = 0; i < dueList.length; i++)
+            if (String(dueList[i].horizon.id) === selectedId) return dueList[i]
+        return dueList.length ? dueList[0] : null
+    }
+    readonly property string currentId: current ? String(current.horizon.id) : ""
+    readonly property bool due: !!current
+    // Drafts by horizon id: {decisions: {membership_id: {decision, note}},
+    // horizonDecision, length, open, note, focus}.
     property var drafts: ({})
-    property string reviewNote: ""
-    property string focusId: ""
     property bool saving: false
     property string errorText: ""
     property bool savedOnce: false
-    readonly property bool complete: due && goals.every(g => !!(drafts[g.membership_id] || {}).decision)
+    readonly property var draftNow: draftFor(currentId)
+    readonly property bool complete: due && (!current.final || draftNow.horizonDecision !== "")
+    readonly property var shownReviews: backend.checkpointReviews || []
     clip: true
     contentWidth: availableWidth
 
     function open() {
         backend.loadCheckpointPending()
-        backend.loadHorizon()
+        backend.loadHorizons()
     }
-    function draft(id) { return drafts[id] || { decision: "", note: "", length: "", open: false } }
-    function setDraft(id, key, value) {
+    function draftFor(id) {
+        var d = drafts[id] || {}
+        return { decisions: d.decisions || {}, horizonDecision: d.horizonDecision || "", length: d.length || "",
+                 open: !!d.open, note: d.note || "", focus: d.focus !== undefined ? d.focus : null }
+    }
+    function setDraft(key, value) {
         var next = Object.assign({}, drafts)
-        var row = Object.assign({}, draft(id))
+        var row = draftFor(currentId)
         row[key] = value
-        next[id] = row
+        next[currentId] = row
         drafts = next
+    }
+    function decisionOf(membershipId) {
+        var d = draftNow.decisions[membershipId]
+        return d ? d.decision : "keep"
+    }
+    function noteOf(membershipId) {
+        var d = draftNow.decisions[membershipId]
+        return d ? d.note : ""
+    }
+    function setDecision(membershipId, key, value) {
+        var decisions = Object.assign({}, draftNow.decisions)
+        var row = Object.assign({ decision: "keep", note: "" }, decisions[membershipId] || {})
+        row[key] = value
+        decisions[membershipId] = row
+        setDraft("decisions", decisions)
+    }
+    // The focus project: the draft's, else the horizon's current focus.
+    function focusId() {
+        if (draftNow.focus !== null) return draftNow.focus
+        return current && current.focus ? String(current.focus.id) : ""
     }
     function save() {
         if (!complete || saving) return
         errorText = ""
-        var rows = goals.map(function(g) {
-            var d = draft(g.membership_id)
-            return { membership_id: g.membership_id, checkpoint: g.checkpoint, decision: d.decision,
-                     note: d.note, renew_length_days: d.length, renew_open: d.open }
-        })
+        var d = draftNow
+        var review = {
+            horizon_id: currentId,
+            checkpoint: current.checkpoint,
+            final: !!current.final,
+            decisions: (current.projects || []).map(p => ({ membership_id: p.membership_id,
+                decision: decisionOf(p.membership_id), note: noteOf(p.membership_id) })),
+            horizon_decision: current.final ? d.horizonDecision : "",
+            renew_length_days: d.length,
+            renew_open: d.open,
+            note: d.note,
+            focus_project_id: focusId()
+        }
         saving = true
-        backend.saveCheckpointReview(rows, reviewNote, focusId)
-    }
-    // Focus candidates: the horizon's open member projects.
-    readonly property var focusChoices: {
-        var members = (backend.horizon.members || []).filter(m => !m.left_on)
-        return members.map(m => m.project)
+        backend.saveCheckpointReview(review)
     }
 
     onVisibleChanged: if (visible) open()
-    onPendingChanged: {
-        if (!focusId && pending.focus) focusId = String(pending.focus.id)
-    }
     Connections {
         target: backend
-        function onCheckpointReviewFinished(ok, message) {
+        function onCheckpointReviewFinished(kind, ok, message) {
+            if (kind !== "review") return
             page.saving = false
             page.errorText = ok ? "" : message
             if (ok) {
-                page.drafts = ({})
-                page.reviewNote = ""
+                var next = Object.assign({}, page.drafts)
+                delete next[page.currentId]
+                page.drafts = next
                 page.savedOnce = true
             }
         }
@@ -79,25 +117,30 @@ ScrollView {
         width: page.availableWidth
         spacing: 14
 
+        // Several horizons due: pick one.
         RowLayout {
+            objectName: "checkpointHorizonSelector"
+            visible: page.dueList.length > 1
             Layout.fillWidth: true
-            spacing: 12
+            spacing: 8
             Label {
-                text: page.pending.horizon && page.pending.horizon.day
-                    ? qsTr("Day %1").arg(page.pending.horizon.day) : ""
-                textFormat: Text.PlainText
-                color: page.win.text
-                font.pixelSize: 18
-                font.weight: Font.DemiBold
-            }
-            Label {
-                Layout.fillWidth: true
-                text: [page.pending.last_review ? qsTr("Last review %1").arg(page.win.dateLabel(page.pending.last_review.day)) : "",
-                       page.pending.focus ? qsTr("Focus: %1").arg(page.pending.focus.name) : ""].filter(Boolean).join("  ·  ")
-                textFormat: Text.PlainText
+                text: qsTr("Due")
                 color: page.win.muted
                 font.pixelSize: 13
             }
+            Repeater {
+                model: page.dueList
+                ChoiceChip {
+                    required property var modelData
+                    objectName: "checkpointHorizon_" + modelData.horizon.id
+                    win: page.win
+                    implicitHeight: 34
+                    text: String(modelData.horizon.name || "") + "  ·  " + qsTr("checkpoint %1").arg(modelData.checkpoint)
+                    selected: page.currentId === String(modelData.horizon.id)
+                    onClicked: page.selectedId = String(modelData.horizon.id)
+                }
+            }
+            Item { Layout.fillWidth: true }
         }
 
         Label {
@@ -106,70 +149,115 @@ ScrollView {
             Layout.fillWidth: true
             text: backend.offlineMode ? qsTr("Connect to the daemon to review checkpoints.")
                 : page.savedOnce ? qsTr("Review saved. No other checkpoint is due.")
-                : qsTr("No checkpoint is due. The next one appears here on its day.")
+                : qsTr("No checkpoint is due. A horizon's checkpoint appears here on its day; the Horizons page lists the next ones.")
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
             color: page.win.muted
         }
 
+        // The horizon and its checkpoint.
+        ReportSection {
+            objectName: "checkpointHorizon"
+            visible: page.due
+            win: page.win
+            title: page.due ? String(page.current.horizon.name || "") : ""
+            detail: page.due ? ReportText.horizonDayText(page.win, page.current.horizon) : ""
+            Label {
+                Layout.fillWidth: true
+                text: !page.due ? ""
+                    : (page.current.final ? qsTr("Final checkpoint: Day %1 · %2") : qsTr("Checkpoint: Day %1 · %2"))
+                        .arg(page.current.checkpoint).arg(page.win.dateLabel(page.current.date))
+                        + ((page.current.passed || []).length
+                            ? "  ·  " + qsTr("also passes Day %1").arg(page.current.passed.join(", ")) : "")
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                color: page.due && page.current.final ? "#c49a45" : page.win.text
+                font.pixelSize: 15
+                font.weight: Font.DemiBold
+            }
+            Label {
+                visible: page.due && !!page.current.horizon.outcome
+                Layout.fillWidth: true
+                text: page.due ? qsTr("Outcome: %1").arg(page.current.horizon.outcome || "") : ""
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                color: "#c4c0b8"
+                font.pixelSize: 13
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                Label {
+                    text: page.due ? qsTr("Since %1").arg(page.win.dateLabel(page.current.since)) : ""
+                    textFormat: Text.PlainText
+                    color: page.win.muted
+                    font.pixelSize: 12
+                }
+                AdherenceBar {
+                    Layout.fillWidth: true
+                    win: page.win
+                    adherence: page.due ? (page.current.adherence || ({})) : ({})
+                    implicitHeight: 10
+                }
+                Label {
+                    text: page.due && page.current.adherence && page.current.adherence.scored
+                        ? qsTr("%1 green").arg(ReportText.percent(page.current.adherence.green_percent))
+                            + " · " + qsTr("%1 red").arg(ReportText.percent(page.current.adherence.red_percent))
+                        : qsTr("No scored days")
+                    textFormat: Text.PlainText
+                    color: page.win.text
+                    font.pixelSize: 12
+                    font.features: { "tnum": 1 }
+                }
+            }
+            Label {
+                visible: page.due && (!!page.current.last_review || !!page.current.focus)
+                Layout.fillWidth: true
+                text: !page.due ? "" : [page.current.last_review
+                        ? qsTr("Last review %1 (checkpoint %2)").arg(page.win.dateLabel(page.current.last_review.day)).arg(page.current.last_review.checkpoint) : "",
+                       page.current.focus ? qsTr("Focus: %1").arg(page.current.focus.name) : ""].filter(Boolean).join("  ·  ")
+                textFormat: Text.PlainText
+                color: page.win.muted
+                font.pixelSize: 12
+            }
+        }
+
+        Label {
+            visible: page.due && (page.current.projects || []).length === 0
+            Layout.fillWidth: true
+            text: qsTr("No project is attached to this horizon right now.")
+            textFormat: Text.PlainText
+            color: page.win.muted
+        }
+
+        // One decision per attached project.
         Repeater {
-            model: page.due ? page.goals : []
+            model: page.due ? (page.current.projects || []) : []
             ReportSection {
-                id: goal
+                id: project
                 required property var modelData
-                readonly property var d: page.draft(modelData.membership_id)
-                readonly property var compare: ReportText.compareTests(page.win, modelData.tests,
-                    modelData.previous ? modelData.previous.tests : [])
-                objectName: "checkpointGoal_" + modelData.membership_id
+                readonly property string memberId: String(modelData.membership_id)
+                readonly property var compare: ReportText.compareTests(page.win, modelData.tests, modelData.previous_tests)
+                objectName: "checkpointProject_" + memberId
                 win: page.win
                 title: modelData.project.name
                 dotColor: modelData.project.color || page.win.muted
-                detail: ReportText.kindText(modelData.kind) + "  ·  "
-                    + (modelData.length_days ? qsTr("goal day %1 / %2").arg(modelData.goal_day).arg(modelData.length_days)
-                        : qsTr("goal day %1 / ∞").arg(modelData.goal_day))
-                Label {
-                    Layout.fillWidth: true
-                    text: (goal.modelData.final ? qsTr("Final checkpoint: goal day %1 · %2") : qsTr("Checkpoint: goal day %1 · %2"))
-                        .arg(goal.modelData.checkpoint).arg(page.win.dateLabel(goal.modelData.date))
-                        + ((goal.modelData.passed || []).length
-                            ? "  ·  " + qsTr("also passes day %1").arg(goal.modelData.passed.join(", ")) : "")
-                    textFormat: Text.PlainText
-                    wrapMode: Text.WordWrap
-                    color: goal.modelData.final ? "#c49a45" : page.win.text
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                }
-                Label {
-                    visible: !!goal.modelData.outcome
-                    Layout.fillWidth: true
-                    text: qsTr("Outcome: %1").arg(goal.modelData.outcome || "")
-                    textFormat: Text.PlainText
-                    wrapMode: Text.WordWrap
-                    color: page.win.text
-                    font.pixelSize: 13
-                }
+                detail: ReportText.kindText(modelData.kind) + "  ·  " + qsTr("joined %1").arg(page.win.dateLabel(modelData.joined_on))
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    Label {
-                        text: qsTr("Since %1").arg(page.win.dateLabel(goal.modelData.since))
-                        textFormat: Text.PlainText
-                        color: page.win.muted
-                        font.pixelSize: 12
-                    }
                     AdherenceBar {
                         Layout.fillWidth: true
                         win: page.win
-                        adherence: goal.modelData.adherence || ({})
+                        adherence: project.modelData.adherence || ({})
                         implicitHeight: 10
                     }
                     Label {
-                        text: (goal.modelData.adherence && goal.modelData.adherence.scored
-                                ? qsTr("%1 green").arg(ReportText.percent(goal.modelData.adherence.green_percent))
-                                    + " · " + qsTr("%1 red").arg(ReportText.percent(goal.modelData.adherence.red_percent))
+                        text: (project.modelData.adherence && project.modelData.adherence.scored
+                                ? qsTr("%1 green").arg(ReportText.percent(project.modelData.adherence.green_percent))
                                 : qsTr("No scored days"))
-                            + "  ·  " + page.win.durationText(goal.modelData.minutes)
-                            + " · " + qsTr("%1 sessions").arg(goal.modelData.sessions || 0)
+                            + "  ·  " + page.win.durationText(project.modelData.minutes)
+                            + " · " + qsTr("%1 sessions").arg(project.modelData.sessions || 0)
                         textFormat: Text.PlainText
                         color: page.win.text
                         font.pixelSize: 12
@@ -179,20 +267,21 @@ ScrollView {
                 // Outcome-test values now against the previous checkpoint's window.
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: !!goal.modelData.previous && goal.compare.length > 0
+                    visible: project.compare.length > 0
                     spacing: 3
                     Label {
-                        text: qsTr("Outcome tests: now vs checkpoint day %1").arg(goal.modelData.previous ? goal.modelData.previous.goal_day : 0)
+                        text: page.current && page.current.previous
+                            ? qsTr("Outcome tests: now vs checkpoint %1").arg(page.current.previous.checkpoint)
+                            : qsTr("Outcome tests")
                         textFormat: Text.PlainText
                         color: page.win.muted
                         font.pixelSize: 12
                     }
                     Repeater {
-                        model: goal.compare
+                        model: project.compare
                         Label {
                             required property var modelData
-                            text: modelData.name + "  " + modelData.now
-                                + (goal.modelData.previous ? "  (" + qsTr("was %1").arg(modelData.before) + ")" : "")
+                            text: modelData.name + "  " + modelData.now + "  (" + qsTr("was %1").arg(modelData.before) + ")"
                             textFormat: Text.PlainText
                             color: modelData.delta === null ? page.win.text
                                 : modelData.delta > 0 ? "#6c9a64" : modelData.delta < 0 ? "#b5574a" : page.win.text
@@ -203,62 +292,98 @@ ScrollView {
                 TestList {
                     Layout.fillWidth: true
                     win: page.win
-                    tests: goal.modelData.tests || []
+                    tests: project.modelData.tests || []
                     emptyText: qsTr("No outcome test since the last checkpoint.")
                 }
-                Flow {
+                RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
                     Repeater {
-                        model: goal.modelData.decisions || []
+                        model: page.current ? (page.current.decisions || []) : []
                         ChoiceChip {
                             required property string modelData
-                            objectName: "checkpointDecision_" + goal.modelData.project.id + "_" + modelData
+                            objectName: "checkpointDecision_" + project.modelData.project.id + "_" + modelData
                             win: page.win
                             implicitHeight: 34
                             text: ReportText.decisionText(modelData)
-                            selected: goal.d.decision === modelData
-                            onClicked: page.setDraft(goal.modelData.membership_id, "decision", modelData)
+                            selected: page.decisionOf(project.memberId) === modelData
+                            onClicked: page.setDecision(project.memberId, "decision", modelData)
                         }
                     }
-                }
-                RowLayout {
-                    visible: goal.d.decision === "renew"
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Label {
-                        text: goal.modelData.length_days ? qsTr("New length (default %1)").arg(goal.modelData.length_days) : qsTr("New length")
-                        color: page.win.muted
-                        font.pixelSize: 13
-                    }
                     TextField {
-                        objectName: "checkpointRenewLength_" + goal.modelData.project.id
-                        Layout.preferredWidth: 110
-                        enabled: !goal.d.open
-                        validator: IntValidator { bottom: 1; top: 36500 }
-                        text: goal.d.length
-                        onTextEdited: page.setDraft(goal.modelData.membership_id, "length", text)
+                        objectName: "checkpointNote_" + project.modelData.project.id
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        placeholderText: qsTr("Note for this project (optional)")
+                        text: page.noteOf(project.memberId)
+                        onTextEdited: page.setDecision(project.memberId, "note", text)
                     }
-                    Label {
-                        text: qsTr("days")
-                        color: page.win.muted
-                        font.pixelSize: 13
-                    }
+                }
+            }
+        }
+
+        // The final checkpoint: renew the horizon or end it.
+        ReportSection {
+            objectName: "checkpointHorizonDecision"
+            visible: page.due && !!page.current.final
+            win: page.win
+            title: qsTr("The horizon")
+            detail: qsTr("final checkpoint")
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Renew starts a successor the day after Day %1 with the same name, outcome and projects; End closes it on Day %1.")
+                    .arg(page.due ? page.current.checkpoint : 0)
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                color: page.win.muted
+                font.pixelSize: 12
+            }
+            RowLayout {
+                spacing: 8
+                Repeater {
+                    model: page.due ? (page.current.horizon_decisions || []) : []
                     ChoiceChip {
+                        required property string modelData
+                        objectName: "checkpointHorizonDecision_" + modelData
                         win: page.win
                         implicitHeight: 34
-                        text: qsTr("Open-ended")
-                        selected: goal.d.open
-                        onClicked: page.setDraft(goal.modelData.membership_id, "open", !goal.d.open)
+                        text: ReportText.decisionText(modelData)
+                        selected: page.draftNow.horizonDecision === modelData
+                        onClicked: page.setDraft("horizonDecision", modelData)
                     }
-                    Item { Layout.fillWidth: true }
+                }
+                Label {
+                    visible: page.draftNow.horizonDecision === "renew"
+                    Layout.leftMargin: 12
+                    text: page.due && page.current.horizon.length_days
+                        ? qsTr("New length (default %1)").arg(page.current.horizon.length_days) : qsTr("New length")
+                    textFormat: Text.PlainText
+                    color: page.win.muted
+                    font.pixelSize: 13
                 }
                 TextField {
-                    objectName: "checkpointNote_" + goal.modelData.project.id
-                    Layout.fillWidth: true
-                    placeholderText: qsTr("Note for this goal (optional)")
-                    text: goal.d.note
-                    onTextEdited: page.setDraft(goal.modelData.membership_id, "note", text)
+                    objectName: "checkpointRenewLength"
+                    visible: page.draftNow.horizonDecision === "renew"
+                    Layout.preferredWidth: 110
+                    enabled: !page.draftNow.open
+                    validator: IntValidator { bottom: 1; top: 36500 }
+                    text: page.draftNow.length
+                    onTextEdited: page.setDraft("length", text)
+                }
+                Label {
+                    visible: page.draftNow.horizonDecision === "renew"
+                    text: qsTr("days")
+                    color: page.win.muted
+                    font.pixelSize: 13
+                }
+                ChoiceChip {
+                    objectName: "checkpointRenewOpen"
+                    visible: page.draftNow.horizonDecision === "renew"
+                    win: page.win
+                    implicitHeight: 34
+                    text: (page.draftNow.open ? "✓ " : "") + qsTr("Open-ended")
+                    selected: page.draftNow.open
+                    onClicked: page.setDraft("open", !page.draftNow.open)
                 }
             }
         }
@@ -279,20 +404,20 @@ ScrollView {
                     win: page.win
                     implicitHeight: 34
                     text: qsTr("None")
-                    selected: page.focusId === ""
-                    onClicked: page.focusId = ""
+                    selected: page.focusId() === ""
+                    onClicked: page.setDraft("focus", "")
                 }
                 Repeater {
-                    model: page.focusChoices
+                    model: page.due ? (page.current.projects || []) : []
                     ChoiceChip {
                         required property var modelData
-                        objectName: "checkpointFocus_" + modelData.id
+                        objectName: "checkpointFocus_" + modelData.project.id
                         win: page.win
                         implicitHeight: 34
-                        text: modelData.name
-                        dotColor: modelData.color || "transparent"
-                        selected: page.focusId === String(modelData.id)
-                        onClicked: page.focusId = String(modelData.id)
+                        text: modelData.project.name
+                        dotColor: modelData.project.color || "transparent"
+                        selected: page.focusId() === String(modelData.project.id)
+                        onClicked: page.setDraft("focus", String(modelData.project.id))
                     }
                 }
             }
@@ -303,8 +428,8 @@ ScrollView {
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.PlainText
                 placeholderText: qsTr("Review note (optional)")
-                text: page.reviewNote
-                onTextChanged: if (text !== page.reviewNote) page.reviewNote = text
+                text: page.draftNow.note
+                onTextChanged: if (text !== page.draftNow.note) page.setDraft("note", text)
             }
             RowLayout {
                 spacing: 12
@@ -318,7 +443,7 @@ ScrollView {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: page.errorText || (page.complete ? "" : qsTr("Choose a decision for each goal."))
+                    text: page.errorText || (page.complete ? "" : qsTr("Choose whether to renew or end the horizon."))
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     color: page.errorText ? "#b5574a" : page.win.muted
@@ -329,13 +454,15 @@ ScrollView {
 
         ReportSection {
             objectName: "checkpointHistory"
-            visible: backend.checkpointReviews.length > 0
+            visible: page.shownReviews.length > 0
             win: page.win
             title: qsTr("Past reviews")
+            detail: qsTr("every horizon, newest first")
             ReviewHistory {
                 Layout.fillWidth: true
                 win: page.win
-                reviews: backend.checkpointReviews
+                editable: true
+                reviews: page.shownReviews
             }
         }
         Item { Layout.preferredHeight: 12 }

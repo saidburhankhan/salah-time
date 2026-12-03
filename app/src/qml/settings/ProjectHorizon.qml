@@ -2,204 +2,154 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../controls"
+import "../horizons"
 
-// A project's place in the horizon: join it as a long-term goal (type,
-// length or open-ended, checkpoint interval, one-line outcome), edit the
-// membership, or leave. Projects outside the horizon are tracked as before.
+// The horizons a project is attached to: each attachment with its type and
+// dates (edit, detach, delete), and "Attach to horizon…" with a horizon
+// picker, a type and an optional first day. Projects attached to no horizon
+// are tracked as before (Work).
 ColumnLayout {
     id: section
     property var win
     property string projectId: ""
-    readonly property var clock: backend.horizon.horizon || null
-    readonly property var member: {
-        backend.horizon
-        return projectId !== "" ? backend.membershipFor(projectId) : ({})
+    readonly property var attachments: {
+        backend.horizons
+        backend.horizonDetails
+        return projectId !== "" ? backend.attachmentsFor(projectId) : []
     }
-    readonly property bool joined: !!member.id
-    property bool editing: false
+    readonly property var openAttachments: attachments.filter(a => a.left_on === null || a.left_on === undefined)
+    readonly property var leftAttachments: attachments.filter(a => a.left_on !== null && a.left_on !== undefined)
+    // Horizons this project can join: not ended, without an open span of it.
+    readonly property var choices: (backend.horizons || []).filter(function(h) {
+        return !h.ended_on && !section.openAttachments.some(a => String(a.horizon_id) === String(h.id))
+    })
+    property bool attaching: false
+    property bool showLeft: false
     property bool saving: false
-    property bool confirmLeave: false
     property string errorText: ""
+    property string horizonId: ""
     property string kind: "growth"
-    property bool openEnded: false
     readonly property var kinds: [
-        { id: "growth", name: qsTr("Growth") },
-        { id: "maintenance", name: qsTr("Maintenance") },
-        { id: "process", name: qsTr("Process") },
-        { id: "limit", name: qsTr("Limit") }
+        { id: "growth", name: qsTr("Growth") }, { id: "maintenance", name: qsTr("Maintenance") },
+        { id: "process", name: qsTr("Process") }, { id: "limit", name: qsTr("Limit") }
     ]
     spacing: 8
 
-    function kindName(id) {
-        for (var i = 0; i < kinds.length; i++) if (kinds[i].id === id) return kinds[i].name
-        return String(id || "")
-    }
-    function reset() {
-        editing = false
-        confirmLeave = false
+    function startAttach() {
+        horizonId = choices.length ? String(choices[0].id) : ""
+        kind = "growth"
+        fromField.text = ""
         errorText = ""
-        kind = joined ? String(member.kind) : "growth"
-        openEnded = joined ? member.length_days === null || member.length_days === undefined : false
-        lengthField.text = joined && !openEnded ? String(member.length_days) : ""
-        everyField.text = joined ? String(member.checkpoint_every) : ""
-        outcomeField.text = joined ? String(member.outcome || "") : ""
+        attaching = true
     }
-    function submit() {
+    function attach() {
+        if (!horizonId || saving) return
         errorText = ""
         saving = true
-        var fields = {
-            kind: kind,
-            open: openEnded,
-            length_days: openEnded ? "" : lengthField.text,
-            checkpoint_every: everyField.text,
-            outcome: outcomeField.text
-        }
-        if (joined) backend.editMembership(projectId, fields)
-        else backend.joinHorizon(projectId, fields)
+        backend.attachProject(horizonId, projectId, kind, fromField.empty ? "" : fromField.day)
     }
-    function summaryText() {
-        var parts = [kindName(member.kind)]
-        if (member.goal_day > 0)
-            parts.push(member.length_days ? qsTr("goal day %1 of %2").arg(member.goal_day).arg(member.length_days)
-                                          : qsTr("goal day %1, open-ended").arg(member.goal_day))
-        else
-            parts.push(member.length_days ? qsTr("%1 days from %2").arg(member.length_days).arg(member.joined_on)
-                                          : qsTr("open-ended from %1").arg(member.joined_on))
-        // A goal no longer than its interval is checked halfway and at the end.
-        parts.push(member.length_days && member.length_days <= member.checkpoint_every
-            ? qsTr("checkpoints halfway and at the end")
-            : qsTr("checkpoint every %1 days").arg(member.checkpoint_every))
-        return parts.join("  ·  ")
+    function horizonLabel(a) {
+        var h = a.horizon || {}
+        var when = h.ended_on ? qsTr("ended") : h.day ? qsTr("Day %1").arg(h.day)
+            : h.starts_in ? qsTr("starts in %1 d").arg(h.starts_in) : ""
+        return String(h.name || "") + (when ? "  ·  " + when : "")
     }
-
-    onProjectIdChanged: reset()
-    onJoinedChanged: if (!saving) reset()
-    Component.onCompleted: {
-        backend.loadHorizon()
-        reset()
-    }
+    onProjectIdChanged: { attaching = false; showLeft = false; errorText = "" }
+    Component.onCompleted: backend.loadHorizons()
     Connections {
         target: backend
         function onHorizonWriteFinished(kind, ok, message) {
-            if ((kind !== "membership" && kind !== "leave") || !section.saving) return
+            if (kind !== "attach" || !section.saving) return
             section.saving = false
-            if (ok) section.reset()
+            if (ok) section.attaching = false
             else section.errorText = message
         }
     }
 
-    Label {
-        text: qsTr("Horizon")
-        color: section.win.muted
-        font.pixelSize: 13
-    }
-
-    // No horizon yet: it starts in Settings.
     RowLayout {
-        visible: !section.clock
         Layout.fillWidth: true
         spacing: 10
         Label {
-            Layout.fillWidth: true
-            text: qsTr("Set the horizon's start day to make this project a long-term goal.")
+            text: qsTr("Horizons")
             color: section.win.muted
-            wrapMode: Text.WordWrap
+            font.pixelSize: 13
+        }
+        Item { Layout.fillWidth: true }
+        AppButton {
+            objectName: "projectAttachHorizon"
+            visible: !section.attaching
+            win: section.win
+            implicitHeight: 32
+            text: qsTr("Attach to horizon…")
+            onClicked: section.startAttach()
         }
         AppButton {
+            objectName: "projectOpenHorizons"
             win: section.win
-            text: qsTr("Horizon settings")
-            onClicked: section.win.openSettings("general")
+            implicitHeight: 32
+            text: qsTr("Horizons page")
+            onClicked: section.win.showPage("horizons")
         }
     }
-
-    // A member: what it is, with edit and leave.
-    ColumnLayout {
-        visible: !!section.clock && section.joined && !section.editing
+    Label {
+        objectName: "projectHorizonNone"
+        visible: section.openAttachments.length === 0 && !section.attaching
         Layout.fillWidth: true
-        spacing: 4
-        Label {
-            objectName: "projectHorizonSummary"
-            Layout.fillWidth: true
-            text: section.joined ? section.summaryText() : ""
-            textFormat: Text.PlainText
-            color: section.win.text
-            wrapMode: Text.WordWrap
-        }
-        Label {
-            visible: section.joined && !!section.member.outcome
-            Layout.fillWidth: true
-            text: qsTr("Outcome: %1").arg(String(section.member.outcome || ""))
-            textFormat: Text.PlainText
-            color: section.win.muted
-            wrapMode: Text.WordWrap
-        }
-        Label {
-            visible: section.joined && !!section.member.next_checkpoint
-            Layout.fillWidth: true
-            text: section.member.next_checkpoint
-                ? qsTr("Next checkpoint: goal day %1 on %2 (%3 days)").arg(section.member.next_checkpoint.goal_day)
-                    .arg(section.member.next_checkpoint.date).arg(section.member.next_checkpoint.days_left)
-                : ""
-            textFormat: Text.PlainText
-            color: section.win.muted
-            font.pixelSize: 12
-        }
-        RowLayout {
-            Layout.topMargin: 4
-            spacing: 8
-            AppButton {
-                objectName: "projectHorizonEdit"
-                win: section.win
-                text: qsTr("Edit membership")
-                onClicked: {
-                    section.reset()
-                    section.editing = true
-                }
-            }
-            AppButton {
-                objectName: "projectHorizonLeave"
-                win: section.win
-                enabled: !section.saving
-                text: section.confirmLeave ? qsTr("Leave from today?") : qsTr("Leave horizon")
-                onClicked: {
-                    if (!section.confirmLeave) {
-                        section.confirmLeave = true
-                        return
-                    }
-                    section.errorText = ""
-                    section.saving = true
-                    backend.leaveHorizon(section.projectId)
-                }
-            }
-            AppButton {
-                visible: section.confirmLeave
-                win: section.win
-                text: qsTr("Keep")
-                onClicked: section.confirmLeave = false
-            }
+        text: (backend.horizons || []).length === 0
+            ? qsTr("No horizon yet. Create one on the Horizons page, then attach this project to count its work toward it.")
+            : qsTr("Not attached to any horizon: its work is tracked but does not colour the day.")
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: section.win.muted
+        font.pixelSize: 13
+    }
+    Repeater {
+        model: section.openAttachments
+        AttachmentRow {
+            required property var modelData
+            win: section.win
+            member: modelData
+            label: section.horizonLabel(modelData)
+            dotColor: section.win.muted
         }
     }
 
-    // Join (or edit): type, length or open-ended, checkpoint interval, outcome.
+    // Attach: horizon, type and the first attached day (default today).
     ColumnLayout {
-        visible: !!section.clock && (!section.joined || section.editing)
+        visible: section.attaching
         Layout.fillWidth: true
         spacing: 8
         Label {
-            visible: !section.joined
+            visible: section.choices.length === 0
             Layout.fillWidth: true
-            text: qsTr("Join the horizon to count this project's work toward a long-term goal.")
+            text: qsTr("No other running horizon to attach to.")
+            textFormat: Text.PlainText
             color: section.win.muted
-            wrapMode: Text.WordWrap
+            font.pixelSize: 13
         }
         Flow {
             Layout.fillWidth: true
             spacing: 6
             Repeater {
+                model: section.choices
+                ChoiceChip {
+                    required property var modelData
+                    objectName: "projectAttachChoice_" + modelData.id
+                    win: section.win
+                    implicitHeight: 32
+                    text: modelData.name
+                    selected: section.horizonId === String(modelData.id)
+                    onClicked: section.horizonId = String(modelData.id)
+                }
+            }
+        }
+        RowLayout {
+            spacing: 6
+            Repeater {
                 model: section.kinds
                 ChoiceChip {
                     required property var modelData
-                    objectName: "projectHorizonKind_" + modelData.id
+                    objectName: "projectAttachKind_" + modelData.id
                     win: section.win
                     implicitHeight: 32
                     text: modelData.name
@@ -207,59 +157,48 @@ ColumnLayout {
                     onClicked: section.kind = modelData.id
                 }
             }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            TextField {
-                id: lengthField
-                objectName: "projectHorizonLength"
-                Layout.preferredWidth: 150
-                enabled: !section.openEnded
-                placeholderText: qsTr("Length (days)")
-                inputMethodHints: Qt.ImhDigitsOnly
-                validator: IntValidator { bottom: 1; top: 36500 }
+            Label { text: qsTr("from"); color: section.win.muted; font.pixelSize: 13; Layout.leftMargin: 8 }
+            DayField {
+                id: fromField
+                objectName: "projectAttachFrom"
+                Layout.preferredWidth: 140
+                placeholderText: qsTr("today")
             }
-            ChoiceChip {
-                objectName: "projectHorizonOpen"
-                win: section.win
-                implicitHeight: 32
-                text: (section.openEnded ? "✓ " : "") + qsTr("Open-ended")
-                selected: section.openEnded
-                onClicked: section.openEnded = !section.openEnded
-            }
-            TextField {
-                id: everyField
-                objectName: "projectHorizonEvery"
-                Layout.preferredWidth: 230
-                placeholderText: qsTr("Checkpoint every (100)")
-                inputMethodHints: Qt.ImhDigitsOnly
-                validator: IntValidator { bottom: 7; top: 36500 }
-            }
-        }
-        TextField {
-            id: outcomeField
-            objectName: "projectHorizonOutcome"
-            Layout.fillWidth: true
-            maximumLength: 200
-            placeholderText: qsTr("Outcome at the end, one line (optional)")
         }
         RowLayout {
             spacing: 8
             AppButton {
-                objectName: "projectHorizonSubmit"
+                objectName: "projectAttachSave"
                 win: section.win
                 primary: true
-                enabled: !section.saving && (section.openEnded || lengthField.text.trim() !== "")
-                text: section.joined ? qsTr("Save membership") : qsTr("Join horizon")
-                onClicked: section.submit()
+                enabled: !section.saving && section.horizonId !== "" && (fromField.empty || fromField.valid)
+                text: qsTr("Attach")
+                onClicked: section.attach()
             }
             AppButton {
-                visible: section.editing
                 win: section.win
                 text: qsTr("Cancel")
-                onClicked: section.reset()
+                onClicked: section.attaching = false
             }
+        }
+    }
+
+    AppButton {
+        objectName: "projectShowLeftAttachments"
+        visible: section.leftAttachments.length > 0
+        win: section.win
+        implicitHeight: 30
+        text: (section.showLeft ? "▾ " : "▸ ") + qsTr("Earlier attachments (%1)").arg(section.leftAttachments.length)
+        onClicked: section.showLeft = !section.showLeft
+    }
+    Repeater {
+        model: section.showLeft ? section.leftAttachments : []
+        AttachmentRow {
+            required property var modelData
+            win: section.win
+            member: modelData
+            label: section.horizonLabel(modelData)
+            dotColor: section.win.muted
         }
     }
 

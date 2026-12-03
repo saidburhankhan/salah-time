@@ -6244,6 +6244,8 @@ esac
             QVERIFY(warning.isEmpty());
         }
         QCOMPARE(launch::startPage({"salah-app", "--page", "Review"}, &warning), QString("review"));
+        QVERIFY(launch::pageNames().contains("horizons"));
+        QCOMPARE(launch::startPage({"salah-app", "--page", "horizons"}, &warning), QString("horizons"));
         QCOMPARE(launch::startPage({"salah-app", "--page", "nowhere"}, &warning), QString("today"));
         QVERIFY(warning.contains("nowhere"));
         warning.clear();
@@ -6260,7 +6262,8 @@ esac
         QScopedPointer<QObject> root(component.create());
         QVERIFY2(root, qPrintable(component.errorString()));
         const QList<QPair<QString, int>> pages{{"today", 0}, {"routines", 1}, {"statistics", 2}, {"settings", 3},
-                                               {"backlog", 5}, {"goals", 6}, {"insights", 7}, {"review", 8}, {"notes", 9}};
+                                               {"backlog", 5}, {"goals", 6}, {"insights", 7}, {"review", 8}, {"notes", 9},
+                                               {"reports", 10}, {"checkpoint", 11}, {"horizons", 12}};
         for (const auto &entry : pages) {
             QVariant ok;
             QVERIFY(QMetaObject::invokeMethod(root.data(), "showPage", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, entry.first)));
@@ -6713,129 +6716,180 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QCOMPARE(requests[2].value("method").toString(), QString("goal.end"));
         QCOMPARE(requests[1].value("params").toObject().value("target").toDouble(), 90.0);
     }
-    // Horizon reads (horizon.get, horizon.colours, day.get/status.get
-    // summaries), every horizon write with its params, the server's refusal
-    // after Day 1, and the Today card, calendar marks and project section.
-    void horizonDailySurfacesFollowCanonicalFixtures() {
+    // Many horizons: status/day summaries, horizon.list + horizon.get reads,
+    // every horizon and attachment write with its params (only changed
+    // fields on edit), the Horizons page (cards, delete behind a confirm,
+    // attach), the project editor's attachments, and no excuse UI anywhere.
+    static QJsonObject mutationOk(const QJsonObject &request) {
+        return QJsonObject{{"revision", 7}, {"op_id", request.value("params").toObject().value("op_id")},
+                           {"changed", emptyChanged()}};
+    }
+    static void applyStatusHorizons(TrackingState &state, const QJsonObject &status) {
+        for (const char *key : {"horizons", "next_checkpoint", "checkpoints_due", "day_colour", "day_over", "streak"})
+            state.status[key] = status.value(key);
+    }
+    static QJsonObject careerView() {
+        return QJsonObject{{"id", "h2"}, {"name", "Career season"}, {"start_day", "2031-05-19"}, {"length_days", 40},
+                           {"checkpoint_every", 100}, {"block_days", 100}, {"outcome", QJsonValue::Null}, {"position", 1},
+                           {"ended_on", QJsonValue::Null}, {"day", QJsonValue::Null}, {"block", QJsonValue::Null},
+                           {"starts_in", 5}, {"ends_on", "2031-06-27"}, {"next_checkpoint", QJsonValue::Null},
+                           {"checkpoints_due", 0}, {"version", 1}, {"created_at", "2031-05-14T04:30:00Z"},
+                           {"updated_at", "2031-05-14T04:30:00Z"}, {"deleted_at", QJsonValue::Null}};
+    }
+    void horizonsCrudAttachmentsAndDailySurfaces() {
         QTemporaryDir dir; FakeDaemon daemon(daemon_path(dir)); if (!daemon.ok()) QSKIP("AF_UNIX unavailable in sandbox");
         auto state = goalsState();
-        const QJsonObject statusHorizon = rpcFixture("status_horizon").value("result").toObject();
-        for (const char *key : {"horizon", "day_colour", "day_over", "streak", "excused"})
-            state->status[key] = statusHorizon.value(key);
-        state->day["horizon"] = QJsonObject{{"day", 14}, {"block", 1}, {"colour", "yellow"}, {"over", false},
-                                            {"excused", false}, {"excuse", QJsonValue::Null}, {"streak", 14}};
-        state->day["excused"] = QJsonValue::Null;
-        const QJsonObject horizon = rpcFixture("horizon_get").value("result").toObject();
+        applyStatusHorizons(*state, rpcFixture("status_horizon").value("result").toObject());
+        state->day["horizon"] = QJsonObject{
+            {"horizons", QJsonArray{QJsonObject{{"id", "<id:1>"}, {"name", "Quran"}, {"day", 14}, {"block", 1},
+                                                {"starts_in", QJsonValue::Null}, {"length_days", 250}},
+                                    QJsonObject{{"id", "h2"}, {"name", "Career season"}, {"day", QJsonValue::Null},
+                                                {"block", QJsonValue::Null}, {"starts_in", 5}, {"length_days", 40}}}},
+            {"colour", "yellow"}, {"over", false}, {"streak", 14}};
+        const QJsonObject quranDetail = rpcFixture("horizon_get").value("result").toObject();
+        const QJsonObject quranView = quranDetail.value("horizon").toObject();
+        const QJsonObject careerMember{{"id", "m2"}, {"horizon_id", "h2"}, {"project_id", "quran"}, {"kind", "growth"},
+                                       {"joined_on", "2031-05-19"}, {"left_on", QJsonValue::Null}, {"position", 0},
+                                       {"version", 4}, {"project", QJsonObject{{"id", "quran"}, {"name", "Quran"}, {"color", "#4c8bf5"}}}};
+        const QJsonObject careerDetail{{"horizon", careerView()}, {"checkpoints", QJsonArray{}}, {"due", QJsonArray{}},
+                                       {"members", QJsonArray{careerMember}}};
         const QJsonArray colours = rpcFixture("horizon_colours").value("result").toArray();
-        const QString quran = horizon.value("members").toArray().first().toObject().value("project_id").toString();
         const auto tracking = trackingHandler(state);
         daemon.setHandler([&](const QJsonObject &request, QLocalSocket *socket, FakeDaemon *server) {
             const QString method = request.value("method").toString();
-            if (method == "horizon.get") server->respond(socket, request, horizon);
+            const QJsonObject params = request.value("params").toObject();
+            if (method == "horizon.list") server->respond(socket, request, QJsonArray{quranView, careerView()});
+            else if (method == "horizon.get")
+                server->respond(socket, request, params.value("id").toString() == "h2" ? careerDetail : quranDetail);
             else if (method == "horizon.colours") server->respond(socket, request, colours);
-            else if (method == "horizon.set")
-                server->respondError(socket, request, -32602, "validation",
-                                     "the horizon has started; its start day and blocks no longer change");
-            else if (method == "project.join" || method == "project.membership_edit" || method == "project.leave"
-                     || method == "day.excuse" || method == "day.unexcuse")
-                server->respond(socket, request, QJsonObject{{"revision", 7}, {"op_id", request.value("params").toObject().value("op_id")},
-                                                             {"changed", emptyChanged()}});
+            else if (method.startsWith("horizon.") || method.startsWith("project.join") || method.startsWith("project.membership")
+                     || method == "project.leave")
+                server->respond(socket, request, mutationOk(request));
             else tracking(request, socket, server);
         });
         Backend backend(nullptr, fake(dir), 3000, daemon_path(dir));
         backend.reload();
         waitForBackendIdle(backend);
-        QCOMPARE(backend.dayHorizon().value("day").toInt(), 14);
+        QCOMPARE(backend.statusHorizon().value("horizons").toList().size(), 1);
+        QCOMPARE(backend.statusHorizon().value("next_checkpoint").toMap().value("horizon_name").toString(), QString("Quran"));
+        QCOMPARE(backend.dayHorizon().value("horizons").toList().size(), 2);
         QCOMPARE(backend.dayHorizon().value("colour").toString(), QString("yellow"));
-        QCOMPARE(backend.statusHorizon().value("next_checkpoint").toMap().value("days_left").toInt(), 86);
-        QVERIFY(backend.dayExcuse().isEmpty());
 
-        backend.loadHorizon();
-        QTRY_VERIFY(!backend.horizon().isEmpty());
-        QCOMPARE(backend.membershipFor(quran).value("kind").toString(), QString("maintenance"));
-        QVERIFY(backend.membershipFor("nobody").isEmpty());
+        backend.loadHorizons();
+        QTRY_COMPARE(backend.horizons().size(), 2);
+        QTRY_COMPARE(backend.horizonDetails().size(), 2);
+        QCOMPARE(lastRequest(daemon, "horizon.list").value("params").toObject(), (QJsonObject{{"include_ended", true}}));
+        QCOMPARE(lastRequest(daemon, "horizon.get").value("params").toObject().value("include_left").toBool(), true);
+        const QString quranProject = quranDetail.value("members").toArray().first().toObject().value("project_id").toString();
+        QCOMPARE(backend.attachmentsFor(quranProject).size(), 1);
+        QCOMPARE(backend.attachmentsFor(quranProject).first().toMap().value("horizon").toMap().value("name").toString(), QString("Quran"));
+        QCOMPARE(backend.attachmentsFor("quran").first().toMap().value("id").toString(), QString("m2"));
+        QVERIFY(backend.attachmentsFor("nobody").isEmpty());
         backend.loadDayColours("2031-04-28", "2031-06-08");
         QTRY_COMPARE(backend.dayColours().size(), 5);
-        QCOMPARE(lastRequest(daemon, "horizon.colours").value("params").toObject(),
-                 (QJsonObject{{"from", "2031-04-28"}, {"to", "2031-06-08"}}));
-        QCOMPARE(backend.dayColours().value("2031-05-13").toMap().value("over").toBool(), true);
-        QVERIFY(backend.dayColours().value("2031-05-11").toMap().value("excused").toBool());
-        // A range over 400 days never leaves.
-        const int colourReads = requestCount(daemon, "horizon.colours");
-        backend.loadDayColours("2030-01-01", "2031-05-14");
-        QCOMPARE(requestCount(daemon, "horizon.colours"), colourReads);
 
         QSignalSpy writes(&backend, &Backend::horizonWriteFinished);
-        backend.joinHorizon("work", {{"kind", "growth"}, {"length_days", "1000"}, {"checkpoint_every", ""},
-                                     {"outcome", "  Read  fluently "}});
-        QTRY_VERIFY(!lastRequest(daemon, "project.join").isEmpty());
-        QJsonObject params = lastRequest(daemon, "project.join").value("params").toObject();
-        QCOMPARE(params.value("project_id").toString(), QString("work"));
-        QCOMPARE(params.value("kind").toString(), QString("growth"));
+        // Add: every field; open-ended sends no length; invalid fields never leave.
+        backend.addHorizon({{"name", "  Quran   1000 "}, {"start_day", "2031-06-01"}, {"length_days", "1000"},
+                            {"checkpoint_every", ""}, {"block_days", "50"}, {"outcome", " Read  fluently "}});
+        QTRY_COMPARE(requestCount(daemon, "horizon.add"), 1);
+        QJsonObject params = lastRequest(daemon, "horizon.add").value("params").toObject();
+        QCOMPARE(params.value("name").toString(), QString("Quran 1000"));
+        QCOMPARE(params.value("start_day").toString(), QString("2031-06-01"));
         QCOMPARE(params.value("length_days").toInt(), 1000);
+        QCOMPARE(params.value("block_days").toInt(), 50);
         QCOMPARE(params.value("outcome").toString(), QString("Read fluently"));
-        QVERIFY(params.contains("op_id") && !params.contains("checkpoint_every"));
-        // Open-ended joins send no length; invalid fields never leave.
-        backend.joinHorizon("work", {{"kind", "limit"}, {"open", true}, {"checkpoint_every", "50"}});
-        QTRY_COMPARE(requestCount(daemon, "project.join"), 2);
-        params = lastRequest(daemon, "project.join").value("params").toObject();
+        QVERIFY(params.contains("op_id") && !params.contains("checkpoint_every") && !params.contains("id"));
+        backend.addHorizon({{"name", "Health"}, {"start_day", "2031-06-01"}, {"open", true}, {"checkpoint_every", "30"}});
+        QTRY_COMPARE(requestCount(daemon, "horizon.add"), 2);
+        params = lastRequest(daemon, "horizon.add").value("params").toObject();
         QVERIFY(!params.contains("length_days") && !params.contains("outcome"));
-        QCOMPARE(params.value("checkpoint_every").toInt(), 50);
-        backend.joinHorizon("work", {{"kind", "hobby"}, {"length_days", "10"}});
-        backend.joinHorizon("work", {{"kind", "growth"}, {"length_days", "0"}});
-        backend.joinHorizon("work", {{"kind", "growth"}, {"length_days", "10"}, {"checkpoint_every", "3"}});
-        QCOMPARE(requestCount(daemon, "project.join"), 2);
-        // Edit targets the open span with its version; open-ended and an empty
-        // outcome are sent as nulls.
-        backend.editMembership(quran, {{"kind", "growth"}, {"open", true}, {"checkpoint_every", "30"}, {"outcome", ""}});
-        QTRY_VERIFY(!lastRequest(daemon, "project.membership_edit").isEmpty());
-        params = lastRequest(daemon, "project.membership_edit").value("params").toObject();
-        QCOMPARE(params.value("id").toString(), horizon.value("members").toArray().first().toObject().value("id").toString());
-        QCOMPARE(params.value("expected_version").toInt(), 3);
-        QVERIFY(params.value("length_days").isNull() && params.contains("length_days"));
-        QVERIFY(params.value("outcome").isNull() && params.contains("outcome"));
         QCOMPARE(params.value("checkpoint_every").toInt(), 30);
-        backend.leaveHorizon(quran);
-        QTRY_VERIFY(!lastRequest(daemon, "project.leave").isEmpty());
-        QCOMPARE(lastRequest(daemon, "project.leave").value("params").toObject().value("expected_version").toInt(), 3);
-        // Excuse and its undo act on the given day.
-        backend.excuseDay("2031-05-14", "travel", " Flight ");
-        QTRY_VERIFY(!lastRequest(daemon, "day.excuse").isEmpty());
-        params = lastRequest(daemon, "day.excuse").value("params").toObject();
-        QCOMPARE(params.value("day").toString(), QString("2031-05-14"));
-        QCOMPARE(params.value("reason").toString(), QString("travel"));
-        QCOMPARE(params.value("note").toString(), QString("Flight"));
-        backend.excuseDay("2031-05-14", "lazy");
-        backend.unexcuseDay("2031-05-14");
-        QTRY_VERIFY(!lastRequest(daemon, "day.unexcuse").isEmpty());
-        QCOMPARE(requestCount(daemon, "day.excuse"), 1);
-        QCOMPARE(lastRequest(daemon, "day.unexcuse").value("params").toObject().value("day").toString(), QString("2031-05-14"));
-        // From Day 1 the server refuses a new start; the message comes back.
-        backend.setHorizon("2031-05-20");
-        QTRY_VERIFY(!lastRequest(daemon, "horizon.set").isEmpty());
-        params = lastRequest(daemon, "horizon.set").value("params").toObject();
-        QCOMPARE(params.value("start_day").toString(), QString("2031-05-20"));
-        QCOMPARE(params.value("expected_version").toInt(), 2);
-        QTRY_VERIFY(!writes.isEmpty() && writes.last().at(0).toString() == "horizon");
+        backend.addHorizon({{"name", " "}, {"start_day", "2031-06-01"}, {"length_days", "10"}});
+        backend.addHorizon({{"name", "A"}, {"start_day", "2031-6-1"}, {"length_days", "10"}});
+        backend.addHorizon({{"name", "A"}, {"start_day", "2031-06-01"}, {"length_days", "0"}});
+        backend.addHorizon({{"name", "A"}, {"start_day", "2031-06-01"}, {"length_days", "10"}, {"checkpoint_every", "3"}});
+        backend.addHorizon({{"name", "A"}, {"start_day", "2031-06-01"}, {"length_days", "10"}, {"block_days", "400"}});
+        QCOMPARE(requestCount(daemon, "horizon.add"), 2);
         QCOMPARE(writes.last().at(1).toBool(), false);
-        QVERIFY(writes.last().at(2).toString().contains("has started"));
-        const int setsBefore = requestCount(daemon, "horizon.set");
-        backend.setHorizon("2031-5-2");
-        backend.setHorizon("2031-05-20", 3);
-        QCOMPARE(requestCount(daemon, "horizon.set"), setsBefore);
-
-        // The new scopes refresh the horizon and the calendar colours.
+        // Edit sends only what changed, with the version; open-ended is null.
+        backend.editHorizon("<id:1>", {{"name", "Quran"}, {"start_day", "2031-05-01"}, {"open", true},
+                                       {"checkpoint_every", "50"}, {"outcome", ""}, {"block_days", "100"}});
+        QTRY_COMPARE(requestCount(daemon, "horizon.edit"), 1);
+        params = lastRequest(daemon, "horizon.edit").value("params").toObject();
+        QCOMPARE(params.value("id").toString(), QString("<id:1>"));
+        QCOMPARE(params.value("expected_version").toInt(), 2);
+        QVERIFY(params.contains("length_days") && params.value("length_days").isNull());
+        QCOMPARE(params.value("checkpoint_every").toInt(), 50);
+        for (const char *unchanged : {"name", "start_day", "outcome", "block_days", "ended_on"})
+            QVERIFY2(!params.contains(unchanged), unchanged);
+        const int writesBefore = writes.size();
+        backend.editHorizon("<id:1>", {{"name", "Quran"}, {"length_days", "250"}});
+        QCOMPARE(writes.size(), writesBefore + 1);
+        QCOMPARE(writes.last().at(1).toBool(), true);
+        QCOMPARE(requestCount(daemon, "horizon.edit"), 1);
+        // Move: positions renumbered in the shown order.
+        backend.moveHorizon("h2", -1);
+        QTRY_COMPARE(requestCount(daemon, "horizon.edit"), 3);
+        QSet<QString> moved;
+        for (const QJsonObject &request : daemon.requests)
+            if (request.value("method").toString() == "horizon.edit" && request.value("params").toObject().contains("position"))
+                moved.insert(request.value("params").toObject().value("id").toString() + "="
+                             + QString::number(request.value("params").toObject().value("position").toInt()));
+        QCOMPARE(moved, (QSet<QString>{"h2=0", "<id:1>=1"}));
+        backend.moveHorizon("h2", 1 - 10);
+        QCOMPARE(requestCount(daemon, "horizon.edit"), 3);
+        // End (default yesterday), remove.
+        backend.endHorizon("<id:1>", "May 3");
+        backend.endHorizon("<id:1>");
+        QTRY_COMPARE(requestCount(daemon, "horizon.end"), 1);
+        params = lastRequest(daemon, "horizon.end").value("params").toObject();
+        QCOMPARE(params.value("expected_version").toInt(), 2);
+        QVERIFY(!params.contains("ended_on"));
+        backend.removeHorizon("h2");
+        QTRY_COMPARE(requestCount(daemon, "horizon.remove"), 1);
+        QCOMPARE(lastRequest(daemon, "horizon.remove").value("params").toObject().value("id").toString(), QString("h2"));
+        QCOMPARE(lastRequest(daemon, "horizon.remove").value("params").toObject().value("expected_version").toInt(), 1);
+        // Attachments: join, edit (changed fields only), detach, delete.
+        backend.attachProject("h2", "study", "limit");
+        QTRY_COMPARE(requestCount(daemon, "project.join"), 1);
+        QCOMPARE(lastRequest(daemon, "project.join").value("params").toObject().value("horizon_id").toString(), QString("h2"));
+        QCOMPARE(lastRequest(daemon, "project.join").value("params").toObject().value("kind").toString(), QString("limit"));
+        QVERIFY(!lastRequest(daemon, "project.join").value("params").toObject().contains("joined_on"));
+        backend.attachProject("h2", "study", "growth", "2031-05-20");
+        QTRY_COMPARE(requestCount(daemon, "project.join"), 2);
+        QCOMPARE(lastRequest(daemon, "project.join").value("params").toObject().value("joined_on").toString(), QString("2031-05-20"));
+        backend.attachProject("h2", "study", "hobby");
+        backend.attachProject("", "study", "growth");
+        backend.attachProject("h2", "study", "growth", "20 May");
+        QCOMPARE(requestCount(daemon, "project.join"), 2);
+        backend.editAttachment("<id:2>", {{"kind", "growth"}, {"joined_on", "2031-05-01"}, {"reopen", true}});
+        QTRY_COMPARE(requestCount(daemon, "project.membership_edit"), 1);
+        params = lastRequest(daemon, "project.membership_edit").value("params").toObject();
+        QCOMPARE(params.value("id").toString(), QString("<id:2>"));
+        QCOMPARE(params.value("expected_version").toInt(), 3);
+        QCOMPARE(params.value("kind").toString(), QString("growth"));
+        QVERIFY(!params.contains("joined_on") && !params.contains("left_on"));
+        backend.editAttachment("<id:2>", {{"left_on", "2031-05-10"}, {"joined_on", "2031-04-20"}});
+        QTRY_COMPARE(requestCount(daemon, "project.membership_edit"), 2);
+        params = lastRequest(daemon, "project.membership_edit").value("params").toObject();
+        QCOMPARE(params.value("left_on").toString(), QString("2031-05-10"));
+        QCOMPARE(params.value("joined_on").toString(), QString("2031-04-20"));
+        backend.detachProject("<id:2>");
+        QTRY_COMPARE(requestCount(daemon, "project.leave"), 1);
+        QCOMPARE(lastRequest(daemon, "project.leave").value("params").toObject().value("id").toString(), QString("<id:2>"));
+        backend.removeAttachment("m2");
+        QTRY_COMPARE(requestCount(daemon, "project.membership_remove"), 1);
+        QCOMPARE(lastRequest(daemon, "project.membership_remove").value("params").toObject().value("expected_version").toInt(), 4);
+        // The horizon scope refreshes the list; the old excuse methods are gone.
         waitForBackendIdle(backend);
-        const int gets = requestCount(daemon, "horizon.get"), reads = requestCount(daemon, "horizon.colours");
-        daemon.notifyChanged(900, {"excused_days"});
-        QTRY_VERIFY(requestCount(daemon, "horizon.colours") > reads);
+        const int lists = requestCount(daemon, "horizon.list"), reads = requestCount(daemon, "horizon.colours");
         daemon.notifyChanged(901, {"horizon"});
-        QTRY_VERIFY(requestCount(daemon, "horizon.get") > gets);
-        const int checkpointGets = requestCount(daemon, "horizon.get");
-        daemon.notifyChanged(902, {"checkpoint_reviews"});
-        QTRY_VERIFY(requestCount(daemon, "horizon.get") > checkpointGets);
+        QTRY_VERIFY(requestCount(daemon, "horizon.list") > lists);
+        QTRY_VERIFY(requestCount(daemon, "horizon.colours") > reads);
+        for (const char *gone : {"day.excuse", "day.unexcuse", "horizon.set"}) QCOMPARE(requestCount(daemon, gone), 0);
+        waitForBackendIdle(backend);
 
-        // Today: the day card and the calendar's colour marks.
         Theme theme(dir.path());
         QQmlEngine engine;
         engine.rootContext()->setContextProperty("backend", &backend);
@@ -6846,52 +6900,128 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         auto *window = qobject_cast<QQuickWindow *>(root.data());
         window->resize(1440, 1200);
         window->show();
+        // Today: each horizon's Day N, colour, streak; no excuse anywhere.
         QTRY_VERIFY(firstShown(window, "horizonDayCard"));
-        QTRY_VERIFY(hasVisualText(window, "Day 14"));
+        QTRY_VERIFY(hasVisualText(window, "Day 14 / 250"));
+        QVERIFY(hasVisualText(window, "starts in 5 d"));
         QVERIFY(hasVisualText(window, "Streak 14 days"));
         QTRY_VERIFY(firstShown(window, "calendarDayMark_2031-05-12"));
-        QVERIFY(firstShown(window, "calendarDayMark_2031-05-11"));
-        QVERIFY(!firstShown(window, "calendarDayMark_2031-05-20"));
-        QVERIFY(firstShown(window, "horizonExcuse"));
-        // Settings: the horizon card and the member project's section.
-        QMetaObject::invokeMethod(root.data(), "openSettings", Q_ARG(QVariant, QVariant("general")));
-        QTRY_VERIFY(firstShown(window, "horizonSettingsCard"));
-        QVERIFY(!firstShown(window, "horizonStartField")->property("enabled").toBool());
+        for (const char *gone : {"horizonExcuse", "horizonUnexcuse", "horizonExcuseNote", "horizonReason_sick",
+                                 "horizonSettingsCard"})
+            QVERIFY2(visualNamed(window, gone).isEmpty(), gone);
+        QVERIFY(firstShown(window, "horizonsSidebarItem"));
+        QVERIFY(firstShown(window, "reportsSidebarItem"));
+        QVERIFY(!firstShown(window, "checkpointSidebarItem"));
+
+        // The Horizons page: a card per horizon; Delete asks first.
+        QVERIFY(QMetaObject::invokeMethod(root.data(), "showPage", Q_ARG(QVariant, QVariant("horizons"))));
+        QCOMPARE(root->property("page").toInt(), 12);
+        QTRY_VERIFY(firstShown(window, "horizonCard_<id:1>"));
+        QVERIFY(firstShown(window, "horizonCard_h2"));
+        QCOMPARE(firstShown(window, "horizonDay_<id:1>")->property("text").toString(), QString("Day 14 / 250"));
+        QVERIFY(firstShown(window, "horizonDay_h2")->property("text").toString().startsWith("Starts in 5 d"));
+        QVERIFY(!firstShown(window, "horizonEnd_h2"));   // not begun: nothing to end
+        QVERIFY(firstShown(window, "horizonEnd_<id:1>"));
+        const int removes = requestCount(daemon, "horizon.remove");
+        QVERIFY(!firstShown(window, "horizonDeleteDialog_h2Confirm"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonDelete_h2"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "horizonDeleteDialog_h2Confirm"));
+        QVERIFY(hasVisualText(window, "This removes the horizon, its project attachments and its checkpoint reviews. Sessions, projects, tasks and goals are never touched."));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonDeleteDialog_h2Cancel"), "clicked"));
+        QTRY_VERIFY(!firstShown(window, "horizonDeleteDialog_h2Confirm"));
+        QCOMPARE(requestCount(daemon, "horizon.remove"), removes);
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonDelete_h2"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "horizonDeleteDialog_h2Confirm"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonDeleteDialog_h2Confirm"), "clicked"));
+        QTRY_COMPARE(requestCount(daemon, "horizon.remove"), removes + 1);
+        // Attach from the horizon: project picker plus type.
+        const int joins = requestCount(daemon, "project.join");
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonAttach_h2"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "horizonAttachProject_h2_study"));
+        QVERIFY(!firstShown(window, "horizonAttachProject_h2_quran"));   // already attached here
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonAttachProject_h2_study"), "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonAttachKind_h2_process"), "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonAttachSave_h2"), "clicked"));
+        QTRY_COMPARE(requestCount(daemon, "project.join"), joins + 1);
+        params = lastRequest(daemon, "project.join").value("params").toObject();
+        QCOMPARE(params.value("project_id").toString(), QString("study"));
+        QCOMPARE(params.value("kind").toString(), QString("process"));
+        // Detach asks first too.
+        const int leaves = requestCount(daemon, "project.leave");
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "attachmentDetach_m2"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "attachmentDetachDialog_m2Confirm"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "attachmentDetachDialog_m2Confirm"), "clicked"));
+        QTRY_COMPARE(requestCount(daemon, "project.leave"), leaves + 1);
+        QCOMPARE(lastRequest(daemon, "project.leave").value("params").toObject().value("id").toString(), QString("m2"));
+        // Links to the horizon's report and checkpoint review.
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonBlockReport_h2"), "clicked"));
+        QCOMPARE(root->property("page").toInt(), 10);
+        QCOMPARE(findByName(root.data(), "reportsPage")->property("tab").toString(), QString("block"));
+        QTRY_COMPARE(backend.reportHorizonId(), QString("h2"));
+
+        // The project editor lists the project's horizons with their actions.
+        QMetaObject::invokeMethod(root.data(), "openSettings", Q_ARG(QVariant, QVariant("projects")));
+        QVariant quranRow;
+        for (const QVariant &project : backend.projects())
+            if (project.toMap().value("id").toString() == "quran") quranRow = project;
+        QVERIFY(quranRow.isValid());
+        QVERIFY(QMetaObject::invokeMethod(findByName(root.data(), "projectsSettings"), "startEdit", Q_ARG(QVariant, quranRow)));
+        QTRY_VERIFY(firstShown(window, "attachmentLabel_m2"));
+        QVERIFY(firstShown(window, "attachmentLabel_m2")->property("text").toString().startsWith("Career season"));
+        QVERIFY(firstShown(window, "attachmentEdit_m2"));
+        QVERIFY(firstShown(window, "attachmentDelete_m2"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "projectAttachHorizon"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "projectAttachChoice_<id:1>"));
+        QVERIFY(!firstShown(window, "projectAttachChoice_h2"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "projectAttachKind_maintenance"), "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "projectAttachSave"), "clicked"));
+        QTRY_COMPARE(requestCount(daemon, "project.join"), joins + 2);
+        params = lastRequest(daemon, "project.join").value("params").toObject();
+        QCOMPARE(params.value("horizon_id").toString(), QString("<id:1>"));
+        QCOMPARE(params.value("project_id").toString(), QString("quran"));
+        QCOMPARE(params.value("kind").toString(), QString("maintenance"));
+        // Delete an attachment: confirm first.
+        const int removed = requestCount(daemon, "project.membership_remove");
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "attachmentDelete_m2"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "attachmentDeleteDialog_m2Confirm"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "attachmentDeleteDialog_m2Confirm"), "clicked"));
+        QTRY_COMPARE(requestCount(daemon, "project.membership_remove"), removed + 1);
     }
-    // Horizon reports and the checkpoint review: every read with its params,
-    // periods that never leave when malformed, one checkpoint.review for all
-    // due goals, refresh on `changed`, and the pages' visibility rules (a tab
-    // only when its report is available; the checkpoint entry only when due).
+    // Reports and the checkpoint review with many horizons: Block and Horizon
+    // carry a horizon (the first by position unless chosen), every tab stays
+    // reachable and says when it becomes available, one checkpoint.review per
+    // horizon checkpoint with its horizon decision, and past reviews edited
+    // and deleted (behind a confirm).
     void horizonReportsAndCheckpointReviewFollowFixtures() {
         QTemporaryDir dir; FakeDaemon daemon(daemon_path(dir)); if (!daemon.ok()) QSKIP("AF_UNIX unavailable in sandbox");
         auto state = goalsState();
-        QJsonObject statusHorizon = rpcFixture("status_horizon").value("result").toObject();
-        for (const char *key : {"horizon", "day_colour", "day_over", "streak", "excused"})
-            state->status[key] = statusHorizon.value(key);
-        QJsonObject clock = state->status.value("horizon").toObject();
-        clock["checkpoints_due"] = 2;
-        state->status["horizon"] = clock;
-        state->day["horizon"] = QJsonObject{{"day", 14}, {"block", 1}, {"colour", "yellow"}, {"over", false},
-                                            {"excused", false}, {"excuse", QJsonValue::Null}, {"streak", 14}};
-        state->day["excused"] = QJsonValue::Null;
+        const QJsonObject pending = rpcFixture("checkpoint_pending").value("result").toObject();
+        const QJsonObject careerPending = pending.value("horizons").toArray().first().toObject().value("horizon").toObject();
+        QJsonObject status = rpcFixture("status_horizon").value("result").toObject();
+        QJsonArray views = status.value("horizons").toArray();
+        views.append(careerPending);
+        status["horizons"] = views;
+        status["checkpoints_due"] = 2;
+        applyStatusHorizons(*state, status);
+        state->day["horizon"] = QJsonObject{{"horizons", QJsonArray{}}, {"colour", "yellow"}, {"over", false}, {"streak", 14}};
         QHash<QString, QJsonObject> reports;
         for (const char *kind : {"day", "week", "month", "block", "horizon"})
             reports.insert(kind, rpcFixture(QString("report_%1").arg(kind)).value("result").toObject());
         QJsonObject week = reports.value("week");
-        week["available"] = false;   // before Day 8: the week tab stays hidden
+        week["available"] = false;   // before the first week ends: the tab stays, with a date
         reports.insert("week", week);
-        const QJsonObject pending = rpcFixture("checkpoint_pending").value("result").toObject();
         const QJsonArray reviews = rpcFixture("checkpoint_reviews").value("result").toArray();
         const QJsonObject saved = rpcFixture("checkpoint_review").value("result").toObject();
-        const QJsonObject horizon = rpcFixture("horizon_get").value("result").toObject();
         const auto tracking = trackingHandler(state);
         daemon.setHandler([&](const QJsonObject &request, QLocalSocket *socket, FakeDaemon *server) {
             const QString method = request.value("method").toString();
             if (method.startsWith("report.")) server->respond(socket, request, reports.value(method.mid(7)));
             else if (method == "checkpoint.pending") server->respond(socket, request, pending);
             else if (method == "checkpoint.reviews") server->respond(socket, request, reviews);
-            else if (method == "checkpoint.review") server->respond(socket, request, saved);
-            else if (method == "horizon.get") server->respond(socket, request, horizon);
+            else if (method == "checkpoint.review" || method == "checkpoint.edit" || method == "checkpoint.remove")
+                server->respond(socket, request, saved);
+            else if (method == "horizon.list") server->respond(socket, request, views);
+            else if (method == "horizon.get") server->respond(socket, request, QJsonObject{{"members", QJsonArray{}}});
             else if (method == "horizon.colours") server->respond(socket, request, QJsonArray{});
             else tracking(request, socket, server);
         });
@@ -6899,17 +7029,23 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         backend.reload();
         waitForBackendIdle(backend);
         QCOMPARE(backend.statusHorizon().value("checkpoints_due").toInt(), 2);
+        // Before horizon.list arrives, the first status horizon is the default.
+        QCOMPARE(backend.reportHorizonId(), QString("<id:1>"));
 
         backend.loadHorizonReports();
         QTRY_COMPARE(backend.horizonReports().size(), 5);
-        for (const char *kind : {"day", "week", "month", "block", "horizon"})
+        for (const char *kind : {"day", "week", "month"})
             QCOMPARE(lastRequest(daemon, QString("report.") + kind).value("params").toObject(), QJsonObject{});
-        QCOMPARE(backend.horizonReports().value("block").toMap().value("block").toInt(), 3);
-        // Periods: a day or any day of a week, a month, a block number.
+        QCOMPARE(lastRequest(daemon, "report.block").value("params").toObject(), (QJsonObject{{"horizon_id", "<id:1>"}}));
+        QCOMPARE(lastRequest(daemon, "report.horizon").value("params").toObject(), (QJsonObject{{"horizon_id", "<id:1>"}}));
+        backend.setReportHorizon("<id:2>");
+        QTRY_COMPARE(lastRequest(daemon, "report.horizon").value("params").toObject(), (QJsonObject{{"horizon_id", "<id:2>"}}));
+        QCOMPARE(lastRequest(daemon, "report.block").value("params").toObject(), (QJsonObject{{"horizon_id", "<id:2>"}}));
+        QCOMPARE(backend.reportHorizonId(), QString("<id:2>"));
         backend.loadHorizonReport("week", "2031-05-07");
         backend.loadHorizonReport("month", "2031-04");
         backend.loadHorizonReport("block", "2");
-        QTRY_COMPARE(lastRequest(daemon, "report.block").value("params").toObject(), (QJsonObject{{"block", 2}}));
+        QTRY_COMPARE(lastRequest(daemon, "report.block").value("params").toObject(), (QJsonObject{{"block", 2}, {"horizon_id", "<id:2>"}}));
         QCOMPARE(lastRequest(daemon, "report.week").value("params").toObject(), (QJsonObject{{"week", "2031-05-07"}}));
         QCOMPARE(lastRequest(daemon, "report.month").value("params").toObject(), (QJsonObject{{"month", "2031-04"}}));
         const int months = requestCount(daemon, "report.month"), blocks = requestCount(daemon, "report.block");
@@ -6919,39 +7055,68 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         backend.loadHorizonReport("quarter", "");
         QCOMPARE(requestCount(daemon, "report.month"), months);
         QCOMPARE(requestCount(daemon, "report.block"), blocks);
+        // An unknown selection falls back to the first horizon.
+        backend.setReportHorizon("gone");
+        QTRY_COMPARE(lastRequest(daemon, "report.horizon").value("params").toObject(), (QJsonObject{{"horizon_id", "<id:1>"}}));
 
         backend.loadCheckpointPending();
-        QTRY_COMPARE(backend.checkpointPending().value("goals").toList().size(), 2);
-        QTRY_COMPARE(backend.checkpointReviews().size(), 1);
-        const QString quran = pending.value("goals").toArray().at(0).toObject().value("membership_id").toString();
-        const QString health = pending.value("goals").toArray().at(1).toObject().value("membership_id").toString();
+        QTRY_COMPARE(backend.checkpointPending().value("horizons").toList().size(), 1);
+        QTRY_COMPARE(backend.checkpointReviews().size(), 2);
         QSignalSpy finished(&backend, &Backend::checkpointReviewFinished);
-        // Refused locally: no decisions, an unknown decision, a duplicate goal.
-        backend.saveCheckpointReview({}, "", "");
-        backend.saveCheckpointReview({QVariantMap{{"membership_id", quran}, {"checkpoint", 10}, {"decision", "pause"}}}, "", "");
-        backend.saveCheckpointReview({QVariantMap{{"membership_id", quran}, {"checkpoint", 10}, {"decision", "keep"}},
-                                      QVariantMap{{"membership_id", quran}, {"checkpoint", 10}, {"decision", "end"}}}, "", "");
-        QCOMPARE(finished.size(), 3);
+        const QVariantList keepBoth{QVariantMap{{"membership_id", "<id:6>"}, {"decision", "keep"}, {"note", " Steady "}},
+                                    QVariantMap{{"membership_id", "<id:7>"}, {"decision", "end"}}};
+        // Refused locally: no horizon, a horizon decision as a project's,
+        // a duplicate project, a final checkpoint without the horizon decision,
+        // a bad renew length.
+        backend.saveCheckpointReview({{"checkpoint", 40}, {"decisions", keepBoth}});
+        backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40},
+                                      {"decisions", QVariantList{QVariantMap{{"membership_id", "<id:6>"}, {"decision", "renew"}}}}});
+        backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40},
+                                      {"decisions", QVariantList{keepBoth.at(0), keepBoth.at(0)}}});
+        backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40}, {"final", true}, {"decisions", keepBoth}});
+        backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40}, {"final", true}, {"decisions", keepBoth},
+                                      {"horizon_decision", "renew"}, {"renew_length_days", "0"}});
+        QCOMPARE(finished.size(), 5);
         QCOMPARE(requestCount(daemon, "checkpoint.review"), 0);
-        // One write for every due goal, with the renew length and notes.
-        backend.saveCheckpointReview(
-            {QVariantMap{{"membership_id", quran}, {"checkpoint", 10}, {"decision", "keep"}, {"note", " Steady "}},
-             QVariantMap{{"membership_id", health}, {"checkpoint", 10}, {"decision", "renew"}, {"renew_length_days", "30"}, {"note", ""}}},
-            "  Both on track ", "p-quran");
+        backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40}, {"final", true}, {"decisions", keepBoth},
+                                      {"horizon_decision", "renew"}, {"renew_length_days", "30"}, {"note", "  Both on track "},
+                                      {"focus_project_id", "<id:4>"}});
         QTRY_COMPARE(requestCount(daemon, "checkpoint.review"), 1);
-        const QJsonObject params = lastRequest(daemon, "checkpoint.review").value("params").toObject();
-        QCOMPARE(params.value("note").toString(), QString("Both on track"));
-        QCOMPARE(params.value("focus_project_id").toString(), QString("p-quran"));
+        QJsonObject params = lastRequest(daemon, "checkpoint.review").value("params").toObject();
         QVERIFY(params.contains("op_id"));
-        const QJsonArray decisions = params.value("decisions").toArray();
-        QCOMPARE(decisions.size(), 2);
-        QCOMPARE(decisions.at(0).toObject(), (QJsonObject{{"membership_id", quran}, {"checkpoint", 10}, {"decision", "keep"}, {"note", "Steady"}}));
-        QCOMPARE(decisions.at(1).toObject(), (QJsonObject{{"membership_id", health}, {"checkpoint", 10}, {"decision", "renew"}, {"renew_length_days", 30}}));
-        QTRY_COMPARE(finished.size(), 4);
-        QCOMPARE(finished.last().at(0).toBool(), true);
-        backend.saveCheckpointReview({QVariantMap{{"membership_id", health}, {"checkpoint", 10}, {"decision", "renew"}, {"renew_open", true}}}, "", "");
+        params.remove("op_id");
+        QCOMPARE(params, (QJsonObject{{"horizon_id", "<id:2>"}, {"checkpoint", 40}, {"horizon_decision", "renew"},
+                                      {"renew_length_days", 30}, {"note", "Both on track"}, {"focus_project_id", "<id:4>"},
+                                      {"decisions", QJsonArray{QJsonObject{{"membership_id", "<id:6>"}, {"decision", "keep"}, {"note", "Steady"}},
+                                                               QJsonObject{{"membership_id", "<id:7>"}, {"decision", "end"}}}}}));
+        QTRY_COMPARE(finished.size(), 6);
+        QCOMPARE(finished.last().at(0).toString(), QString("review"));
+        QCOMPARE(finished.last().at(1).toBool(), true);
+        backend.saveCheckpointReview({{"horizon_id", "<id:2>"}, {"checkpoint", 40}, {"final", true}, {"decisions", QVariantList{}},
+                                      {"horizon_decision", "renew"}, {"renew_open", true}});
         QTRY_COMPARE(requestCount(daemon, "checkpoint.review"), 2);
-        QCOMPARE(lastRequest(daemon, "checkpoint.review").value("params").toObject().value("decisions").toArray().at(0).toObject().value("renew_open").toBool(), true);
+        QVERIFY(lastRequest(daemon, "checkpoint.review").value("params").toObject().value("renew_open").toBool());
+        // Past reviews: edit (cleared note, new decisions) and remove, with versions.
+        backend.editCheckpointReview("<id:9>", {{"note", ""}, {"horizon_decision", "end"},
+                                                {"decisions", QVariantList{QVariantMap{{"membership_id", "<id:7>"}, {"decision", "replace"}}}}});
+        QTRY_COMPARE(requestCount(daemon, "checkpoint.edit"), 1);
+        params = lastRequest(daemon, "checkpoint.edit").value("params").toObject();
+        QCOMPARE(params.value("id").toString(), QString("<id:9>"));
+        QCOMPARE(params.value("expected_version").toInt(), 1);
+        QVERIFY(params.contains("note") && params.value("note").isNull());
+        QCOMPARE(params.value("horizon_decision").toString(), QString("end"));
+        QCOMPARE(params.value("decisions").toArray(), (QJsonArray{QJsonObject{{"membership_id", "<id:7>"}, {"decision", "replace"}}}));
+        QVERIFY(!params.contains("focus_project_id") && !params.contains("renew_length_days"));
+        backend.editCheckpointReview("<id:9>", {{"renew_length_days", ""}});
+        QTRY_COMPARE(requestCount(daemon, "checkpoint.edit"), 2);
+        QVERIFY(lastRequest(daemon, "checkpoint.edit").value("params").toObject().value("renew_length_days").isNull());
+        backend.editCheckpointReview("missing", {{"note", "x"}});
+        backend.removeCheckpointReview("missing");
+        QCOMPARE(requestCount(daemon, "checkpoint.edit"), 2);
+        QCOMPARE(requestCount(daemon, "checkpoint.remove"), 0);
+        backend.removeCheckpointReview("<id:8>");
+        QTRY_COMPARE(requestCount(daemon, "checkpoint.remove"), 1);
+        QCOMPARE(lastRequest(daemon, "checkpoint.remove").value("params").toObject().value("id").toString(), QString("<id:8>"));
 
         // Changes elsewhere reload the reports and the pending review.
         waitForBackendIdle(backend);
@@ -6963,6 +7128,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         daemon.notifyChanged(911, {"tags"});
         QTest::qWait(200);
         QCOMPARE(requestCount(daemon, "report.day"), afterSessions);
+        waitForBackendIdle(backend);
 
         Theme theme(dir.path());
         QQmlEngine engine;
@@ -6974,53 +7140,79 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         auto *window = qobject_cast<QQuickWindow *>(root.data());
         window->resize(1440, 1200);
         window->show();
-        // Today: the card links to the due review; the sidebar shows both pages.
-        QTRY_VERIFY(firstShown(window, "horizonCheckpointOpen"));
-        QVERIFY(firstShown(window, "reportsSidebarItem"));
+        QTRY_VERIFY(firstShown(window, "reportsSidebarItem"));
+        QVERIFY(firstShown(window, "horizonsSidebarItem"));
         QVERIFY(firstShown(window, "checkpointSidebarItem"));
+        // Reports: every tab, the selector on Block/Horizon, dates when not available.
         QVERIFY(QMetaObject::invokeMethod(root.data(), "showPage", Q_ARG(QVariant, QVariant("reports"))));
-        QTRY_VERIFY(firstShown(window, "reportsTab_day"));
-        QTRY_VERIFY(firstShown(window, "reportsTab_horizon"));
-        QVERIFY(firstShown(window, "reportsTab_month"));
-        QVERIFY(firstShown(window, "reportsTab_block"));
-        QVERIFY(!firstShown(window, "reportsTab_week"));
+        for (const char *tab : {"day", "week", "month", "block", "horizon"})
+            QTRY_VERIFY2(firstShown(window, QString("reportsTab_") + tab), tab);
+        QObject *reportsPage = findByName(root.data(), "reportsPage");
+        QMetaObject::invokeMethod(reportsPage, "setTab", Q_ARG(QVariant, QVariant("week")));
+        QTRY_VERIFY(firstShown(window, "reportsEmpty"));
+        QVERIFY(firstShown(window, "reportsEmpty")->property("text").toString().startsWith("Available after the first horizon's first week"));
+        QVERIFY(!firstShown(window, "reportsHorizonSelector"));
+        QMetaObject::invokeMethod(reportsPage, "setTab", Q_ARG(QVariant, QVariant("day")));
         QTRY_VERIFY(firstShown(window, "dayReport"));
-        QVERIFY(hasVisualText(window, "Day 14"));
         QVERIFY(firstShown(window, "reportsCheckpointBanner"));
-        QMetaObject::invokeMethod(findByName(root.data(), "reportsPage"), "setTab", Q_ARG(QVariant, QVariant("horizon")));
+        QMetaObject::invokeMethod(reportsPage, "setTab", Q_ARG(QVariant, QVariant("horizon")));
         QTRY_VERIFY(firstShown(window, "horizonReport"));
-        QVERIFY(hasVisualText(window, "Goal day 75 / 100"));
-        // Dates outside the current year carry the year; this year's do not.
-        QVERIFY(hasVisualText(window, "Since Sat 1 Mar 2031"));
-        const auto label = [&](const QString &day, const QDate &today) {
-            QVariant out;
-            QMetaObject::invokeMethod(root.data(), "dateLabel", Q_RETURN_ARG(QVariant, out),
-                                      Q_ARG(QVariant, day), Q_ARG(QVariant, QDateTime(today, QTime(12, 0))));
-            return out.toString();
-        };
-        QCOMPARE(label("2029-05-05", QDate(2029, 1, 1)), QString("Sat 5 May"));
-        QCOMPARE(label("2029-05-05", QDate(2026, 12, 3)), QString("Sat 5 May 2029"));
-        QCOMPARE(label("2025-12-31", QDate(2026, 1, 1)), QString("Wed 31 Dec 2025"));
-        QVERIFY(firstShown(window, "horizonReportReviews"));
-        // The checkpoint page: one card per due goal; Save waits for every decision.
-        QVERIFY(QMetaObject::invokeMethod(root.data(), "showPage", Q_ARG(QVariant, QVariant("checkpoint"))));
-        QTRY_VERIFY(firstShown(window, "checkpointGoal_" + quran));
-        QVERIFY(firstShown(window, "checkpointGoal_" + health));
+        QVERIFY(firstShown(window, "reportsHorizonSelector"));
+        QVERIFY(firstShown(window, "horizonReportTrack"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "reportsHorizon_<id:2>"), "clicked"));
+        QTRY_COMPARE(backend.reportHorizonId(), QString("<id:2>"));
+        QTRY_COMPARE(lastRequest(daemon, "report.horizon").value("params").toObject(), (QJsonObject{{"horizon_id", "<id:2>"}}));
+        QVERIFY(QMetaObject::invokeMethod(root.data(), "openHorizonReport", Q_ARG(QVariant, QVariant("<id:1>")), Q_ARG(QVariant, QVariant("block"))));
+        QCOMPARE(reportsPage->property("tab").toString(), QString("block"));
+        QTRY_COMPARE(backend.reportHorizonId(), QString("<id:1>"));
+        // The checkpoint page: one card per project, the horizon decision at
+        // the final checkpoint, keep by default; Save waits for renew/end.
+        QVERIFY(QMetaObject::invokeMethod(root.data(), "openCheckpointFor", Q_ARG(QVariant, QVariant("<id:2>"))));
+        QCOMPARE(root->property("page").toInt(), 11);
+        QTRY_VERIFY(firstShown(window, "checkpointProject_<id:6>"));
+        QVERIFY(firstShown(window, "checkpointProject_<id:7>"));
+        QVERIFY(firstShown(window, "checkpointHorizonDecision"));
+        QVERIFY(firstShown(window, "checkpointDecision_<id:4>_keep")->property("selected").toBool());
         QObject *save = firstShown(window, "checkpointSave");
         QVERIFY(save && !save->property("enabled").toBool());
-        QObject *page = findByName(root.data(), "checkpointPage");
-        QMetaObject::invokeMethod(page, "setDraft", Q_ARG(QVariant, quran), Q_ARG(QVariant, QVariant("decision")), Q_ARG(QVariant, QVariant("keep")));
-        QVERIFY(!save->property("enabled").toBool());
-        QMetaObject::invokeMethod(page, "setDraft", Q_ARG(QVariant, health), Q_ARG(QVariant, QVariant("decision")), Q_ARG(QVariant, QVariant("end")));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "checkpointDecision_<id:5>_replace"), "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "checkpointHorizonDecision_end"), "clicked"));
         QTRY_VERIFY(save->property("enabled").toBool());
-        QVERIFY(firstShown(window, "checkpointHistory"));
         QVERIFY(QMetaObject::invokeMethod(save, "clicked"));
         QTRY_COMPARE(requestCount(daemon, "checkpoint.review"), 3);
-        // Nothing due: the entry and the Today link disappear.
-        clock["checkpoints_due"] = 0;
-        state->status["horizon"] = clock;
+        params = lastRequest(daemon, "checkpoint.review").value("params").toObject();
+        QCOMPARE(params.value("horizon_id").toString(), QString("<id:2>"));
+        QCOMPARE(params.value("checkpoint").toInt(), 40);
+        QCOMPARE(params.value("horizon_decision").toString(), QString("end"));
+        QCOMPARE(params.value("decisions").toArray(), (QJsonArray{QJsonObject{{"membership_id", "<id:6>"}, {"decision", "keep"}},
+                                                                  QJsonObject{{"membership_id", "<id:7>"}, {"decision", "replace"}}}));
+        QVERIFY(!params.contains("renew_length_days") && !params.contains("renew_open"));
+        // Past reviews: edit inline, delete behind a confirm.
+        QTRY_VERIFY(firstShown(window, "checkpointHistory"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "checkpointReviewEdit_<id:9>"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "checkpointReviewEditNote_<id:9>"));
+        firstShown(window, "checkpointReviewEditNote_<id:9>")->setProperty("text", "Renewed after a good season");
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "checkpointReviewEditHorizon_<id:9>_renew"), "clicked"));
+        firstShown(window, "checkpointReviewEditLength_<id:9>")->setProperty("text", "60");
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "checkpointReviewSave_<id:9>"), "clicked"));
+        QTRY_COMPARE(requestCount(daemon, "checkpoint.edit"), 3);
+        params = lastRequest(daemon, "checkpoint.edit").value("params").toObject();
+        QCOMPARE(params.value("note").toString(), QString("Renewed after a good season"));
+        QCOMPARE(params.value("horizon_decision").toString(), QString("renew"));
+        QCOMPARE(params.value("renew_length_days").toInt(), 60);
+        const int removes = requestCount(daemon, "checkpoint.remove");
+        QTRY_VERIFY(firstShown(window, "checkpointReviewDelete_<id:8>"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "checkpointReviewDelete_<id:8>"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "checkpointReviewDeleteDialog_<id:8>Confirm"));
+        QCOMPARE(requestCount(daemon, "checkpoint.remove"), removes);
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "checkpointReviewDeleteDialog_<id:8>Confirm"), "clicked"));
+        QTRY_COMPARE(requestCount(daemon, "checkpoint.remove"), removes + 1);
+        // Nothing due: the Checkpoint entry goes; Reports and Horizons stay.
+        state->status["checkpoints_due"] = 0;
         backend.reload();
         QTRY_VERIFY(!firstShown(window, "checkpointSidebarItem"));
+        QVERIFY(firstShown(window, "reportsSidebarItem"));
+        QVERIFY(firstShown(window, "horizonsSidebarItem"));
     }
     void settleDaysAndOutcomeTestReachTheProtocol() {
         QTemporaryDir dir; Backend b(nullptr, fake(dir)); QSignalSpy spy(&b, &Backend::requestFinished);

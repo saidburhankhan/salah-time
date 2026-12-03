@@ -53,11 +53,10 @@ ColumnLayout {
                         opacity: cell.modelData.info ? 1 : 0.25
                         colour: cell.modelData.info ? cell.modelData.info.colour : null
                         over: cell.modelData.info ? !!cell.modelData.info.over : false
-                        excused: cell.modelData.info ? !!cell.modelData.info.excused : false
                     }
                     Label {
                         Layout.alignment: Qt.AlignHCenter
-                        text: cell.modelData.label + "\n" + (cell.modelData.info && cell.modelData.info.day ? qsTr("Day %1").arg(cell.modelData.info.day) : " ")
+                        text: cell.modelData.label
                         horizontalAlignment: Text.AlignHCenter
                         textFormat: Text.PlainText
                         color: view.win.muted
@@ -77,7 +76,7 @@ ColumnLayout {
             win: view.win
             title: modelData.project.name
             dotColor: modelData.project.color || view.win.muted
-            detail: ReportText.kindText(modelData.kind)
+            detail: ReportText.attachmentsText(modelData.horizons, modelData.kind)
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12

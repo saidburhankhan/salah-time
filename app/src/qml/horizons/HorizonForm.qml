@@ -1,0 +1,172 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../controls"
+
+// Add or edit a horizon: name, start day, length or open-ended, checkpoint
+// interval, block length and a one-line outcome. With `horizon` set the form
+// edits it (every field stays editable; checkpoints are recomputed and past
+// reviews stay as history); otherwise it adds one. The order is changed with
+// the card's up/down buttons.
+ColumnLayout {
+    id: form
+    property var win
+    property var horizon: null
+    readonly property bool editing: !!horizon
+    property bool openEnded: false
+    property bool saving: false
+    property string errorText: ""
+    signal done()
+    spacing: 8
+    Layout.fillWidth: true
+
+    function reset() {
+        var h = horizon || {}
+        nameField.text = editing ? String(h.name || "") : ""
+        startField.text = editing ? String(h.start_day || "") : backend.todayDay
+        openEnded = editing ? (h.length_days === null || h.length_days === undefined) : false
+        lengthField.text = editing && !openEnded ? String(h.length_days) : ""
+        everyField.text = editing ? String(h.checkpoint_every || 100) : ""
+        blockField.text = editing ? String(h.block_days || 100) : ""
+        outcomeField.text = editing ? String(h.outcome || "") : ""
+        errorText = ""
+    }
+    function fields() {
+        return { name: nameField.text, start_day: startField.day, length_days: openEnded ? "" : lengthField.text,
+                 open: openEnded, checkpoint_every: everyField.text, block_days: blockField.text,
+                 outcome: outcomeField.text }
+    }
+    function submit() {
+        if (!canSubmit) return
+        errorText = ""
+        saving = true
+        if (editing) backend.editHorizon(String(horizon.id), fields())
+        else backend.addHorizon(fields())
+    }
+    readonly property bool canSubmit: !saving && nameField.text.trim() !== "" && startField.valid
+        && (openEnded || lengthField.text.trim() !== "")
+    Component.onCompleted: reset()
+    onHorizonChanged: if (!saving) reset()
+    Connections {
+        target: backend
+        function onHorizonWriteFinished(kind, ok, message) {
+            if (kind !== "horizon" || !form.saving) return
+            form.saving = false
+            if (ok) form.done()
+            else form.errorText = message
+        }
+    }
+
+    Label {
+        text: form.editing ? qsTr("Edit horizon") : qsTr("New horizon")
+        color: form.win.text
+        font.pixelSize: 15
+        font.weight: Font.DemiBold
+    }
+    GridLayout {
+        Layout.fillWidth: true
+        columns: 4
+        columnSpacing: 10
+        rowSpacing: 8
+        Label { text: qsTr("Name"); color: form.win.muted; font.pixelSize: 13 }
+        TextField {
+            id: nameField
+            objectName: "horizonFormName"
+            Layout.columnSpan: 3
+            Layout.fillWidth: true
+            maximumLength: 80
+            placeholderText: qsTr("Quran 1000, Health, Career season…")
+            onAccepted: form.submit()
+        }
+        Label { text: qsTr("Starts"); color: form.win.muted; font.pixelSize: 13 }
+        DayField {
+            id: startField
+            objectName: "horizonFormStart"
+            Layout.preferredWidth: 150
+        }
+        Label { text: qsTr("Length"); color: form.win.muted; font.pixelSize: 13; Layout.leftMargin: 12 }
+        RowLayout {
+            spacing: 8
+            TextField {
+                id: lengthField
+                objectName: "horizonFormLength"
+                Layout.preferredWidth: 110
+                enabled: !form.openEnded
+                placeholderText: qsTr("days")
+                inputMethodHints: Qt.ImhDigitsOnly
+                validator: IntValidator { bottom: 1; top: 36500 }
+            }
+            ChoiceChip {
+                objectName: "horizonFormOpen"
+                win: form.win
+                implicitHeight: 34
+                text: (form.openEnded ? "✓ " : "") + qsTr("Open-ended")
+                selected: form.openEnded
+                onClicked: form.openEnded = !form.openEnded
+            }
+        }
+        Label { text: qsTr("Checkpoint every"); color: form.win.muted; font.pixelSize: 13 }
+        TextField {
+            id: everyField
+            objectName: "horizonFormEvery"
+            Layout.preferredWidth: 150
+            placeholderText: qsTr("100 days")
+            inputMethodHints: Qt.ImhDigitsOnly
+            validator: IntValidator { bottom: 7; top: 36500 }
+        }
+        Label { text: qsTr("Block"); color: form.win.muted; font.pixelSize: 13; Layout.leftMargin: 12 }
+        TextField {
+            id: blockField
+            objectName: "horizonFormBlock"
+            Layout.preferredWidth: 110
+            placeholderText: qsTr("100 days")
+            inputMethodHints: Qt.ImhDigitsOnly
+            validator: IntValidator { bottom: 7; top: 365 }
+        }
+        Label { text: qsTr("Outcome"); color: form.win.muted; font.pixelSize: 13 }
+        TextField {
+            id: outcomeField
+            objectName: "horizonFormOutcome"
+            Layout.columnSpan: 3
+            Layout.fillWidth: true
+            maximumLength: 200
+            placeholderText: qsTr("What is true at the end, one line (optional)")
+        }
+    }
+    Label {
+        Layout.fillWidth: true
+        text: form.openEnded || lengthField.text.trim() === "" || Number(lengthField.text) > Number(everyField.text || 100)
+            ? qsTr("Checkpoints every %1 days%2.").arg(everyField.text || 100).arg(form.openEnded ? "" : qsTr(" and on the last day"))
+            : qsTr("Checkpoints halfway and on the last day.")
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: form.win.muted
+        font.pixelSize: 12
+    }
+    RowLayout {
+        spacing: 8
+        AppButton {
+            objectName: "horizonFormSave"
+            win: form.win
+            primary: true
+            enabled: form.canSubmit
+            text: form.saving ? qsTr("Saving…") : form.editing ? qsTr("Save horizon") : qsTr("Add horizon")
+            onClicked: form.submit()
+        }
+        AppButton {
+            objectName: "horizonFormCancel"
+            win: form.win
+            text: qsTr("Cancel")
+            onClicked: form.done()
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: form.errorText !== ""
+            text: form.errorText
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: "#b5574a"
+            font.pixelSize: 13
+        }
+    }
+}

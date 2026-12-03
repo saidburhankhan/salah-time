@@ -3,8 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "ReportText.js" as ReportText
 
-// report.block: the share of green / yellow / red days overall and per
-// horizon project, hours, and outcome-test values by day.
+// report.block (one horizon): the share of green / yellow / red days overall
+// and per attached project, hours, and outcome-test values by day.
 ColumnLayout {
     id: view
     objectName: "blockReport"
@@ -42,8 +42,8 @@ ColumnLayout {
         objectName: "blockReportAdherence"
         win: view.win
         title: qsTr("Every day")
-        detail: qsTr("%1 scored · %2 excused · %3 without goal").arg(view.report.adherence ? view.report.adherence.scored : 0)
-            .arg(view.report.adherence ? view.report.adherence.excused : 0).arg(view.report.adherence ? view.report.adherence.none : 0)
+        detail: qsTr("%1 scored · %2 without goal").arg(view.report.adherence ? view.report.adherence.scored : 0)
+            .arg(view.report.adherence ? view.report.adherence.none : 0)
         Shares { adherence: view.report.adherence || ({}) }
         Label {
             text: qsTr("All work %1").arg(view.win.durationText(view.report.all_work_minutes))

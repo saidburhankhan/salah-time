@@ -7,7 +7,7 @@
 var MUTED = "#8f8a80"
 
 // A day's or project's tint: red / yellow / green, the over tint when a green
-// day went over a ceiling, and none for no colour or an excused day.
+// day went over a ceiling, and none for no colour.
 function dayTint(colour, over, fallback) {
     var muted = fallback || MUTED
     switch (String(colour || "")) {
@@ -26,6 +26,41 @@ function kindText(kind) {
     case "limit": return qsTr("Limit")
     default: return ""
     }
+}
+
+// A horizon's place in time: "Day 121 / 1000", "Day 31 / ∞", "Starts in
+// 5 d · 40 d", "Ended Wed 2 Dec".
+function horizonDayText(win, h) {
+    if (!h) return ""
+    var length = h.length_days === null || h.length_days === undefined ? "∞" : String(h.length_days)
+    if (h.ended_on) return qsTr("Ended %1").arg(win.dateLabel(h.ended_on))
+    if (h.starts_in !== null && h.starts_in !== undefined && Number(h.starts_in) > 0)
+        return qsTr("Starts in %1 d").arg(h.starts_in) + "  ·  " + (length === "∞" ? qsTr("open-ended") : qsTr("%1 days").arg(length))
+    if (h.day !== null && h.day !== undefined) return qsTr("Day %1 / %2").arg(h.day).arg(length)
+    return length === "∞" ? qsTr("open-ended") : qsTr("%1 days").arg(length)
+}
+
+// "Checkpoint 200 in 79 d" / "Checkpoint 40 today (final)"; "" without one.
+function checkpointText(nc) {
+    if (!nc) return ""
+    var text = Number(nc.days_left) === 0 ? qsTr("Checkpoint %1 today").arg(nc.checkpoint)
+        : qsTr("Checkpoint %1 in %2 d").arg(nc.checkpoint).arg(nc.days_left)
+    return text + (nc.final ? " " + qsTr("(final)") : "")
+}
+
+// "Quran 1000: growth  ·  Career season: process" for a report row's
+// horizons ([{horizon_name, kind}]); falls back to the row's own kind.
+function attachmentsText(horizons, kind) {
+    var list = horizons || []
+    if (!list.length) return kindText(kind)
+    return list.map(function(h) {
+        return String(h.horizon_name || "") + ": " + kindText(h.kind).toLowerCase()
+    }).join("  ·  ")
+}
+
+// "Quran 1000 · Career season" for a row's attachments.
+function horizonNames(horizons) {
+    return (horizons || []).map(function(h) { return String(h.horizon_name || h.name || "") }).filter(Boolean).join("  ·  ")
 }
 
 function decisionText(decision) {
@@ -61,7 +96,6 @@ function countsText(counts) {
     if (c.yellow) parts.push(qsTr("%1 yellow").arg(c.yellow))
     if (c.red) parts.push(qsTr("%1 red").arg(c.red))
     if (c.over) parts.push(qsTr("%1 over").arg(c.over))
-    if (c.excused) parts.push(qsTr("%1 excused").arg(c.excused))
     if (c.none) parts.push(qsTr("%1 without goal").arg(c.none))
     return parts.length ? parts.join("  ·  ") : qsTr("No days yet")
 }

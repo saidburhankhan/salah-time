@@ -1,14 +1,16 @@
 .pragma library
 
-// The horizon in the bar and the panel, from `status.get`: Day N, the day
-// colour, the streak, the nearest goal checkpoint and today's excuse; and
-// each planned routine's day goal (floor / standard and state). Pure logic:
-// QML passes already translated strings and renders the result.
+// The horizons in the bar and the panel, from `status.get`: Day N of the
+// first running horizon, the day colour, the streak, the nearest checkpoint
+// over every horizon and one line per horizon; and each planned routine's
+// day goal (floor / standard and state). Pure logic: QML passes already
+// translated strings and renders the result.
 
-// Muted tints for the dark surface (GoalLogic's palette). None, paused and
-// excused stay neutral ("").
+// Muted tints for the dark surface (GoalLogic's palette). None and paused
+// stay neutral ("").
 var TINTS = { red: "#b5574a", yellow: "#c49a45", green: "#6c9a64", over: "#6a8fb3" }
-var REASONS = ["sick", "travel", "other"]
+// The panel lists at most this many horizons, then "+n more".
+var MAX_LINES = 3
 
 function text(value) {
   return value === null || value === undefined ? "" : String(value)
@@ -31,79 +33,106 @@ function dayTint(colour, over) {
   return TINTS.hasOwnProperty(key) ? TINTS[key] : ""
 }
 
-function horizonOf(status) {
-  return status && status.horizon && typeof status.horizon === "object" ? status.horizon : null
+// The live horizons (status `horizons`, not ended), in position order.
+function horizonsOf(status) {
+  var rows = list(status && status.horizons).filter(function(h) { return h && typeof h === "object" })
+  return rows.map(function(h, i) { return { h: h, i: i } }).sort(function(a, b) {
+    var pa = number(a.h.position), pb = number(b.h.position)
+    if (pa !== null && pb !== null && pa !== pb) return pa - pb
+    return a.i - b.i
+  }).map(function(entry) { return entry.h })
 }
 
-// The bar's compact mark beside the countdown: "D12" and the day's tint.
-// Nothing without a horizon or before Day 1.
+// The first horizon by position that runs today (has a Day N), or null.
+function firstRunning(status) {
+  var rows = horizonsOf(status)
+  for (var i = 0; i < rows.length; i++)
+    if (number(rows[i].day) !== null) return rows[i]
+  return null
+}
+
+// The bar's compact mark beside the countdown: "D12" of the first running
+// horizon and the day's tint. Nothing when no horizon runs today.
 function barMark(status, strings) {
-  var horizon = horizonOf(status)
-  var day = horizon ? number(horizon.day) : null
-  if (day === null) return null
-  var excused = !!(status.excused && status.excused.day)
+  var horizon = firstRunning(status)
+  if (!horizon) return null
   return {
-    text: text(strings && strings.dayShort ? strings.dayShort : "D%1").replace("%1", String(day)),
-    tint: excused ? "" : dayTint(status.day_colour, status.day_over),
-    excused: excused
+    text: text(strings && strings.dayShort ? strings.dayShort : "D%1").replace("%1", String(number(horizon.day))),
+    tint: dayTint(status.day_colour, status.day_over),
+    horizonId: text(horizon.id)
   }
 }
 
-// The panel line: Day N · Block b · Streak s · Project checkpoint in n days.
-// Before Day 1 only "starts in n days". `strings`: {day, block, streak,
-// checkpoint, checkpointToday, startsIn, excused, reasons: {sick, travel, other}}.
-// `due` counts the checkpoints waiting for review (status `checkpoints_due`).
+function checkpointText(next, s) {
+  if (!next) return ""
+  var left = number(next.days_left)
+  var cp = String(number(next.checkpoint) || 0)
+  return left === 0 ? text(s.checkpointToday).replace("%1", cp)
+    : text(s.checkpointIn).replace("%1", cp).replace("%2", String(left))
+}
+
+// One panel line for a horizon: "Quran · Day 121 / 1000 · checkpoint 200 in
+// 79 d"; before its Day 1 "Career · starts in 3 d · 40 d"; ∞ when open-ended.
+function horizonLine(horizon, strings) {
+  var s = strings || {}
+  var parts = [text(horizon.name)]
+  var day = number(horizon.day)
+  var length = number(horizon.length_days)
+  var total = length === null ? "∞" : String(length)
+  if (day !== null) {
+    parts.push(text(s.dayOf).replace("%1", String(day)).replace("%2", total))
+  } else {
+    var startsIn = number(horizon.starts_in)
+    if (startsIn !== null) parts.push(text(s.startsIn).replace("%1", String(startsIn)))
+    parts.push(length === null ? "∞" : text(s.length).replace("%1", total))
+  }
+  var cp = checkpointText(horizon.next_checkpoint, s)
+  if (cp !== "") parts.push(cp)
+  return parts.join(" · ")
+}
+
+// The panel: a head line (Streak s · Horizon checkpoint in n d, the nearest
+// over every horizon) and a line per horizon, at most three then "+n more".
+// Null without any live horizon. `due` counts the checkpoints waiting for
+// review (status `checkpoints_due`, summed over horizons). `strings`:
+// {streak, nearest, nearestToday, dayOf, startsIn, length, checkpointIn,
+// checkpointToday, more}.
 function summary(status, strings) {
   var s = strings || {}
-  var horizon = horizonOf(status)
-  if (!horizon) return null
-  var day = number(horizon.day)
-  if (day === null) {
-    var startsIn = number(horizon.starts_in)
-    return { started: false, line: startsIn === null ? "" : text(s.startsIn).replace("%1", String(startsIn)),
-      tint: "", excused: false, excuse: null, reason: "", due: 0 }
-  }
-  var parts = [text(s.day).replace("%1", String(day))]
-  var block = number(horizon.block)
-  if (block !== null) parts.push(text(s.block).replace("%1", String(block)))
-  parts.push(text(s.streak).replace("%1", String(number(status.streak) || 0)))
-  var next = horizon.next_checkpoint
-  if (next && next.project) {
+  var rows = horizonsOf(status)
+  if (rows.length === 0) return null
+  var started = firstRunning(status) !== null
+  var parts = []
+  if (started) parts.push(text(s.streak).replace("%1", String(number(status.streak) || 0)))
+  var next = status.next_checkpoint
+  if (started && next && typeof next === "object") {
     var left = number(next.days_left)
-    var name = text(next.project.name)
-    parts.push(left === 0 ? text(s.checkpointToday).replace("%1", name)
-      : text(s.checkpoint).replace("%1", name).replace("%2", String(left)))
+    var name = text(next.horizon_name)
+    parts.push(left === 0 ? text(s.nearestToday).replace("%1", name)
+      : text(s.nearest).replace("%1", name).replace("%2", String(left)))
   }
-  var excuse = status.excused && status.excused.day ? status.excused : null
-  var reason = excuse ? text(excuse.reason) : ""
-  var reasons = s.reasons || {}
+  var lines = rows.slice(0, MAX_LINES).map(function(h) {
+    return { id: text(h.id), text: horizonLine(h, s), running: number(h.day) !== null }
+  })
+  var extra = rows.length - lines.length
   return {
-    started: true,
+    started: started,
     line: parts.join(" · "),
-    tint: excuse ? "" : dayTint(status.day_colour, status.day_over),
-    excused: !!excuse,
-    excuse: excuse,
-    reason: excuse ? text(reasons[reason] || reason) : "",
-    // Goal checkpoints waiting for the checkpoint review (0 when none).
-    due: Math.max(0, Math.floor(number(horizon.checkpoints_due) || 0))
+    lines: lines,
+    more: extra > 0 ? text(s.more).replace("%1", String(extra)) : "",
+    tint: started ? dayTint(status.day_colour, status.day_over) : "",
+    // Checkpoints waiting for the checkpoint review (0 when none).
+    due: Math.max(0, Math.floor(number(status.checkpoints_due) || 0))
   }
 }
 
-function isReason(reason) {
-  return REASONS.indexOf(text(reason)) >= 0
-}
-
-// `day.excuse` params for today; null for an unknown reason.
-function excuseParams(reason) {
-  return isReason(reason) ? { reason: text(reason) } : null
-}
-
-// `day.unexcuse` params for today's excuse, version-checked when known.
-function unexcuseParams(excuse) {
-  var params = {}
-  var version = excuse ? number(excuse.version) : null
-  if (version !== null) params.expected_version = version
-  return params
+// Every line of the summary as plain text (the bar tooltip).
+function summaryText(sum) {
+  if (!sum) return ""
+  var out = sum.line !== "" ? [sum.line] : []
+  list(sum.lines).forEach(function(l) { out.push(l.text) })
+  if (sum.more !== "") out.push(sum.more)
+  return out.join("\n")
 }
 
 function trimmed(value) {

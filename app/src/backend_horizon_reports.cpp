@@ -1,8 +1,10 @@
 // Horizon reports (report.day / week / month / block / horizon) and the
-// checkpoint review (checkpoint.pending / reviews / review). Each report is
-// kept with the period it was asked for, so a `changed` notification reloads
-// the same periods. A report's `available` flag decides whether the app shows
-// it at all; the server answers with data either way.
+// checkpoint review (checkpoint.pending / reviews / review / edit / remove).
+// Each report is kept with the period it was asked for, so a `changed`
+// notification reloads the same periods. Block and Horizon read one horizon
+// (reportHorizonId). A report's `available` flag decides whether the page
+// shows its data or says when it becomes available; the server answers with
+// data either way.
 #include "backend.h"
 
 #include <QJsonArray>
@@ -15,7 +17,28 @@ namespace {
 const QStringList kReportKinds{QStringLiteral("day"), QStringLiteral("week"), QStringLiteral("month"),
                                QStringLiteral("block"), QStringLiteral("horizon")};
 const QStringList kDecisions{QStringLiteral("keep"), QStringLiteral("adjust"), QStringLiteral("end"),
-                             QStringLiteral("replace"), QStringLiteral("renew")};
+                             QStringLiteral("replace")};
+const QStringList kHorizonDecisions{QStringLiteral("renew"), QStringLiteral("end")};
+const QString kUsedHorizon = QStringLiteral("_horizon");
+
+// [{membership_id, decision, note?}] from the page's rows, or an error.
+QString decisionRows(const QVariantList &decisions, QJsonArray &rows) {
+    QSet<QString> seen;
+    for (const QVariant &entry : decisions) {
+        const QVariantMap row = entry.toMap();
+        const QString id = row.value(QStringLiteral("membership_id")).toString();
+        const QString decision = row.value(QStringLiteral("decision")).toString();
+        if (id.isEmpty() || seen.contains(id) || !kDecisions.contains(decision))
+            return QObject::tr("Choose keep, adjust, end or replace for each project.");
+        seen.insert(id);
+        QJsonObject out{{QStringLiteral("membership_id"), id}, {QStringLiteral("decision"), decision}};
+        const QString text = row.value(QStringLiteral("note")).toString().trimmed();
+        if (text.size() > 500) return QObject::tr("Keep each project note under 500 characters.");
+        if (!text.isEmpty()) out.insert(QStringLiteral("note"), text);
+        rows.append(out);
+    }
+    return {};
+}
 
 // The params of one report for `period` ("" for the current one), or
 // nothing when the period is malformed.
@@ -39,17 +62,48 @@ std::optional<QJsonObject> reportParams(const QString &kind, const QString &peri
 }
 } // namespace
 
+QString Backend::reportHorizonId() const {
+    QVariantList list = m_horizons;
+    if (list.isEmpty()) list = m_statusHorizon.value(QStringLiteral("horizons")).toList();
+    QString first, firstRunning;
+    for (const QVariant &entry : std::as_const(list)) {
+        const QVariantMap horizon = entry.toMap();
+        const QString id = horizon.value(QStringLiteral("id")).toString();
+        if (!m_reportHorizonId.isEmpty() && id == m_reportHorizonId) return id;
+        if (first.isEmpty()) first = id;
+        if (firstRunning.isEmpty() && horizon.value(QStringLiteral("ended_on")).isNull()) firstRunning = id;
+    }
+    return firstRunning.isEmpty() ? first : firstRunning;
+}
+
 void Backend::loadHorizonReports() {
     for (const QString &kind : kReportKinds) loadHorizonReport(kind, m_reportPeriods.value(kind));
 }
 
+void Backend::setReportHorizon(const QString &horizonId) {
+    m_reportHorizonId = horizonId;
+    m_reportPeriods.insert(QStringLiteral("block"), QString());
+    loadHorizonReport(QStringLiteral("block"));
+    loadHorizonReport(QStringLiteral("horizon"));
+}
+
 void Backend::loadHorizonReport(const QString &kind, const QString &period) {
     if (!kReportKinds.contains(kind)) return;
-    const auto params = reportParams(kind, period);
+    auto params = reportParams(kind, period);
     if (!params) return;
     m_reportsLoaded = true;
     m_reportPeriods.insert(kind, period.trimmed());
     const quint64 request = ++m_reportRequests[kind];
+    if (kind == QLatin1String("block") || kind == QLatin1String("horizon")) {
+        const QString horizonId = reportHorizonId();
+        m_reportPeriods.insert(kUsedHorizon + kind, horizonId);
+        if (horizonId.isEmpty()) {
+            // No horizon yet: nothing to read.
+            if (m_horizonReports.remove(kind) > 0) emit horizonReportsChanged();
+            return;
+        }
+        params->insert(QStringLiteral("horizon_id"), horizonId);
+    }
     m_client.rpcRead(QStringLiteral("report.") + kind, *params, [this, kind, request](const CoreClient::Result &result) {
         if (request != m_reportRequests.value(kind)) return;
         if (const auto *data = std::get_if<Dto::Json>(&result.value); result.ok && data) {
@@ -87,9 +141,9 @@ void Backend::loadCheckpointPending() {
 
 void Backend::refreshHorizonReports(const QStringList &scopes) {
     static const QStringList wanted{
-        QStringLiteral("horizon"), QStringLiteral("excused_days"), QStringLiteral("sessions"),
-        QStringLiteral("goals"), QStringLiteral("items"), QStringLiteral("projects"), QStringLiteral("epics"),
-        QStringLiteral("checkpoint_reviews"), QStringLiteral("metrics"), QStringLiteral("config")};
+        QStringLiteral("horizon"), QStringLiteral("sessions"), QStringLiteral("goals"), QStringLiteral("items"),
+        QStringLiteral("projects"), QStringLiteral("epics"), QStringLiteral("checkpoint_reviews"),
+        QStringLiteral("metrics"), QStringLiteral("config")};
     bool touched = scopes.isEmpty();
     for (const QString &scope : wanted)
         if (scopes.contains(scope)) touched = true;
@@ -98,56 +152,114 @@ void Backend::refreshHorizonReports(const QStringList &scopes) {
     if (m_checkpointLoaded) loadCheckpointPending();
 }
 
-// `decisions`: [{membership_id, checkpoint, decision, note?, renew_length_days?
-// (empty or renew_open: open-ended)}], one per due goal. Every goal must have
-// a decision the pending view allows; the whole review is one write.
-void Backend::saveCheckpointReview(const QVariantList &decisions, const QString &note, const QString &focusProjectId) {
-    auto refuse = [this](const QString &message) { emit checkpointReviewFinished(false, message); };
-    if (decisions.isEmpty()) return refuse(tr("Choose a decision for each goal."));
-    QJsonArray rows;
-    QSet<QString> seen;
-    for (const QVariant &entry : decisions) {
-        const QVariantMap row = entry.toMap();
-        const QString id = row.value(QStringLiteral("membership_id")).toString();
-        const QString decision = row.value(QStringLiteral("decision")).toString();
-        bool ok = false;
-        const int checkpoint = row.value(QStringLiteral("checkpoint")).toInt(&ok);
-        if (id.isEmpty() || !ok || checkpoint < 1 || seen.contains(id)) return refuse(tr("Choose a decision for each goal."));
-        if (!kDecisions.contains(decision)) return refuse(tr("Choose a decision for each goal."));
-        seen.insert(id);
-        QJsonObject out{{QStringLiteral("membership_id"), id}, {QStringLiteral("checkpoint"), checkpoint},
-                        {QStringLiteral("decision"), decision}};
-        const QString text = row.value(QStringLiteral("note")).toString().trimmed();
-        if (!text.isEmpty()) out.insert(QStringLiteral("note"), text);
-        if (decision == QLatin1String("renew")) {
-            const QString length = row.value(QStringLiteral("renew_length_days")).toString().trimmed();
-            if (row.value(QStringLiteral("renew_open")).toBool()) {
-                out.insert(QStringLiteral("renew_open"), true);
-            } else if (!length.isEmpty()) {
-                const int days = length.toInt(&ok);
-                if (!ok || days < 1 || days > 36500) return refuse(tr("The new length is 1 to 36500 days, or open-ended."));
-                out.insert(QStringLiteral("renew_length_days"), days);
-            }
-        }
-        rows.append(out);
-    }
-    QJsonObject params{{QStringLiteral("decisions"), rows}};
-    const QString text = note.trimmed();
-    if (text.size() > 5000) return refuse(tr("Keep the review note under 5000 characters."));
-    if (!text.isEmpty()) params.insert(QStringLiteral("note"), text);
-    if (!focusProjectId.isEmpty()) params.insert(QStringLiteral("focus_project_id"), focusProjectId);
-    m_client.mutateEntity(QStringLiteral("checkpoint.review"), params, [this](const CoreClient::Result &result) {
+CoreClient::Callback Backend::checkpointResponse(const QString &kind) {
+    return [this, kind](const CoreClient::Result &result) {
         if (!result.ok) {
             fail(result.error.message);
-            emit checkpointReviewFinished(false, result.error.message);
+            emit checkpointReviewFinished(kind, false, result.error.message);
             loadCheckpointPending();
             return;
         }
         clearError();
-        emit checkpointReviewFinished(true, QString());
+        emit checkpointReviewFinished(kind, true, QString());
         m_refreshPending = true;
         loadCheckpointPending();
-        refreshHorizonViews({QStringLiteral("checkpoint_reviews")});
+        refreshHorizonViews({QStringLiteral("checkpoint_reviews"), QStringLiteral("horizon")});
         if (m_reportsLoaded) loadHorizonReports();
-    });
+    };
+}
+
+// One checkpoint.review for a horizon's due checkpoint; unlisted projects
+// are kept by the server.
+void Backend::saveCheckpointReview(const QVariantMap &review) {
+    auto refuse = [this](const QString &message) { emit checkpointReviewFinished(QStringLiteral("review"), false, message); };
+    const QString horizonId = review.value(QStringLiteral("horizon_id")).toString();
+    bool ok = false;
+    const int checkpoint = review.value(QStringLiteral("checkpoint")).toInt(&ok);
+    if (horizonId.isEmpty() || !ok || checkpoint < 1) return refuse(tr("No checkpoint is due for this horizon."));
+    QJsonArray rows;
+    if (const QString invalid = decisionRows(review.value(QStringLiteral("decisions")).toList(), rows); !invalid.isEmpty())
+        return refuse(invalid);
+    QJsonObject params{{QStringLiteral("horizon_id"), horizonId}, {QStringLiteral("checkpoint"), checkpoint},
+                       {QStringLiteral("decisions"), rows}};
+    const QString decision = review.value(QStringLiteral("horizon_decision")).toString();
+    if (review.value(QStringLiteral("final")).toBool() && decision.isEmpty())
+        return refuse(tr("Choose whether to renew or end the horizon."));
+    if (!decision.isEmpty()) {
+        if (!kHorizonDecisions.contains(decision)) return refuse(tr("Choose whether to renew or end the horizon."));
+        params.insert(QStringLiteral("horizon_decision"), decision);
+        if (decision == QLatin1String("renew")) {
+            const QString length = review.value(QStringLiteral("renew_length_days")).toString().trimmed();
+            if (review.value(QStringLiteral("renew_open")).toBool()) {
+                params.insert(QStringLiteral("renew_open"), true);
+            } else if (!length.isEmpty()) {
+                const int days = length.toInt(&ok);
+                if (!ok || days < 1 || days > 36500) return refuse(tr("The new length is 1 to 36500 days, or open-ended."));
+                params.insert(QStringLiteral("renew_length_days"), days);
+            }
+        }
+    }
+    const QString text = review.value(QStringLiteral("note")).toString().trimmed();
+    if (text.size() > 5000) return refuse(tr("Keep the review note under 5000 characters."));
+    if (!text.isEmpty()) params.insert(QStringLiteral("note"), text);
+    const QString focus = review.value(QStringLiteral("focus_project_id")).toString();
+    if (!focus.isEmpty()) params.insert(QStringLiteral("focus_project_id"), focus);
+    m_client.mutateEntity(QStringLiteral("checkpoint.review"), params, checkpointResponse(QStringLiteral("review")));
+}
+
+// Fields present are sent; "" clears note, focus and the horizon decision,
+// and an empty renew length makes the successor open-ended.
+void Backend::editCheckpointReview(const QString &id, const QVariantMap &fields) {
+    auto refuse = [this](const QString &message) { emit checkpointReviewFinished(QStringLiteral("edit"), false, message); };
+    QVariantMap current;
+    for (const QVariant &entry : std::as_const(m_checkpointReviews))
+        if (entry.toMap().value(QStringLiteral("id")).toString() == id) current = entry.toMap();
+    if (current.isEmpty()) return refuse(tr("That review is no longer there."));
+    QJsonObject params{{QStringLiteral("id"), id},
+                       {QStringLiteral("expected_version"), current.value(QStringLiteral("version")).toLongLong()}};
+    if (fields.contains(QStringLiteral("note"))) {
+        const QString text = fields.value(QStringLiteral("note")).toString().trimmed();
+        if (text.size() > 5000) return refuse(tr("Keep the review note under 5000 characters."));
+        params.insert(QStringLiteral("note"), text.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(text));
+    }
+    if (fields.contains(QStringLiteral("focus_project_id"))) {
+        const QString focus = fields.value(QStringLiteral("focus_project_id")).toString();
+        params.insert(QStringLiteral("focus_project_id"), focus.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(focus));
+    }
+    if (fields.contains(QStringLiteral("horizon_decision"))) {
+        const QString decision = fields.value(QStringLiteral("horizon_decision")).toString();
+        if (!decision.isEmpty() && !kHorizonDecisions.contains(decision))
+            return refuse(tr("Choose whether to renew or end the horizon."));
+        params.insert(QStringLiteral("horizon_decision"),
+                      decision.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(decision));
+    }
+    if (fields.contains(QStringLiteral("renew_length_days"))) {
+        const QString length = fields.value(QStringLiteral("renew_length_days")).toString().trimmed();
+        if (length.isEmpty()) {
+            params.insert(QStringLiteral("renew_length_days"), QJsonValue::Null);
+        } else {
+            bool ok = false;
+            const int days = length.toInt(&ok);
+            if (!ok || days < 1 || days > 36500) return refuse(tr("The new length is 1 to 36500 days, or open-ended."));
+            params.insert(QStringLiteral("renew_length_days"), days);
+        }
+    }
+    if (fields.contains(QStringLiteral("decisions"))) {
+        QJsonArray rows;
+        if (const QString invalid = decisionRows(fields.value(QStringLiteral("decisions")).toList(), rows); !invalid.isEmpty())
+            return refuse(invalid);
+        params.insert(QStringLiteral("decisions"), rows);
+    }
+    m_client.mutateEntity(QStringLiteral("checkpoint.edit"), params, checkpointResponse(QStringLiteral("edit")));
+}
+
+void Backend::removeCheckpointReview(const QString &id) {
+    QVariantMap current;
+    for (const QVariant &entry : std::as_const(m_checkpointReviews))
+        if (entry.toMap().value(QStringLiteral("id")).toString() == id) current = entry.toMap();
+    if (current.isEmpty()) return;
+    m_client.mutateEntity(QStringLiteral("checkpoint.remove"),
+                          {{QStringLiteral("id"), id},
+                           {QStringLiteral("expected_version"), current.value(QStringLiteral("version")).toLongLong()}},
+                          checkpointResponse(QStringLiteral("remove")));
 }

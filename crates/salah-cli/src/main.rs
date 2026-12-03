@@ -154,13 +154,13 @@ enum Command {
 #[derive(Args)]
 struct OpenArgs {
     /// Page to show: today, backlog, routines, statistics, insights, notes, goals,
-    /// review, reports, checkpoint or settings
+    /// review, reports, checkpoint, horizons or settings
     #[arg(long, value_name = "PAGE")]
     page: Option<String>,
 }
 
 // The pages `salah-app --page` knows (app/src/launch.h).
-const PAGES: [&str; 11] = [
+const PAGES: [&str; 12] = [
     "today",
     "backlog",
     "routines",
@@ -171,6 +171,7 @@ const PAGES: [&str; 11] = [
     "review",
     "reports",
     "checkpoint",
+    "horizons",
     "settings",
 ];
 
@@ -548,6 +549,8 @@ mod open_tests {
             app_args(Some("checkpoint")).unwrap(),
             ["--page", "checkpoint"]
         );
+        assert_eq!(app_args(Some("horizons")).unwrap(), ["--page", "horizons"]);
         assert!(app_args(Some("report")).is_err());
+        assert!(app_args(Some("horizon")).is_err());
     }
 }

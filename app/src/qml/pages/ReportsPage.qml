@@ -4,10 +4,11 @@ import QtQuick.Layouts
 import "../controls"
 import "../reports"
 
-// Horizon reports: Day · Week · Month · Block · Horizon. A tab appears only
-// once its report is available (the week after Day 7, the month after the
-// first month, the block after block 1); each opens on the current period
-// with previous / next steps that stay inside the horizon and before today.
+// Horizon reports: Day · Week · Month (global, every attached project once)
+// and Block · Horizon (one horizon, picked with the selector; the first by
+// position unless opened from the Horizons page). Every tab is always there;
+// one not available yet says from when. Each opens on the current period
+// with previous / next steps that stay inside the horizons and before today.
 ScrollView {
     id: page
     objectName: "reportsPage"
@@ -22,22 +23,70 @@ ScrollView {
         { id: "month", name: qsTr("Month") }, { id: "block", name: qsTr("Block") },
         { id: "horizon", name: qsTr("Horizon") }
     ]
-    readonly property var tabs: allTabs.filter(t => isAvailable(t.id))
-    readonly property string startDay: String((backend.statusHorizon || {}).start_day || "")
-    readonly property int currentBlock: Number((backend.statusHorizon || {}).block || 1)
+    readonly property var tabs: allTabs
+    readonly property bool perHorizon: tab === "block" || tab === "horizon"
+    // Every live horizon: the full list once loaded, else status's.
+    readonly property var horizonList: (backend.horizons || []).length ? backend.horizons
+        : ((backend.statusHorizon || {}).horizons || [])
+    readonly property var selected: {
+        var id = backend.reportHorizonId
+        for (var i = 0; i < horizonList.length; i++) if (String(horizonList[i].id) === id) return horizonList[i]
+        return null
+    }
+    // The earliest Day 1 over the horizons (Day, Week and Month start there).
+    readonly property string startDay: horizonList.reduce(function(min, h) {
+        var d = String(h.start_day || "")
+        return d && (!min || d < min) ? d : min
+    }, "")
+    readonly property int currentBlock: Number((selected || {}).block || 1)
     clip: true
     contentWidth: availableWidth
 
     // A report's own flag; the day report's flag depends on the asked day,
-    // so the day tab follows today's horizon instead.
+    // so the day tab follows today's horizons instead.
     function isAvailable(kind) {
-        if (kind === "day") return (backend.statusHorizon || {}).day > 0 || !!(reports.day && reports.day.available)
+        if (kind === "day") return horizonList.some(h => Number(h.day || 0) > 0) || !!(reports.day && reports.day.available)
         var r = reports[kind]
         return !!(r && r.available)
     }
+    // Why a tab shows no data yet, and from when it will.
+    function unavailableText(kind) {
+        if (horizonList.length === 0) return qsTr("Reports start with a horizon. Create one on the Horizons page and attach projects to it.")
+        if (!startDay) return ""
+        var start = startDay
+        if (kind === "day") return qsTr("Available from Day 1 of the first horizon: %1.").arg(win.dateLabel(start))
+        if (kind === "week") return qsTr("Available after the first horizon's first week: from %1.").arg(win.dateLabel(addDays(start, 7)))
+        if (kind === "month") {
+            var d = parse(start)
+            return qsTr("Available after the first horizon's first month: from %1.")
+                .arg(win.dateLabel(win.iso(new Date(d.getFullYear(), d.getMonth() + 1, d.getDate()))))
+        }
+        var h = selected || {}
+        if (kind === "block") {
+            // As the server: block 1 is Days 1 … block_days, even past the end.
+            var after = addDays(String(h.start_day || start), Number(h.block_days || 100))
+            return qsTr("Available after block 1 of %1 ends: from %2.").arg(String(h.name || "")).arg(win.dateLabel(after))
+        }
+        return qsTr("Available from Day 1 of %1: %2.").arg(String(h.name || "")).arg(win.dateLabel(String(h.start_day || start)))
+    }
     function open() {
+        backend.loadHorizons()
         backend.loadHorizonReports()
         backend.loadCheckpointPending()
+    }
+    // From the Horizons page: this horizon's Block or Horizon report.
+    function openForHorizon(id, kind) {
+        setTab(kind === "block" ? "block" : "horizon")
+        var next = Object.assign({}, periods)
+        next.block = ""
+        periods = next
+        backend.setReportHorizon(id)
+    }
+    function pickHorizon(id) {
+        var next = Object.assign({}, periods)
+        next.block = ""
+        periods = next
+        backend.setReportHorizon(id)
     }
     function setTab(id) {
         tab = id
@@ -94,17 +143,12 @@ ScrollView {
             ? "  ·  " + win.dateLabel(report.from) + " – " + win.dateLabel(report.to) : "")
         return ""
     }
-    function ensureTab() {
-        if (isAvailable(tab) || tabs.length === 0) return
-        tab = tabs[0].id
-    }
 
     Component.onCompleted: {
         var saved = String(backend.uiSetting("reports/tab", "day"))
         if (allTabs.some(t => t.id === saved)) tab = saved
     }
     onVisibleChanged: if (visible) open()
-    onTabsChanged: ensureTab()
     Connections {
         target: backend
         function onTodayDayChanged() { if (page.visible) page.open() }
@@ -131,7 +175,7 @@ ScrollView {
             }
             Item { Layout.fillWidth: true }
             RowLayout {
-                visible: page.tab !== "horizon" && !!page.report
+                visible: page.tab !== "horizon" && !!page.report && page.isAvailable(page.tab)
                 spacing: 8
                 AppButton {
                     objectName: "reportsPrev"
@@ -171,15 +215,52 @@ ScrollView {
             }
         }
 
+        // Block and Horizon read one horizon.
+        RowLayout {
+            objectName: "reportsHorizonSelector"
+            visible: page.perHorizon && page.horizonList.length > 0
+            Layout.fillWidth: true
+            spacing: 8
+            Label {
+                text: qsTr("Horizon")
+                color: page.win.muted
+                font.pixelSize: 13
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: page.horizonList
+                    ChoiceChip {
+                        required property var modelData
+                        objectName: "reportsHorizon_" + modelData.id
+                        win: page.win
+                        implicitHeight: 32
+                        text: String(modelData.name || "") + (modelData.ended_on ? "  ·  " + qsTr("ended") : "")
+                        selected: backend.reportHorizonId === String(modelData.id)
+                        onClicked: page.pickHorizon(String(modelData.id))
+                    }
+                }
+            }
+        }
+
         Label {
             objectName: "reportsEmpty"
-            visible: page.tabs.length === 0 || !page.report
+            visible: !page.report || !page.isAvailable(page.tab)
             Layout.fillWidth: true
             text: backend.offlineMode ? qsTr("Connect to the daemon to view the reports.")
-                : page.tabs.length === 0 ? qsTr("Reports appear once the horizon has started.")
+                : page.horizonList.length === 0 || (page.report && !page.isAvailable(page.tab)) ? page.unavailableText(page.tab)
                 : qsTr("Loading report…")
             textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
             color: page.win.muted
+        }
+        AppButton {
+            objectName: "reportsOpenHorizons"
+            visible: page.horizonList.length === 0 && !backend.offlineMode
+            win: page.win
+            text: qsTr("Open Horizons")
+            onClicked: page.win.showPage("horizons")
         }
 
         Pane {
@@ -193,7 +274,9 @@ ScrollView {
                 spacing: 12
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("A goal checkpoint is due for review.")
+                    text: Number((backend.statusHorizon || {}).checkpoints_due) === 1 ? qsTr("A checkpoint is due for review.")
+                        : qsTr("%1 checkpoints are due for review.").arg((backend.statusHorizon || {}).checkpoints_due)
+                    textFormat: Text.PlainText
                     color: page.win.text
                     font.pixelSize: 14
                 }

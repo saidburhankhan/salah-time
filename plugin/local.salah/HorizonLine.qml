@@ -1,26 +1,24 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 
-// The horizon line under the next prayer: the day's colour, Day N · block ·
-// streak · nearest goal checkpoint, and today's excuse (sick / travel /
-// other) or its undo. Renders nothing without a horizon.
+// The horizons under the next prayer: the day's colour, streak and the
+// nearest checkpoint over every horizon, then one line per horizon (Day N of
+// its length or "starts in n d", its next checkpoint), at most three then
+// "+n more", and "Checkpoint due" when a review waits. Renders nothing
+// without a live horizon.
 Column {
   id: line
 
   required property var host
   readonly property var summary: host.horizonSummary
   readonly property string fontFamily: host.bar ? host.bar.fontFamily : Style.font.family
-  readonly property bool busy: host.excuseOp !== ""
-  property bool choosing: false
 
-  visible: summary !== null && summary.line !== ""
+  visible: summary !== null
   spacing: Style.space(4)
 
-  onSummaryChanged: if (!summary || summary.excused) choosing = false
-
   Row {
+    visible: line.summary !== null && line.summary.line !== ""
     width: parent.width
     spacing: Style.space(6)
 
@@ -47,108 +45,49 @@ Column {
     }
   }
 
-  // Excused: the reason and an undo. Otherwise one action that opens the
-  // three reasons.
-  Row {
-    visible: line.summary !== null && line.summary.started
-    spacing: Style.space(4)
+  Repeater {
+    model: line.summary ? line.summary.lines : []
 
     Text {
-      visible: line.summary !== null && line.summary.excused
-      anchors.verticalCenter: parent.verticalCenter
+      required property var modelData
+      required property int index
+      objectName: "salahHorizonRow_" + index
+      width: line.width
+      leftPadding: Style.space(14)
       textFormat: Text.PlainText
-      text: line.summary && line.summary.excused ? line.host.tr.t("horizon.excusedAs").arg(line.summary.reason) : ""
-      color: line.host.mutedForeground
+      text: modelData.text
+      color: modelData.running ? line.host.foreground : line.host.mutedForeground
       font.family: line.fontFamily
       font.pixelSize: Style.font.caption
-    }
-
-    Button {
-      visible: line.summary !== null && line.summary.excused
-      height: Style.space(24)
-      text: line.host.tr.t("horizon.unexcuse")
-      enabled: !line.busy
-      bordered: true
-      foreground: line.host.mutedForeground
-      fontFamily: line.fontFamily
-      fontSize: Style.font.caption
-      horizontalPadding: Style.space(6)
-      verticalPadding: 0
-      onClicked: line.host.unexcuseToday()
-    }
-
-    // A goal checkpoint waits for review: open the app's checkpoint page.
-    Button {
-      objectName: "salahCheckpointDue"
-      visible: line.summary !== null && line.summary.due > 0 && !line.choosing
-      height: Style.space(24)
-      text: line.host.tr.t("horizon.checkpointDue")
-      tooltipText: line.host.tr.t("horizon.checkpointDueHint")
-      bordered: true
-      foreground: "#c49a45"
-      fontFamily: line.fontFamily
-      fontSize: Style.font.caption
-      horizontalPadding: Style.space(6)
-      verticalPadding: 0
-      onClicked: line.host.openCheckpointReview()
-    }
-
-    Button {
-      visible: line.summary !== null && !line.summary.excused && !line.choosing
-      height: Style.space(24)
-      text: line.host.tr.t("horizon.excuse")
-      tooltipText: line.host.tr.t("horizon.excuseHint")
-      enabled: !line.busy
-      bordered: true
-      foreground: line.host.mutedForeground
-      fontFamily: line.fontFamily
-      fontSize: Style.font.caption
-      horizontalPadding: Style.space(6)
-      verticalPadding: 0
-      onClicked: line.choosing = true
-    }
-
-    Repeater {
-      model: line.choosing ? ["sick", "travel", "other"] : []
-
-      Button {
-        required property string modelData
-        height: Style.space(24)
-        text: line.host.tr.t("horizon.reason." + modelData)
-        enabled: !line.busy
-        bordered: true
-        foreground: line.host.foreground
-        fontFamily: line.fontFamily
-        fontSize: Style.font.caption
-        horizontalPadding: Style.space(6)
-        verticalPadding: 0
-        onClicked: line.host.excuseToday(modelData)
-      }
-    }
-
-    Button {
-      visible: line.choosing
-      height: Style.space(24)
-      text: line.host.tr.t("horizon.cancel")
-      foreground: line.host.mutedForeground
-      fontFamily: line.fontFamily
-      fontSize: Style.font.caption
-      horizontalPadding: Style.space(6)
-      verticalPadding: 0
-      onClicked: line.choosing = false
+      elide: Text.ElideRight
     }
   }
 
   Text {
-    visible: text !== ""
+    objectName: "salahHorizonMore"
+    visible: line.summary !== null && line.summary.more !== ""
     width: parent.width
+    leftPadding: Style.space(14)
     textFormat: Text.PlainText
-    text: line.host.horizonError
-    color: Commons.Color.urgent
+    text: line.summary ? line.summary.more : ""
+    color: line.host.mutedForeground
     font.family: line.fontFamily
     font.pixelSize: Style.font.caption
-    wrapMode: Text.WrapAnywhere
-    maximumLineCount: 2
-    elide: Text.ElideRight
+  }
+
+  // A checkpoint waits for review: open the app's checkpoint page.
+  Button {
+    objectName: "salahCheckpointDue"
+    visible: line.summary !== null && line.summary.due > 0
+    height: Style.space(24)
+    text: line.host.tr.t("horizon.checkpointDue")
+    tooltipText: line.host.tr.t("horizon.checkpointDueHint")
+    bordered: true
+    foreground: "#c49a45"
+    fontFamily: line.fontFamily
+    fontSize: Style.font.caption
+    horizontalPadding: Style.space(6)
+    verticalPadding: 0
+    onClicked: line.host.openCheckpointReview()
   }
 }

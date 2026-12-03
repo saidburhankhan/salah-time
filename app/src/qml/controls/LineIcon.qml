@@ -43,6 +43,8 @@ Item {
                                     ? "M3 3.5 L15 3.5 L15 11.5 L10.5 15 L10.5 11.5 L3 11.5 Z M6 6.5 L12 6.5 M6 9 L10 9"
                                 : sidebarIcon.kind === "reports"
                                     ? "M3 15.5 L15 15.5 M4.5 13 L4.5 9 M8 13 L8 5 M11.5 13 L11.5 7.5 M3 3 L15 3"
+                                : sidebarIcon.kind === "horizons"
+                                    ? "M1.5 13.5 L16.5 13.5 M4 13.5 A5 5 0 0 1 14 13.5 M9 2.5 L9 5 M3.2 5.2 L4.8 6.8 M14.8 5.2 L13.2 6.8 M5.5 16 L12.5 16"
                                 : sidebarIcon.kind === "checkpoint"
                                     ? "M4.5 16 L4.5 2.5 M4.5 3 L14 3 L12 6 L14 9 L4.5 9"
                                 : sidebarIcon.kind === "review"

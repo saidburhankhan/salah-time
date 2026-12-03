@@ -124,22 +124,19 @@ BarWidget {
   // Three en spaces hold the running session's colour dot, painted over the
   // middle one, then the elapsed time.
   readonly property string runningGap: "\u2002\u2002\u2002"
-  // The horizon: "D12" with the day's colour dot in the gap before it; nothing
-  // without a horizon or before Day 1.
+  // The horizons: "D12" of the first running horizon (by position) with the
+  // day's colour dot in the gap before it; nothing when no horizon runs today.
   readonly property var horizonStrings: ({
-    dayShort: strings.t("horizon.dayShort"), day: strings.t("horizon.day"),
-    block: strings.t("horizon.block"), streak: strings.t("horizon.streak"),
-    checkpoint: strings.t("horizon.checkpoint"), checkpointToday: strings.t("horizon.checkpointToday"),
-    startsIn: strings.t("horizon.startsIn"),
-    reasons: { sick: strings.t("horizon.reason.sick"), travel: strings.t("horizon.reason.travel"),
-      other: strings.t("horizon.reason.other") }
+    dayShort: strings.t("horizon.dayShort"), streak: strings.t("horizon.streak"),
+    nearest: strings.t("horizon.checkpoint"), nearestToday: strings.t("horizon.checkpointToday"),
+    dayOf: strings.t("horizon.dayOf"), startsIn: strings.t("horizon.startsIn"),
+    length: strings.t("horizon.length"), checkpointIn: strings.t("horizon.lineCheckpoint"),
+    checkpointToday: strings.t("horizon.lineCheckpointToday"), more: strings.t("horizon.more")
   })
   readonly property var horizonMark: HorizonLogic.barMark(report, horizonStrings)
   readonly property var horizonSummary: HorizonLogic.summary(report, horizonStrings)
   readonly property string horizonLabel: horizonMark ? runningGap + horizonMark.text : ""
   readonly property string barLead: barPrefix + horizonLabel
-  property string horizonError: ""
-  property string excuseOp: ""
   readonly property string displayText: runningTimer
     ? barLead + runningGap + strings.t("bar.runningTimer").arg(runningElapsedText)
     : barLead
@@ -236,22 +233,6 @@ BarWidget {
     var params = { "id": id, "done": true }
     if (version) params.expected_version = version
     client.rpcMutation(opId, "resource.edit", params)
-  }
-
-  // Today's excuse (sick / travel / other) and its undo; one at a time.
-  function excuseToday(reason) {
-    var params = HorizonLogic.excuseParams(reason)
-    if (!params || excuseOp !== "") return
-    horizonError = ""
-    excuseOp = beginOp("excuse", "")
-    client.rpcMutation(excuseOp, "day.excuse", params)
-  }
-
-  function unexcuseToday() {
-    if (excuseOp !== "" || !horizonSummary || !horizonSummary.excused) return
-    horizonError = ""
-    excuseOp = beginOp("excuse", "")
-    client.rpcMutation(excuseOp, "day.unexcuse", HorizonLogic.unexcuseParams(horizonSummary.excuse))
   }
 
   function addResource(opId, params) {
@@ -614,7 +595,6 @@ BarWidget {
       closeNote()
     }
     if (opId === sessionPanelOp) closeSessionPanel()
-    if (opId === excuseOp) excuseOp = ""
     if (kind === "add") {
       var item = CreationLogic.addedItem(result)
       var target = panel.loadedContent
@@ -640,9 +620,6 @@ BarWidget {
     } else if (opId === sessionPanelOp) {
       sessionPanelOp = ""
       sessionPanelError = detail
-    } else if (opId === excuseOp) {
-      excuseOp = ""
-      horizonError = detail
     } else if (pending.rowKey && content
         && "item:" + content.expandedItemId === pending.rowKey) {
       rowErrorKey = pending.rowKey
@@ -803,7 +780,7 @@ BarWidget {
           .arg(Commons.I18n.formatNumber(root.dueReminders.length)) : "")
       + (root.runningTimer
         ? "\n" + strings.t("bar.runningTooltip").arg(root.runningTitle).arg(root.runningTotalMinutes) : "")
-      + (root.horizonSummary && root.horizonSummary.line !== "" ? "\n" + root.horizonSummary.line : "")
+      + (HorizonLogic.summaryText(root.horizonSummary) !== "" ? "\n" + HorizonLogic.summaryText(root.horizonSummary) : "")
     pressFeedbackButtons: Qt.NoButton
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.MiddleButton) root.syncLocation(true)
@@ -861,8 +838,8 @@ BarWidget {
     text: root.barPrefix + "\u2002"
   }
 
-  // The day's colour dot before "D12" (muted for an excused day or a day
-  // without a scoring goal). Horizontal bars only.
+  // The day's colour dot before "D12" (muted for a day without a scoring
+  // goal). Horizontal bars only.
   Rectangle {
     objectName: "salahDayColourDot"
     readonly property real size: Math.max(5, Math.round(button.fontSize * 0.55))

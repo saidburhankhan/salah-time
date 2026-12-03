@@ -19,82 +19,125 @@ function fixture(name) {
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
 const strings = {
-  dayShort: "D%1", day: "Day %1", block: "Block %1", streak: "Streak %1",
-  checkpoint: "%1 checkpoint in %2 d", checkpointToday: "%1 checkpoint today",
-  startsIn: "Horizon starts in %1 d",
-  reasons: { sick: "Sick", travel: "Travel", other: "Other" }
+  dayShort: "D%1", streak: "Streak %1",
+  nearest: "%1 checkpoint in %2 d", nearestToday: "%1 checkpoint today",
+  dayOf: "Day %1 / %2", startsIn: "starts in %1 d", length: "%1 d",
+  checkpointIn: "checkpoint %1 in %2 d", checkpointToday: "checkpoint %1 today", more: "+%1 more"
 }
-const horizon = fixture("status_horizon")
+const status = fixture("status_horizon")
+const quran = status.horizons[0]
 
-test("fixture: bar mark and panel line from status.get", () => {
-  const mark = logic.barMark(horizon, strings)
+// A second horizon after the fixture's, by position.
+function career(extra) {
+  return Object.assign({}, quran, {
+    id: "career", name: "Career season", position: 1, start_day: "2031-04-14", length_days: 40,
+    day: 31, block: 1, ends_on: "2031-05-23", checkpoints_due: 1,
+    next_checkpoint: { checkpoint: 40, date: "2031-05-23", days_left: 9, final: true }
+  }, extra || {})
+}
+
+test("fixture: bar mark and panel lines from status.get", () => {
+  const mark = logic.barMark(status, strings)
   assert.equal(mark.text, "D14")
   assert.equal(mark.tint, "#c49a45")
-  assert.equal(mark.excused, false)
-  const line = logic.summary(horizon, strings)
-  assert.equal(line.started, true)
-  assert.equal(line.line, "Day 14 · Block 1 · Streak 14 · Quran checkpoint in 86 d")
-  assert.equal(line.tint, "#c49a45")
-  assert.equal(line.excused, false)
+  assert.equal(mark.excused, undefined)
+  const sum = logic.summary(status, strings)
+  assert.equal(sum.started, true)
+  assert.equal(sum.line, "Streak 14 · Quran checkpoint in 86 d")
+  assert.deepEqual(plain(sum.lines), [{ id: quran.id, text: "Quran · Day 14 / 250 · checkpoint 100 in 86 d", running: true }])
+  assert.equal(sum.more, "")
+  assert.equal(sum.tint, "#c49a45")
+  assert.equal(logic.summaryText(sum), "Streak 14 · Quran checkpoint in 86 d\nQuran · Day 14 / 250 · checkpoint 100 in 86 d")
 })
 
-test("no horizon shows nothing; before Day 1 only the countdown", () => {
+test("two horizons: the bar shows the first by position; each has its own line", () => {
+  const two = plain(status)
+  // Listed out of order: position decides.
+  two.horizons = [career(), Object.assign({}, quran, { day: 121, length_days: 1000 })]
+  two.next_checkpoint = { horizon_id: "career", horizon_name: "Career season", checkpoint: 40,
+    date: "2031-05-23", days_left: 9, final: true }
+  two.checkpoints_due = 1
+  assert.equal(logic.barMark(two, strings).text, "D121")
+  const sum = logic.summary(two, strings)
+  assert.deepEqual(plain(sum.lines.map((l) => l.text)), [
+    "Quran · Day 121 / 1000 · checkpoint 100 in 86 d",
+    "Career season · Day 31 / 40 · checkpoint 40 in 9 d"
+  ])
+  assert.equal(sum.line, "Streak 14 · Career season checkpoint in 9 d", "the nearest over every horizon")
+  assert.equal(sum.due, 1)
+})
+
+test("a first horizon not begun leaves the bar to the next running one", () => {
+  const two = plain(status)
+  two.horizons = [Object.assign({}, quran, { day: null, block: null, starts_in: 3, next_checkpoint: null }), career()]
+  assert.equal(logic.barMark(two, strings).text, "D31")
+  assert.equal(logic.summary(two, strings).lines[0].text, "Quran · starts in 3 d · 250 d")
+  assert.equal(logic.summary(two, strings).lines[0].running, false)
+  const open = plain(status)
+  open.horizons = [Object.assign({}, quran, { day: null, starts_in: 5, length_days: null, next_checkpoint: null })]
+  assert.equal(logic.summary(open, strings).lines[0].text, "Quran · starts in 5 d · ∞")
+  const running = plain(status)
+  running.horizons = [Object.assign({}, quran, { length_days: null })]
+  assert.equal(logic.summary(running, strings).lines[0].text, "Quran · Day 14 / ∞ · checkpoint 100 in 86 d")
+})
+
+test("no horizon shows nothing; before every Day 1 only the countdown lines", () => {
   const none = fixture("status_goals")
   assert.equal(logic.barMark(none, strings), null)
   assert.equal(logic.summary(none, strings), null)
-  const early = Object.assign({}, horizon, {
-    horizon: Object.assign({}, horizon.horizon, { day: null, block: null, starts_in: 3, next_checkpoint: null }),
-    day_colour: null
-  })
+  assert.equal(logic.summaryText(null), "")
+  const early = plain(status)
+  early.horizons = [Object.assign({}, quran, { day: null, block: null, starts_in: 3, next_checkpoint: null })]
+  early.next_checkpoint = null
+  early.day_colour = null
   assert.equal(logic.barMark(early, strings), null)
-  const line = logic.summary(early, strings)
-  assert.equal(line.started, false)
-  assert.equal(line.line, "Horizon starts in 3 d")
+  const sum = logic.summary(early, strings)
+  assert.equal(sum.started, false)
+  assert.equal(sum.line, "")
+  assert.equal(sum.tint, "")
+  assert.equal(logic.summaryText(sum), "Quran · starts in 3 d · 250 d")
 })
 
-test("over is green with the over tint; null colour and excused are neutral", () => {
+test("at most three horizon lines, then +n more", () => {
+  const many = plain(status)
+  many.horizons = [0, 1, 2, 3, 4].map((i) => Object.assign({}, quran, { id: "h" + i, name: "H" + i, position: i }))
+  const sum = logic.summary(many, strings)
+  assert.deepEqual(plain(sum.lines.map((l) => l.id)), ["h0", "h1", "h2"])
+  assert.equal(sum.more, "+2 more")
+  assert.match(logic.summaryText(sum), /\n\+2 more$/)
+})
+
+test("over is green with the over tint; a null colour is neutral", () => {
   assert.equal(logic.dayTint("green", true), "#6a8fb3")
   assert.equal(logic.dayTint("green", false), "#6c9a64")
   assert.equal(logic.dayTint("red", false), "#b5574a")
   assert.equal(logic.dayTint(null, false), "")
-  const excused = Object.assign({}, horizon, {
-    day_colour: null,
-    excused: { id: "x", day: "2031-05-14", reason: "travel", note: null, version: 2 }
-  })
-  const mark = logic.barMark(excused, strings)
-  assert.equal(mark.tint, "")
-  assert.equal(mark.excused, true)
-  const line = logic.summary(excused, strings)
-  assert.equal(line.excused, true)
-  assert.equal(line.reason, "Travel")
-  assert.deepEqual(plain(logic.unexcuseParams(line.excuse)), { expected_version: 2 })
-  assert.deepEqual(plain(logic.unexcuseParams(null)), {})
+  const plainDay = Object.assign({}, status, { day_colour: null })
+  assert.equal(logic.barMark(plainDay, strings).tint, "")
 })
 
-test("checkpoint due today", () => {
-  const today = JSON.parse(JSON.stringify(horizon))
-  today.horizon.next_checkpoint.days_left = 0
-  assert.match(logic.summary(today, strings).line, /Quran checkpoint today$/)
+test("checkpoint today", () => {
+  const today = plain(status)
+  today.horizons[0].next_checkpoint.days_left = 0
+  today.next_checkpoint.days_left = 0
+  const sum = logic.summary(today, strings)
+  assert.match(sum.line, /Quran checkpoint today$/)
+  assert.match(sum.lines[0].text, /checkpoint 100 today$/)
 })
 
 test("checkpoints due for review come from status checkpoints_due", () => {
-  assert.equal(logic.summary(horizon, strings).due, 0)
-  const due = plain(horizon)
-  due.horizon.checkpoints_due = 2
+  assert.equal(logic.summary(status, strings).due, 0)
+  const due = plain(status)
+  due.checkpoints_due = 2
   assert.equal(logic.summary(due, strings).due, 2)
-  delete due.horizon.checkpoints_due
-  assert.equal(logic.summary(due, strings).due, 0, "an older daemon without the field")
-  const early = plain(horizon)
-  early.horizon.day = null
-  early.horizon.starts_in = 3
-  assert.equal(logic.summary(early, strings).due, 0)
+  delete due.checkpoints_due
+  assert.equal(logic.summary(due, strings).due, 0)
 })
 
-test("excuse reasons are the protocol's three", () => {
-  assert.deepEqual(plain(logic.excuseParams("sick")), { reason: "sick" })
-  assert.deepEqual(plain(logic.excuseParams("travel")), { reason: "travel" })
-  assert.deepEqual(plain(logic.excuseParams("other")), { reason: "other" })
-  assert.equal(logic.excuseParams("lazy"), null)
+test("excused days are gone", () => {
+  for (const name of ["excuseParams", "unexcuseParams", "isReason", "horizonOf"])
+    assert.equal(typeof logic[name], "undefined", name)
+  assert.equal(logic.REASONS, undefined)
 })
 
 test("routine goal: floor / standard and state, minutes goal first", () => {

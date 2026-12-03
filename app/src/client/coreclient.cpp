@@ -351,9 +351,15 @@ void CoreClient::statsTable(const QJsonObject &params, Callback callback) {
             std::move(callback), true, false, Dto::decodeJson, Dto::decodeJson);
 }
 
-void CoreClient::horizonGet(Callback callback) {
-    enqueue({"horizon", "--json"}, {}, QStringLiteral("horizon.get"), std::move(callback),
-            true, false, Dto::decodeJson, Dto::decodeJson);
+void CoreClient::horizonList(Callback callback) {
+    enqueue({"horizon", "list", "--all", "--json"}, {{QStringLiteral("include_ended"), true}},
+            QStringLiteral("horizon.list"), std::move(callback), true, false, Dto::decodeJson, Dto::decodeJson);
+}
+
+void CoreClient::horizonShow(const QString &id, Callback callback) {
+    enqueue({"horizon", "show", id, "--include-left", "--json"},
+            {{QStringLiteral("id"), id}, {QStringLiteral("include_left"), true}}, QStringLiteral("horizon.get"),
+            std::move(callback), true, false, Dto::decodeJson, Dto::decodeJson);
 }
 
 void CoreClient::goalsList(Callback callback) {

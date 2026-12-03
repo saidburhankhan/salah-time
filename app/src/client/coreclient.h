@@ -78,8 +78,12 @@ public:
     // A daemon-only read (stats.table, sessions.list). Reads are coalesced by
     // method plus parameters.
     void goalsList(Callback callback);
-    // horizon.get; the CLI fallback reads `salah horizon --json`.
-    void horizonGet(Callback callback);
+    // horizon.list with ended horizons; the CLI fallback reads `salah
+    // horizon list --all --json`.
+    void horizonList(Callback callback);
+    // horizon.get with left spans; the CLI fallback reads `salah horizon show
+    // ID --include-left --json`.
+    void horizonShow(const QString &id, Callback callback);
     void goalsHistory(const QString &id, const QString &from, const QString &to, Callback callback);
     void rpcRead(const QString &method, const QJsonObject &params, Callback callback, bool stdioFallback = false);
     void insights(const QJsonObject &params, Callback callback);

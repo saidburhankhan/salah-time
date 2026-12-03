@@ -6,8 +6,7 @@ import "../controls"
 import "../goals/GoalText.js" as GoalText
 
 // The month around the selected day. Each day from Day 1 through today
-// carries its horizon colour (horizon.colours) as a dot under the date; an
-// excused day a hollow ring.
+// carries its colour (horizon.colours) as a dot under the date.
 Card {
     id: monthCalendar
     property var win
@@ -17,7 +16,7 @@ Card {
     onRangeKeyChanged: if (rangeFrom !== "") backend.loadDayColours(rangeFrom, rangeTo)
     Component.onCompleted: if (rangeFrom !== "") backend.loadDayColours(rangeFrom, rangeTo)
     function dayTint(mark) {
-        if (!mark || mark.excused || !mark.colour) return "transparent"
+        if (!mark || !mark.colour) return "transparent"
         return GoalText.stateTint(mark.colour === "green" && mark.over ? "over" : mark.colour, "transparent")
     }
     ColumnLayout {
@@ -93,7 +92,7 @@ Card {
                     }
                     Rectangle {
                         objectName: "calendarDayMark_" + parent.dayIso
-                        visible: !!parent.mark && (parent.mark.excused || !!parent.mark.colour)
+                        visible: !!parent.mark && !!parent.mark.colour
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 3
@@ -101,8 +100,6 @@ Card {
                         height: 6
                         radius: 3
                         color: monthCalendar.dayTint(parent.mark)
-                        border.width: parent.mark && parent.mark.excused ? 1 : 0
-                        border.color: monthCalendar.win.muted
                     }
                     MouseArea {
                         anchors.fill: parent

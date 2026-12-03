@@ -25,11 +25,11 @@ ApplicationWindow {
     Material.roundedScale: theme.radius
 
     // 0 Today, 1 Routines, 2 Statistics, 3 Settings, 4 an Epic, 5 Backlog, 6 Goals, 7 Insights, 8 Review, 9 Notes,
-    // 10 Reports (horizon), 11 Checkpoint review.
+    // 10 Reports (horizon), 11 Checkpoint review, 12 Horizons.
     property int page: 0
     readonly property var pageByName: ({today: 0, backlog: 5, routines: 1, statistics: 2, insights: 7,
                                         goals: 6, review: 8, notes: 9, settings: 3,
-                                        reports: 10, checkpoint: 11})
+                                        reports: 10, checkpoint: 11, horizons: 12})
     // `salah-app --page <name>`; an unknown name leaves Today open.
     function showPage(name) {
         var index = pageByName[String(name)]
@@ -39,6 +39,16 @@ ApplicationWindow {
         if (name === "statistics")
             loadStatistics()
         return true
+    }
+    // From the Horizons page: a horizon's report (Block or Horizon tab) or
+    // its checkpoint review.
+    function openHorizonReport(horizonId, tab) {
+        reportsPage.openForHorizon(String(horizonId), tab || "horizon")
+        page = 10
+    }
+    function openCheckpointFor(horizonId) {
+        checkpointPage.selectedId = String(horizonId || "")
+        page = 11
     }
     property string epicId: ""
     // The task or epic whose resource drawer is open ("" for none).
@@ -682,6 +692,14 @@ ApplicationWindow {
                 CheckpointPage {
                     id: checkpointPage
                     visible: win.page === 11
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.margins: 26
+                    win: win
+                }
+                HorizonsPage {
+                    id: horizonsPage
+                    visible: win.page === 12
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.margins: 26

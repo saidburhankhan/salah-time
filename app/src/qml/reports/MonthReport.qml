@@ -24,12 +24,11 @@ ColumnLayout {
                 { key: "green", tint: "#6c9a64", label: qsTr("green") },
                 { key: "yellow", tint: "#c49a45", label: qsTr("yellow") },
                 { key: "red", tint: "#b5574a", label: qsTr("red") },
-                { key: "over", tint: "#6a8fb3", label: qsTr("over") },
-                { key: "excused", tint: "transparent", label: qsTr("excused") }
+                { key: "over", tint: "#6a8fb3", label: qsTr("over") }
             ]
             Row {
                 required property var modelData
-                visible: Number(counts.colours[modelData.key] || 0) > 0 || modelData.key !== "excused" && modelData.key !== "over"
+                visible: Number(counts.colours[modelData.key] || 0) > 0 || modelData.key !== "over"
                 spacing: 5
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
@@ -66,7 +65,7 @@ ColumnLayout {
             win: view.win
             title: modelData.project.name
             dotColor: modelData.project.color || view.win.muted
-            detail: ReportText.kindText(modelData.kind)
+            detail: ReportText.attachmentsText(modelData.horizons, modelData.kind)
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
