@@ -38,6 +38,12 @@ attachment is removed. Order agreed with the planning session:
 4. Full checks; back up the v9 live DB; one install runs 010 + 011; journal check.
 Report each committed step to the planning session. Never merge to `main`.
 
+Progress: step 1 committed 8954cc3 (backend, migration 011, 318 tests); step 2
+committed (app/widget, Horizons = home of goals; ./scripts/test exit 0). Next: step 3
+Reports/Today redesign (item 8), then step 4 install (backup v9 first). A stray scratch
+`salah serve` (pid 2208464, XDG_RUNTIME_DIR=/tmp/hcrt.F4Fk) left by a worker: the user
+should kill it. Paused at 97% of the 5h window.
+
 Committed since the stop: 6150d90 goal include/exclude backend (migration 010; 315
 tests pass). Not installed: 7728924, b5380df, 6150d90. Live = 14a227e, v9.
 
