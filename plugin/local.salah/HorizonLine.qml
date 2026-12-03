@@ -75,19 +75,14 @@ Column {
     font.pixelSize: Style.font.caption
   }
 
-  // A checkpoint waits for review: open the app's checkpoint page.
-  Button {
+  // A checkpoint waits for review: the popup's one primary action (the
+  // accent, docs/design.md), opening the app's checkpoint page.
+  PrimaryButton {
     objectName: "salahCheckpointDue"
     visible: line.summary !== null && line.summary.due > 0
-    height: Style.space(24)
     text: line.host.tr.t("horizon.checkpointDue")
     tooltipText: line.host.tr.t("horizon.checkpointDueHint")
-    bordered: true
-    foreground: "#c49a45"
     fontFamily: line.fontFamily
-    fontSize: Style.font.caption
-    horizontalPadding: Style.space(6)
-    verticalPadding: 0
     onClicked: line.host.openCheckpointReview()
   }
 }

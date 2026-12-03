@@ -92,6 +92,23 @@ ApplicationWindow {
     readonly property color selectedFillPressed: Qt.rgba(accentColor.r, accentColor.g, accentColor.b, 0.28)
     readonly property color selectedBorder: Qt.rgba(accentColor.r, accentColor.g, accentColor.b, 0.7)
     readonly property color selectedText: Qt.tint(text, Qt.rgba(accentColor.r, accentColor.g, accentColor.b, 0.55))
+    // Button roles and neutral states (docs/design.md). Primary is the one
+    // filled-accent action; the selected chip or segment is a neutral raised
+    // surface, not the accent; red on a button is destructive only.
+    readonly property color primaryFill: Qt.rgba(accentColor.r, accentColor.g, accentColor.b, 0.86)
+    readonly property color primaryFillPressed: Qt.rgba(accentColor.r, accentColor.g, accentColor.b, 0.66)
+    readonly property color primaryText: theme.accentForeground === "white" ? text : "#16150f"
+    readonly property color hoverFill: "#24221e"
+    readonly property color raised: "#2e2c26"
+    readonly property color raisedBorder: "#5a554a"
+    readonly property color danger: "#d9786a"
+    readonly property color dangerBorder: "#5a2f29"
+    // Data without a state (hour-of-day bars, minutes per project).
+    readonly property color neutralMark: "#8a857a"
+    // "Needs attention" (a due checkpoint): the accent as a tint.
+    readonly property color attentionText: selectedText
+    readonly property color attentionFill: selectedFill
+    readonly property color attentionBorder: selectedBorder
 
     property alias timelineModel: todayPage.timelineModel
     property alias dragging: todayPage.dragging

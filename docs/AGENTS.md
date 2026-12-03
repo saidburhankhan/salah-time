@@ -33,6 +33,8 @@ daily timetable when selected.
   it must not contain prayer-time mathematics.
 - `scripts/install` and `scripts/uninstall` are ownership-checked and must not
   overwrite or delete unrelated user files.
+- UI work (app and widget popup) follows the action and colour rules in
+  `docs/design.md`.
 
 ## Source precedence
 

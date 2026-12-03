@@ -10,7 +10,8 @@ import "../goals/GoalText.js" as GoalText
 // day, one block per horizon running that day (name, Day N), then each of
 // its day goals: what it counts and its kind, the value against floor /
 // standard / ceiling as a tier bar in the state colour, and the amounts;
-// under them its counted minutes by start hour as bars.
+// under them its counted minutes by start hour as bars. A horizon's name
+// row opens its report, like its card on Horizons and Reports.
 ReportSection {
     id: card
     objectName: "todayDayReport"
@@ -50,8 +51,12 @@ ReportSection {
             Layout.topMargin: index > 0 ? 8 : 0
             spacing: 6
             RowLayout {
+                objectName: "todayDayHorizonHead_" + block.modelData.id
                 Layout.fillWidth: true
                 spacing: 8
+                function openReport() { card.win.openHorizonReport(String(block.modelData.id), "horizon") }
+                TapHandler { onTapped: card.win.openHorizonReport(String(block.modelData.id), "horizon") }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
                 ColourDot {
                     win: card.win
                     size: 10
@@ -147,7 +152,7 @@ ReportSection {
                 border.color: "transparent"
                 color: "transparent"
                 days: hours.map(h => ({ day: h.hour, minutes: Number(h.minutes || 0), planned_minutes: 0 }))
-                barColour: row => ReportText.dayTint(block.modelData.colour, block.modelData.over, card.win.selectedBorder)
+                barColour: row => ReportText.dayTint(block.modelData.colour, block.modelData.over, card.win.neutralMark)
                 labelOf: (row, index) => index % 6 === 0 ? String(row.day).padStart(2, "0") : ""
                 tooltipOf: row => String(row.day).padStart(2, "0") + ":00  ·  " + card.win.durationText(row.minutes)
                 tableHeads: [qsTr("HOUR"), qsTr("TIME")]

@@ -3,7 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // A modal yes/no question over the window: a title, what will happen, and a
-// confirm button (danger-tinted when `danger`). `confirmed` fires on yes.
+// confirm button (destructive role when `danger`, else primary). `confirmed`
+// fires on yes.
 Popup {
     id: dialog
     property var win
@@ -60,28 +61,14 @@ Popup {
                 text: qsTr("Cancel")
                 onClicked: dialog.close()
             }
-            Button {
+            AppButton {
                 id: yes
                 objectName: dialog.objectName + "Confirm"
+                win: dialog.win
+                // Red text for a destructive confirm, else the dialog's primary.
+                role: dialog.danger ? "destructive" : "primary"
                 text: dialog.confirmText
-                implicitHeight: 40
-                leftPadding: 16
-                rightPadding: 16
                 onClicked: dialog.confirm()
-                contentItem: Label {
-                    text: yes.text
-                    textFormat: Text.PlainText
-                    color: dialog.danger ? "#e7c2ba" : "#f1efe9"
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    font.pixelSize: 14
-                    font.weight: Font.Medium
-                }
-                background: Rectangle {
-                    radius: theme.radius
-                    color: dialog.danger ? (yes.down ? "#5a2a24" : "#47231e") : (yes.down ? "#3a372f" : "#2c2a24")
-                    border.color: dialog.danger ? "#7d3b32" : "#4a463c"
-                }
             }
         }
     }

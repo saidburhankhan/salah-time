@@ -109,7 +109,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         height: Style.space(26)
         text: root.strings.t("panel.delete")
-        foreground: root.mutedForeground
+        // Red text: destructive (docs/design.md).
+        foreground: Commons.Color.urgent
         fontFamily: root.fontFamily
         fontSize: Style.font.bodySmall
         horizontalPadding: Style.space(5)
@@ -147,7 +148,7 @@ Item {
         width: Style.space(36)
         height: Style.space(26)
         text: root.strings.t("panel.yes")
-        foreground: root.foreground
+        foreground: Commons.Color.urgent
         fontSize: Style.font.bodySmall
         horizontalPadding: 0
         verticalPadding: 0
@@ -290,7 +291,7 @@ Item {
             height: Style.space(24)
             text: root.strings.t("session.remove")
             tooltipText: root.strings.t("session.removeTooltip")
-            foreground: root.mutedForeground
+            foreground: Commons.Color.urgent
             fontFamily: root.fontFamily
             horizontalPadding: 0
             verticalPadding: 0

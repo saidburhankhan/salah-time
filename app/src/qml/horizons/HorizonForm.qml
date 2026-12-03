@@ -6,8 +6,8 @@ import "../controls"
 // Add or edit a horizon: name, start day, length or open-ended, checkpoint
 // interval, block length and a one-line outcome. With `horizon` set the form
 // edits it (every field stays editable; checkpoints are recomputed and past
-// reviews stay as history); otherwise it adds one. The order is changed with
-// the card's up/down buttons.
+// reviews stay as history); otherwise it adds one. Save (primary) and Cancel
+// sit bottom right; the card's End and Delete sit bottom left.
 ColumnLayout {
     id: form
     property var win
@@ -17,6 +17,8 @@ ColumnLayout {
     property bool saving: false
     property string errorText: ""
     signal done()
+    // End / Reopen and Delete while editing a horizon (bottom left).
+    property alias leftActions: leftActionsRow.data
     spacing: 8
     Layout.fillWidth: true
 
@@ -145,15 +147,24 @@ ColumnLayout {
         color: form.win.muted
         font.pixelSize: 12
     }
+    // Rare and destructive actions on the left (the card puts End / Reopen
+    // and Delete here while editing); Cancel and Save on the right.
     RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: 4
         spacing: 8
-        AppButton {
-            objectName: "horizonFormSave"
-            win: form.win
-            primary: true
-            enabled: form.canSubmit
-            text: form.saving ? qsTr("Saving…") : form.editing ? qsTr("Save horizon") : qsTr("Add horizon")
-            onClicked: form.submit()
+        Row {
+            id: leftActionsRow
+            objectName: "horizonFormLeftActions"
+            spacing: 8
+        }
+        Label {
+            Layout.fillWidth: true
+            text: form.errorText
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: form.win.danger
+            font.pixelSize: 13
         }
         AppButton {
             objectName: "horizonFormCancel"
@@ -161,14 +172,13 @@ ColumnLayout {
             text: qsTr("Cancel")
             onClicked: form.done()
         }
-        Label {
-            Layout.fillWidth: true
-            visible: form.errorText !== ""
-            text: form.errorText
-            textFormat: Text.PlainText
-            wrapMode: Text.WordWrap
-            color: "#b5574a"
-            font.pixelSize: 13
+        AppButton {
+            objectName: "horizonFormSave"
+            win: form.win
+            role: "primary"
+            enabled: form.canSubmit
+            text: form.saving ? qsTr("Saving…") : form.editing ? qsTr("Save horizon") : qsTr("Add horizon")
+            onClicked: form.submit()
         }
     }
 }

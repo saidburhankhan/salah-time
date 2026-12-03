@@ -136,22 +136,23 @@ Card {
                 width: 8
                 height: 8
                 radius: 2
-                color: "#c49a45"
+                color: dayCard.win.accentColor
             }
             Label {
                 Layout.fillWidth: true
                 text: Number(dayCard.clock.checkpoints_due) === 1 ? qsTr("Checkpoint review due")
                     : qsTr("%1 checkpoint reviews due").arg(dayCard.clock.checkpoints_due)
                 textFormat: Text.PlainText
-                color: "#c49a45"
+                wrapMode: Text.WordWrap
+                color: dayCard.win.attentionText
                 font.pixelSize: 13
             }
             AppButton {
                 objectName: "horizonCheckpointOpen"
                 win: dayCard.win
-                implicitHeight: 32
-                primary: true
-                text: qsTr("Review")
+                compact: true
+                role: "primary"
+                text: qsTr("Review checkpoint")
                 onClicked: dayCard.win.showPage("checkpoint")
             }
         }

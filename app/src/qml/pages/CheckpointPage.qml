@@ -204,7 +204,7 @@ ScrollView {
                             ? "  ·  " + qsTr("also passes Day %1").arg(page.current.passed.join(", ")) : "")
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
-                color: page.due && page.current.final ? "#c49a45" : page.win.text
+                color: page.due && page.current.final ? page.win.attentionText : page.win.text
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
             }
@@ -506,16 +506,10 @@ ScrollView {
                 text: page.draftNow.note
                 onTextChanged: if (text !== page.draftNow.note) page.setDraft("note", text)
             }
+            // The form's one primary action, bottom right; what is missing on the left.
             RowLayout {
+                Layout.fillWidth: true
                 spacing: 12
-                AppButton {
-                    objectName: "checkpointSave"
-                    win: page.win
-                    primary: true
-                    text: page.saving ? qsTr("Saving…") : qsTr("Save review")
-                    enabled: page.complete && !page.saving
-                    onClicked: page.save()
-                }
                 Label {
                     Layout.fillWidth: true
                     text: page.errorText || (page.complete ? ""
@@ -523,8 +517,16 @@ ScrollView {
                         : qsTr("Choose whether to renew or end the horizon."))
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
-                    color: page.errorText ? "#b5574a" : page.win.muted
+                    color: page.errorText ? page.win.danger : page.win.muted
                     font.pixelSize: 13
+                }
+                AppButton {
+                    objectName: "checkpointSave"
+                    win: page.win
+                    role: "primary"
+                    text: page.saving ? qsTr("Saving…") : qsTr("Save review")
+                    enabled: page.complete && !page.saving
+                    onClicked: page.save()
                 }
             }
         }

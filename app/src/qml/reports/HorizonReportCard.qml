@@ -6,7 +6,9 @@ import "ReportText.js" as ReportText
 
 // One horizon on the Reports page (a report.horizons card): its name and
 // Day N / length, this week's red / yellow / green days, its streak and next
-// checkpoint. Clicking it opens the horizon's report.
+// checkpoint. Clicking it opens the horizon's report; while a checkpoint is
+// due, "Review checkpoint" is its one primary action, bottom right
+// (docs/design.md).
 Pane {
     id: card
     property var win
@@ -20,9 +22,20 @@ Pane {
     padding: 16
     hoverEnabled: true
     opacity: ended ? 0.8 : 1
+    readonly property int due: Number(horizon.checkpoints_due || 0)
     background: Card {
         win: card.win
-        border.color: card.hovered ? card.win.selectedBorder : card.win.border
+        border.color: card.hovered ? card.win.raisedBorder : card.win.border
+    }
+    // A click on the card that no button or field takes (the handler lands
+    // on the content item; it grabs on press so the Pane cannot take it).
+    TapHandler {
+        objectName: "reportsCardTap"
+        gesturePolicy: TapHandler.ReleaseWithinBounds
+        onTapped: card.open()
+    }
+    HoverHandler {
+        cursorShape: Qt.PointingHandCursor
     }
 
     function open() { opened(String(horizon.id || "")) }
@@ -110,15 +123,25 @@ Pane {
             Label {
                 objectName: "reportsCardCheckpoint"
                 text: [ReportText.checkpointText(card.horizon.next_checkpoint) || (card.ended ? "" : qsTr("No checkpoint ahead")),
-                       Number(card.horizon.checkpoints_due || 0) > 0 ? qsTr("review due") : ""].filter(Boolean).join("  ·  ")
+                       card.due > 0 ? qsTr("review due") : ""].filter(Boolean).join("  ·  ")
                 textFormat: Text.PlainText
-                color: Number(card.horizon.checkpoints_due || 0) > 0 ? "#c49a45" : card.win.muted
+                color: card.due > 0 ? card.win.attentionText : card.win.muted
                 font.pixelSize: 12
+            }
+        }
+        RowLayout {
+            visible: card.due > 0
+            Layout.fillWidth: true
+            Item { Layout.fillWidth: true }
+            AppButton {
+                objectName: "reportsCardReview_" + String(card.horizon.id || "")
+                win: card.win
+                role: "primary"
+                text: qsTr("Review checkpoint")
+                onClicked: card.win.openCheckpointFor(String(card.horizon.id || ""))
             }
         }
     }
 
-    TapHandler { onTapped: card.open() }
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
     Keys.onReturnPressed: card.open()
 }

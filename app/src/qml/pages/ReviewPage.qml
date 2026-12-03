@@ -240,7 +240,7 @@ ScrollView {
                 width: parent.width * total.minutes / Math.max(1, total.maxMinutes)
                 height: parent.height
                 radius: 3
-                color: page.win.selectedBorder
+                color: page.win.neutralMark
             }
         }
         Label {
@@ -658,16 +658,11 @@ ScrollView {
                             page.updateState(page.week, state.saved, text, state.pending)
                         }
                     }
+                    // The reflection's one primary action, bottom right.
                     RowLayout {
+                        Layout.fillWidth: true
                         spacing: 12
-                        AppButton {
-                            objectName: "reviewSave"
-                            win: page.win
-                            primary: true
-                            text: qsTr("Save")
-                            enabled: page.dirty && page.reflection.pending === null
-                            onClicked: page.saveDraft()
-                        }
+                        Item { Layout.fillWidth: true }
                         Label {
                             id: savedLabel
                             objectName: "reviewSaved"
@@ -682,6 +677,14 @@ ScrollView {
                                 to: 0
                                 duration: 2500
                             }
+                        }
+                        AppButton {
+                            objectName: "reviewSave"
+                            win: page.win
+                            role: "primary"
+                            text: qsTr("Save")
+                            enabled: page.dirty && page.reflection.pending === null
+                            onClicked: page.saveDraft()
                         }
                     }
                 }

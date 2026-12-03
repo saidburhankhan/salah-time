@@ -131,18 +131,9 @@ ColumnLayout {
                     objectName: "checkpointReviewEdit_" + review.reviewId
                     visible: history.editable && !review.editing
                     win: history.win
-                    implicitHeight: 30
+                    compact: true
                     text: qsTr("Edit")
                     onClicked: review.startEdit()
-                }
-                AppButton {
-                    objectName: "checkpointReviewDelete_" + review.reviewId
-                    visible: history.editable && !review.editing
-                    enabled: !review.saving
-                    win: history.win
-                    implicitHeight: 30
-                    text: qsTr("Delete")
-                    onClicked: deleteDialog.ask()
                 }
             }
             Label {
@@ -279,20 +270,31 @@ ColumnLayout {
                     textFormat: TextEdit.PlainText
                     placeholderText: qsTr("Review note (optional)")
                 }
+                // Delete (red) on the left; Cancel and Save on the right.
                 RowLayout {
+                    Layout.fillWidth: true
                     spacing: 8
                     AppButton {
-                        objectName: "checkpointReviewSave_" + review.reviewId
-                        win: history.win
-                        primary: true
+                        objectName: "checkpointReviewDelete_" + review.reviewId
                         enabled: !review.saving
-                        text: qsTr("Save review")
-                        onClicked: review.save()
+                        win: history.win
+                        role: "destructive"
+                        text: qsTr("Delete")
+                        onClicked: deleteDialog.ask()
                     }
+                    Item { Layout.fillWidth: true }
                     AppButton {
                         win: history.win
                         text: qsTr("Cancel")
                         onClicked: review.editing = false
+                    }
+                    AppButton {
+                        objectName: "checkpointReviewSave_" + review.reviewId
+                        win: history.win
+                        role: "primary"
+                        enabled: !review.saving
+                        text: qsTr("Save review")
+                        onClicked: review.save()
                     }
                 }
             }
@@ -302,7 +304,7 @@ ColumnLayout {
                 text: review.errorText
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
-                color: "#b5574a"
+                color: history.win.danger
                 font.pixelSize: 12
             }
 

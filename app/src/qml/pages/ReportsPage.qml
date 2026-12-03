@@ -68,12 +68,14 @@ ScrollView {
         width: page.availableWidth
         spacing: 14
 
+        // Needs attention, on a horizon's report (the list's cards carry
+        // their own "Review checkpoint").
         Pane {
             objectName: "reportsCheckpointBanner"
-            visible: Number((backend.statusHorizon || {}).checkpoints_due || 0) > 0
+            visible: page.openId !== "" && Number((backend.statusHorizon || {}).checkpoints_due || 0) > 0
             Layout.fillWidth: true
             padding: 12
-            background: Rectangle { radius: theme.radius; color: Qt.rgba(0.77, 0.6, 0.27, 0.12); border.color: "#c49a45" }
+            background: Rectangle { radius: theme.radius; color: page.win.attentionFill; border.color: page.win.attentionBorder }
             contentItem: RowLayout {
                 spacing: 12
                 Label {
@@ -85,8 +87,9 @@ ScrollView {
                     font.pixelSize: 14
                 }
                 AppButton {
+                    objectName: "reportsBannerReview"
                     win: page.win
-                    primary: true
+                    role: "primary"
                     text: qsTr("Review checkpoint")
                     onClicked: page.win.showPage("checkpoint")
                 }

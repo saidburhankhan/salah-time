@@ -1,7 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 
-// The Chart / Table switch in a chart's header.
+// The Chart / Table switch in a chart's header: a neutral segmented pair,
+// the selected one raised (docs/design.md).
 Row {
     id: modeRow
     property var win
@@ -33,14 +34,14 @@ Row {
                 textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                color: choice.current ? (modeRow.win ? modeRow.win.selectedText : "#d6d2ca") : (modeRow.win ? modeRow.win.muted : "#8f8a80")
+                color: choice.current ? (modeRow.win ? modeRow.win.text : "#f1efe9") : (modeRow.win ? modeRow.win.muted : "#8f8a80")
                 font.pixelSize: 12
             }
             background: Rectangle {
                 radius: 6
-                color: choice.current && modeRow.win ? modeRow.win.selectedFill : "transparent"
+                color: choice.current && modeRow.win ? modeRow.win.raised : "transparent"
                 border.width: 1
-                border.color: modeRow.win ? (choice.current ? modeRow.win.selectedBorder : modeRow.win.border) : "transparent"
+                border.color: modeRow.win ? (choice.current ? modeRow.win.raisedBorder : modeRow.win.border) : "transparent"
             }
             onClicked: modeRow.chosen(modelData.table)
         }

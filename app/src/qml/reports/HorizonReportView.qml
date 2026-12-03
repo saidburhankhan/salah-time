@@ -487,17 +487,15 @@ ColumnLayout {
             font.pixelSize: 14
         }
         Item { Layout.fillWidth: true }
-        Repeater {
+        // Range: a neutral segmented control (docs/design.md).
+        Segmented {
+            objectName: "horizonRangeControl"
+            win: view.win
+            namePrefix: "horizonRange_"
             model: [{ id: "day", name: qsTr("Day") }, { id: "week", name: qsTr("Week") }, { id: "month", name: qsTr("Month") },
                     { id: "block", name: qsTr("Block") }, { id: "all", name: qsTr("All") }, { id: "custom", name: qsTr("Custom") }]
-            ChoiceChip {
-                required property var modelData
-                objectName: "horizonRange_" + modelData.id
-                win: view.win
-                text: modelData.name
-                selected: view.range === modelData.id
-                onClicked: view.setRange(modelData.id)
-            }
+            current: view.range
+            onPicked: id => view.setRange(id)
         }
     }
     RowLayout {
@@ -533,12 +531,12 @@ ColumnLayout {
             enabled: view.canStep(1)
             onClicked: view.step(1)
         }
-        ChoiceChip {
+        AppButton {
             objectName: "horizonReportCurrent"
             visible: view.range !== "all" && view.range !== "custom"
             win: view.win
+            enabled: view.anchor !== ""
             text: qsTr("Current")
-            selected: view.anchor === ""
             onClicked: view.anchor = ""
         }
         Item { Layout.fillWidth: true }
@@ -548,21 +546,14 @@ ColumnLayout {
             color: view.win.muted
             font.pixelSize: 13
         }
-        Repeater {
-            model: ["hour", "day", "week", "month"]
-            ChoiceChip {
-                required property string modelData
-                objectName: "horizonShowBy_" + modelData
-                win: view.win
-                implicitHeight: 32
-                leftPadding: 10
-                rightPadding: 10
-                text: view.showByName(modelData)
-                enabled: view.showByChoices.indexOf(modelData) >= 0
-                opacity: enabled ? 1 : 0.35
-                selected: view.showBy === modelData
-                onClicked: view.setShowBy(modelData)
-            }
+        Segmented {
+            objectName: "horizonShowByControl"
+            win: view.win
+            namePrefix: "horizonShowBy_"
+            segmentHeight: 32
+            model: ["hour", "day", "week", "month"].map(by => ({ id: by, name: view.showByName(by), enabled: view.showByChoices.indexOf(by) >= 0 }))
+            current: view.showBy
+            onPicked: id => view.setShowBy(id)
         }
         Label {
             visible: !!view.series
@@ -790,7 +781,7 @@ ColumnLayout {
                     border.color: "transparent"
                     color: "transparent"
                     days: details.hours.map(h => ({ day: h.hour, minutes: Number(h.minutes || 0), planned_minutes: 0 }))
-                    barColour: row => view.win.selectedBorder
+                    barColour: row => view.win.neutralMark
                     labelOf: (row, index) => index % 3 === 0 ? String(row.day).padStart(2, "0") : ""
                     tooltipOf: row => String(row.day).padStart(2, "0") + ":00  ·  " + view.win.durationText(row.minutes)
                     tableHeads: [qsTr("HOUR"), qsTr("TIME")]
@@ -969,7 +960,7 @@ ColumnLayout {
             legend: []
             border.color: "transparent"
             days: hourSection.hours.map(h => ({ day: h.hour, minutes: Number(h.minutes || 0), planned_minutes: 0 }))
-            barColour: row => view.win.selectedBorder
+            barColour: row => view.win.neutralMark
             labelOf: (row, index) => index % 3 === 0 ? String(row.day).padStart(2, "0") : ""
             tooltipOf: row => String(row.day).padStart(2, "0") + ":00  ·  " + view.win.durationText(row.minutes)
             tableHeads: [qsTr("HOUR"), qsTr("TIME")]

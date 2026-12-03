@@ -2,6 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import "FormKeys.js" as FormKeys
 
+// A choice among several (a kind, a project, a decision). The selected one
+// is a neutral raised surface: the accent is kept for the primary action
+// and "needs attention" (docs/design.md).
 Button {
     id: control
     property var win
@@ -33,18 +36,19 @@ Button {
                 anchors.verticalCenter: parent.verticalCenter
                 text: control.text
                 textFormat: Text.PlainText
-                color: !control.enabled ? "#6f6b63" : (control.selected ? control.win.selectedText : "#d6d2ca")
+                color: !control.enabled ? "#6f6b63" : (control.selected ? control.win.text : "#bdb8ae")
                 font.pixelSize: 14
+                font.weight: control.selected ? Font.Medium : Font.Normal
             }
         }
     }
     background: Rectangle {
         radius: Math.max(6, theme.radius)
         color: control.selected
-            ? (control.down ? control.win.selectedFillPressed : control.win.selectedFill)
+            ? (control.down ? control.win.border : control.win.raised)
             : (control.down ? control.win.border : "transparent")
         border.width: 1
-        border.color: control.selected ? control.win.selectedBorder : control.win.border
+        border.color: control.selected ? control.win.raisedBorder : control.win.border
         opacity: control.enabled ? 1 : 0.6
     }
 }

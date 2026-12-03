@@ -89,6 +89,7 @@
         <file alias="qml/controls/AppButton.qml">qml/controls/AppButton.qml</file>
         <file alias="qml/controls/TrackingDateField.qml">qml/controls/TrackingDateField.qml</file>
         <file alias="qml/controls/ChoiceChip.qml">qml/controls/ChoiceChip.qml</file>
+        <file alias="qml/controls/Segmented.qml">qml/controls/Segmented.qml</file>
         <file alias="qml/controls/SidebarItem.qml">qml/controls/SidebarItem.qml</file>
         <file alias="qml/controls/LineIcon.qml">qml/controls/LineIcon.qml</file>
         <file alias="qml/controls/Card.qml">qml/controls/Card.qml</file>

@@ -783,6 +783,15 @@ esac
             if (child->objectName() == name && child->isVisible()) return child;
         return nullptr;
     }
+    // Visible buttons with this role (docs/design.md) inside `parent`.
+    static int shownWithRole(QObject *parent, const QString &role) {
+        auto *item = qobject_cast<QQuickItem *>(parent);
+        int count = 0;
+        if (!item) return 0;
+        for (QQuickItem *child : quickDescendants(item))
+            if (child->isVisible() && child->property("role").toString() == role) ++count;
+        return count;
+    }
     static bool hasVisualText(QQuickWindow *window, const QString &text) {
         for (QQuickItem *item : quickDescendants(window->contentItem()))
             if (item->isVisible() && item->property("text").toString() == text) return true;
@@ -6858,6 +6867,12 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         const QJsonArray colours = rpcFixture("horizon_colours").value("result").toArray();
         const auto tracking = trackingHandler(state);
         bool careerEnded = false;
+        bool quranDue = false;
+        const auto quran = [&] {
+            QJsonObject view = quranView;
+            view["checkpoints_due"] = quranDue ? 1 : 0;
+            return view;
+        };
         const auto career = [&] {
             QJsonObject view = careerView();
             if (careerEnded) view["ended_on"] = "2031-05-30";
@@ -6866,7 +6881,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         daemon.setHandler([&](const QJsonObject &request, QLocalSocket *socket, FakeDaemon *server) {
             const QString method = request.value("method").toString();
             const QJsonObject params = request.value("params").toObject();
-            if (method == "horizon.list") server->respond(socket, request, QJsonArray{quranView, career()});
+            if (method == "horizon.list") server->respond(socket, request, QJsonArray{quran(), career()});
             else if (method == "horizon.get")
                 server->respond(socket, request, params.value("id").toString() == "h2"
                     ? QJsonObject{{"horizon", career()}, {"checkpoints", QJsonArray{}}, {"due", QJsonArray{}}, {"goals", careerGoals}}
@@ -7004,19 +7019,44 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QVERIFY(firstShown(window, "horizonCard_h2"));
         QCOMPARE(firstShown(window, "horizonDay_<id:1>")->property("text").toString(), QString("Day 14 / 250  ·  Block 1"));
         QVERIFY(firstShown(window, "horizonDay_h2")->property("text").toString().startsWith("Starts in 5 d"));
-        QVERIFY(!firstShown(window, "horizonEnd_h2"));   // not begun: nothing to end
-        QVERIFY(firstShown(window, "horizonEnd_<id:1>"));
         QTRY_VERIFY(firstShown(window, "goalMeter_<id:2>"));
         QVERIFY(firstShown(window, "goalMeter_cg1"));
         QVERIFY(!firstShown(window, "goalMeter_cg2"));   // ended: only in Edit
         QCOMPARE(firstShown(window, "horizonProjectChip_<id:1>_<id:3>")->property("text").toString(), QString("Quran"));
         QCOMPARE(firstShown(window, "horizonGoalsTitle_h2")->property("text").toString(), QString("1 goal"));
         QVERIFY(!firstShown(window, "goalRow_cg1"));   // view mode: no goal actions
+        // Design rules (docs/design.md): in view mode a card has only Edit
+        // (small, neutral); no Report / Block; reorder, End, Reopen and Delete
+        // only in Edit mode; no primary while no checkpoint is due.
+        for (const QString &id : {QString("<id:1>"), QString("h2")}) {
+            QVERIFY(firstShown(window, "horizonEdit_" + id));
+            QCOMPARE(firstShown(window, "horizonEdit_" + id)->property("role").toString(), QString("neutral"));
+            QVERIFY(firstShown(window, "horizonEdit_" + id)->property("compact").toBool());
+            for (const char *gone : {"horizonReport_", "horizonBlockReport_", "horizonUp_", "horizonDown_", "horizonEnd_",
+                                     "horizonReopen_", "horizonDelete_", "horizonReview_"})
+                QVERIFY2(!firstShown(window, gone + id), qPrintable(gone + id));
+            QCOMPARE(shownWithRole(firstShown(window, "horizonCard_" + id), "primary"), 0);
+        }
+        QVERIFY(visualNamed(window, "horizonReport_<id:1>").isEmpty());
+        QVERIFY(visualNamed(window, "horizonBlockReport_<id:1>").isEmpty());
+        // Edit mode: reorder, End and Delete (destructive), Save the one primary.
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_<id:1>"), "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_h2"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "horizonEnd_<id:1>"));
+        QVERIFY(!firstShown(window, "horizonEnd_h2"));   // not begun: nothing to end
+        QVERIFY(firstShown(window, "horizonUp_h2") && firstShown(window, "horizonDown_<id:1>"));
+        QCOMPARE(firstShown(window, "horizonEnd_<id:1>")->property("role").toString(), QString("neutral"));
+        for (const QString &id : {QString("<id:1>"), QString("h2")}) {
+            QCOMPARE(firstShown(window, "horizonDelete_" + id)->property("role").toString(), QString("destructive"));
+            QCOMPARE(shownWithRole(firstShown(window, "horizonCard_" + id), "primary"), 1);
+            QCOMPARE(findChildShown(firstShown(window, "horizonCard_" + id), "horizonFormSave")->property("role").toString(), QString("primary"));
+        }
         // Delete asks first and names how many goals go with it.
         const int removes = requestCount(daemon, "horizon.remove");
         QVERIFY(!firstShown(window, "horizonDeleteDialog_h2Confirm"));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonDelete_h2"), "clicked"));
         QTRY_VERIFY(firstShown(window, "horizonDeleteDialog_h2Confirm"));
+        QCOMPARE(firstShown(window, "horizonDeleteDialog_h2Confirm")->property("role").toString(), QString("destructive"));
         QVERIFY(hasVisualText(window, "This deletes the horizon, its 2 goals and its checkpoint reviews. Sessions, projects and tasks are never touched."));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonDeleteDialog_h2Cancel"), "clicked"));
         QTRY_VERIFY(!firstShown(window, "horizonDeleteDialog_h2Confirm"));
@@ -7034,6 +7074,41 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QVERIFY(hasVisualText(window, "Yesterday becomes its last day and its goals end with it. Its reports, reviews and goal history stay; Reopen runs the horizon again, but its goals stay ended."));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEndDialog_<id:1>Cancel"), "clicked"));
         QTRY_VERIFY(!firstShown(window, "horizonEndDialog_<id:1>Confirm"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_<id:1>"), "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_h2"), "clicked"));
+        QTRY_VERIFY(!firstShown(window, "horizonEnd_<id:1>"));
+        QVERIFY(!firstShown(window, "horizonDelete_h2"));
+        // A click on the card opens its report.
+        {
+            auto *cardItem = qobject_cast<QQuickItem *>(firstShown(window, "horizonCard_<id:1>"));
+            QVERIFY(cardItem);
+            // Between the day label and Edit: card, not a button.
+            QTest::mouseClick(window, Qt::LeftButton, {}, cardItem->mapToScene(QPointF(cardItem->width() * 0.6, 30)).toPoint());
+            QTRY_COMPARE(root->property("page").toInt(), 10);
+            QCOMPARE(findByName(root.data(), "reportsPage")->property("openId").toString(), QString("<id:1>"));
+            QMetaObject::invokeMethod(findByName(root.data(), "reportsPage"), "closeHorizon");
+            QVERIFY(QMetaObject::invokeMethod(root.data(), "showPage", Q_ARG(QVariant, QVariant("horizons"))));
+            QTRY_VERIFY(firstShown(window, "horizonCard_<id:1>"));
+        }
+        // A due checkpoint: "Review checkpoint" is the card's one primary.
+        quranDue = true;
+        backend.loadHorizons();
+        QTRY_VERIFY(firstShown(window, "horizonReview_<id:1>"));
+        QCOMPARE(firstShown(window, "horizonReview_<id:1>")->property("role").toString(), QString("primary"));
+        QCOMPARE(shownWithRole(firstShown(window, "horizonCard_<id:1>"), "primary"), 1);
+        QCOMPARE(shownWithRole(firstShown(window, "horizonCard_h2"), "primary"), 0);
+        {
+            // A real click on the button reviews; the card under it does not navigate.
+            auto *review = qobject_cast<QQuickItem *>(firstShown(window, "horizonReview_<id:1>"));
+            QTest::mouseClick(window, Qt::LeftButton, {}, review->mapToScene(QPointF(review->width() / 2, review->height() / 2)).toPoint());
+        }
+        QTRY_COMPARE(root->property("page").toInt(), 11);
+        QTest::qWait(50);
+        QCOMPARE(root->property("page").toInt(), 11);
+        QVERIFY(QMetaObject::invokeMethod(root.data(), "showPage", Q_ARG(QVariant, QVariant("horizons"))));
+        quranDue = false;
+        backend.loadHorizons();
+        QTRY_VERIFY(!firstShown(window, "horizonReview_<id:1>"));
         QCOMPARE(attachmentWording(window), QString());
         for (const char *gone : {"attachmentLabel_m2", "horizonCandidate_h2_study", "horizonAttachSave_h2",
                                  "horizonProjectsTitle_h2", "horizonShowLeft_h2", "horizonFormName"})
@@ -7094,18 +7169,29 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QCOMPARE(params.value("expected_version").toInt(), 1);
         QVERIFY(!params.contains("target") && !params.contains("include"));
         // History opens under the goal.
-        QVERIFY(QMetaObject::invokeMethod(findChildShown(firstShown(window, "goalRow_cg1"), "goalHistoryButton"), "clicked"));
+        // History opens from a click on the row; End and Delete only in its Edit form.
+        QVERIFY(!findChildShown(firstShown(window, "goalRow_cg1"), "goalHistoryButton"));
+        QVERIFY(!findChildShown(firstShown(window, "goalRow_cg1"), "goalEndButton"));
+        QVERIFY(!findChildShown(firstShown(window, "goalRow_cg1"), "goalRemoveButton"));
+        QCOMPARE(findChildShown(firstShown(window, "goalRow_cg1"), "goalEditButton")->property("role").toString(), QString("neutral"));
+        {
+            auto *rowArea = qobject_cast<QQuickItem *>(findChildShown(firstShown(window, "goalRow_cg1"), "goalRowArea"));
+            QVERIFY(rowArea);
+            QTest::mouseClick(window, Qt::LeftButton, {}, rowArea->mapToScene(QPointF(rowArea->width() * 0.5, 4)).toPoint());
+        }
         QTRY_COMPARE(backend.goalHistoryId(), QString("cg1"));
         // Done leaves edit mode and closes the history.
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_h2"), "clicked"));
         QTRY_VERIFY(!firstShown(window, "horizonFormName"));
         QTRY_COMPARE(backend.goalHistoryId(), QString());
         QVERIFY(!firstShown(window, "goalRow_cg1"));
-        // Links to the horizon's report page, on All (its current block).
-        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonBlockReport_h2"), "clicked"));
+        // The card opens its report page (Week the first time); Block is a range there.
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonCard_h2"), "openReport"));
         QCOMPARE(root->property("page").toInt(), 10);
         QCOMPARE(findByName(root.data(), "reportsPage")->property("openId").toString(), QString("h2"));
         QTRY_VERIFY(firstShown(window, "horizonReportView"));
+        QCOMPARE(firstShown(window, "horizonReportView")->property("range").toString(), QString("week"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonRange_block"), "clicked"));
         QCOMPARE(firstShown(window, "horizonReportView")->property("range").toString(), QString("block"));
         QMetaObject::invokeMethod(findByName(root.data(), "reportsPage"), "closeHorizon");
 
@@ -7115,8 +7201,12 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QMetaObject::invokeMethod(root.data(), "showPage", Q_ARG(QVariant, QVariant("horizons")));
         QTRY_VERIFY(firstShown(window, "horizonsShowEnded"));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonsShowEnded"), "clicked"));
-        QTRY_VERIFY(firstShown(window, "horizonReopen_h2"));
+        QTRY_VERIFY(firstShown(window, "horizonCard_h2"));
+        QVERIFY(!firstShown(window, "horizonReopen_h2"));   // Reopen lives in Edit mode
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_h2"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "horizonReopen_h2"));
+        QCOMPARE(firstShown(window, "horizonReopen_h2")->property("role").toString(), QString("neutral"));
+        QVERIFY(!firstShown(window, "horizonEnd_h2"));
         QTRY_VERIFY(firstShown(window, "goalRow_cg1"));
         QVERIFY(!firstShown(window, "horizonAddGoal_h2"));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_h2"), "clicked"));
@@ -7412,7 +7502,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QCOMPARE(findChildShown(quranCard, "reportsCardDay")->property("text").toString(), QString("Day 14 / 100"));
         QCOMPARE(findChildShown(quranCard, "reportsCardStreak")->property("text").toString(), QString("Streak 3 days"));
         QVERIFY(findChildShown(quranCard, "reportsCardCheckpoint")->property("text").toString().startsWith("Checkpoint 50"));
-        QVERIFY(firstShown(window, "reportsCheckpointBanner"));
+        QVERIFY(!firstShown(window, "reportsCheckpointBanner"));   // the cards carry their own
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "reportsEndedToggle"), "clicked"));
         QTRY_VERIFY(firstShown(window, "reportsCard_" + oldId));
         // A card opens its horizon on Week: Monday to Sunday by day.
@@ -7420,6 +7510,13 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QVERIFY(QMetaObject::invokeMethod(quranCard, "open"));
         QTRY_VERIFY(firstShown(window, "horizonReportView"));
         QVERIFY(!firstShown(window, "reportsCard_" + quranId));
+        QVERIFY(firstShown(window, "reportsCheckpointBanner"));
+        // Range and Show by are neutral segmented controls; Current is neutral.
+        QVERIFY(firstShown(window, "horizonRangeControl") && firstShown(window, "horizonShowByControl"));
+        QVERIFY(firstShown(window, "horizonRange_week")->property("selected").toBool());
+        if (QObject *current = firstShown(window, "horizonReportCurrent"))
+            QCOMPARE(current->property("role").toString(), QString("neutral"));
+        QCOMPARE(shownWithRole(firstShown(window, "horizonReportView"), "primary"), 0);
         QObject *view = firstShown(window, "horizonReportView");
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject().value("horizon_id").toString(), quranId);
         // (the backend checks above last asked by month)
@@ -7732,7 +7829,12 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
                  (QJsonArray{QJsonObject{{"goal_id", "<id:6>"}, {"decision", "adjust"}, {"note", "Harder"}, {"floor", 45.0}, {"target", 90.0}},
                              QJsonObject{{"goal_id", "<id:7>"}, {"decision", "end"}}}));
         const int removes = requestCount(daemon, "checkpoint.remove");
+        // Delete is in the review's Edit form only, destructive, and asks first.
+        QTRY_VERIFY(firstShown(window, "checkpointReviewEdit_<id:8>"));
+        QVERIFY(!firstShown(window, "checkpointReviewDelete_<id:8>"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "checkpointReviewEdit_<id:8>"), "clicked"));
         QTRY_VERIFY(firstShown(window, "checkpointReviewDelete_<id:8>"));
+        QCOMPARE(firstShown(window, "checkpointReviewDelete_<id:8>")->property("role").toString(), QString("destructive"));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "checkpointReviewDelete_<id:8>"), "clicked"));
         QTRY_VERIFY(firstShown(window, "checkpointReviewDeleteDialog_<id:8>Confirm"));
         QCOMPARE(requestCount(daemon, "checkpoint.remove"), removes);
@@ -7818,15 +7920,24 @@ esac
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonEdit_h1"), "clicked"));
         QTRY_VERIFY(firstShown(window, "goalRow_g5"));
         QCOMPARE(firstShown(window, "goalValue")->property("text").toString(), QString("Sum too large"));
-        QVERIFY(firstShown(window, "goalRemoveButton"));
+        QVERIFY(!firstShown(window, "goalRemoveButton"));   // only in the goal's Edit form
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "goalEditButton"), "clicked"));
         QCOMPARE(firstShown(window, "goalTargetField")->property("text").toString(), QString("4.25"));
+        // Delete is destructive and asks first.
+        QTRY_VERIFY(firstShown(window, "goalRemoveButton"));
+        QCOMPARE(firstShown(window, "goalRemoveButton")->property("role").toString(), QString("destructive"));
+        QCOMPARE(firstShown(window, "goalEditSave")->property("role").toString(), QString("primary"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "goalRemoveButton"), "clicked"));
+        QTRY_VERIFY(firstShown(window, "goalRemoveConfirm"));
+        QCOMPARE(firstShown(window, "goalRemoveConfirm")->property("role").toString(), QString("destructive"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "goalConfirmKeep"), "clicked"));
+        QTRY_VERIFY(!firstShown(window, "goalRemoveConfirm"));
         shotWindow(window, "goals-full-target.png");
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "goalEditSave"), "clicked"));
         waitForBackendIdle(backend);
         QVERIFY(offlineRequests(dir).isEmpty());
 
-        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "goalHistoryButton"), "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "goalRow_g5"), "toggleHistory"));
         QTRY_COMPARE(backend.goalHistory().size(), 2);
         auto *overflowRow = qobject_cast<QQuickItem *>(firstShown(window, "goalHistoryRow_0"));
         QVERIFY(overflowRow);
@@ -8007,15 +8118,15 @@ esac
         QCOMPARE(valueOf("g5"), QString("4.4"));
         QCOMPARE(valueOf("g6"), QString("3 times"));
         QVERIFY(findItemByName(visualNamed(window, "goalRow_g1").value(0), "goalMet")->property("visible").toBool());
-        QObject *button = findItemByName(visualNamed(window, "goalRow_g1").value(0), "goalHistoryButton"); QVERIFY(button);
-        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QVERIFY(!findItemByName(visualNamed(window, "goalRow_g1").value(0), "goalHistoryButton"));   // the row is the link
+        QVERIFY(QMetaObject::invokeMethod(visualNamed(window, "goalRow_g1").value(0), "toggleHistory"));
         QTRY_COMPARE_WITH_TIMEOUT(backend.goalHistory().size(), 2, 3000);
         QTRY_VERIFY_WITH_TIMEOUT(!visualNamed(window, "goalHistoryRow_1").isEmpty(), 3000);
         QCOMPARE(visualNamed(window, "goalHistorySummary").value(0)->property("text").toString(), QString("Met in 1 of 2 periods"));
         QCOMPARE(lastRequest(daemon, "goals.history").value("params").toObject().value("id").toString(), QString("g1"));
         shotWindow(window, "horizons-goals-edit.png");
 
-        QVERIFY(QMetaObject::invokeMethod(findItemByName(visualNamed(window, "goalRow_g2").value(0), "goalHistoryButton"), "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(visualNamed(window, "goalRow_g2").value(0), "toggleHistory"));
         QVERIFY(QMetaObject::invokeMethod(findItemByName(visualNamed(window, "goalRow_g2").value(0), "goalEditButton"), "clicked"));
         QObject *field = findItemByName(visualNamed(window, "goalRow_g2").value(0), "goalTargetField"); QVERIFY(field);
         QCOMPARE(field->property("text").toString(), QString("50"));
@@ -8030,7 +8141,9 @@ esac
         QCOMPARE(backend.goalHistoryId(), QString("g2"));
         QTRY_COMPARE(lastRequest(daemon, "goals.history").value("params").toObject().value("id").toString(), QString("g2"));
         QTRY_VERIFY(firstShown(window, "goalHistoryRow_1"));
-        // Ending asks first.
+        // Ending lives in the goal's Edit form and asks first.
+        QVERIFY(!findItemByName(visualNamed(window, "goalRow_g3").value(0), "goalEndButton")->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(findItemByName(visualNamed(window, "goalRow_g3").value(0), "goalEditButton"), "clicked"));
         QVERIFY(QMetaObject::invokeMethod(findItemByName(visualNamed(window, "goalRow_g3").value(0), "goalEndButton"), "clicked"));
         QCOMPARE(requestCount(daemon, "goal.end"), 0);
         QVERIFY(QMetaObject::invokeMethod(findItemByName(visualNamed(window, "goalRow_g3").value(0), "goalEndConfirm"), "clicked"));

@@ -8,14 +8,15 @@ import "../reports/ReportText.js" as ReportText
 import "../goals/GoalText.js" as GoalText
 
 // One horizon on the Horizons page, the home of its goals: where it stands
-// (Day N of its length or when it starts, the current block), its outcome
-// and next checkpoint, links to its reports and to a due checkpoint review,
-// the projects its goals count as chips under the title (derived,
-// read-only), its active goals (what each counts, state colour, value
-// against floor / target / ceiling); then move up /
-// down, Edit, End or Reopen, and Delete. Edit opens the horizon form and
-// its goals with edit / end / delete and history, ended goals folded, and
-// an Add goal form whose goals land in this horizon.
+// (Day N of its length or when it starts, the current block), the projects
+// its goals count as chips under the title (derived, read-only), its outcome
+// and next checkpoint, and its active goals against their tiers. Laid out by
+// docs/design.md: clicking the card opens its report; Edit (small, neutral)
+// sits top right; "Review checkpoint" is the one primary action, bottom
+// right, only while a checkpoint is due. Reorder, End / Reopen and Delete
+// live only in Edit mode, which also opens the horizon form and its goals
+// (edit / end / delete and history inside each goal's edit form, ended
+// goals folded) and an Add goal form whose goals land in this horizon.
 Pane {
     id: card
     property var win
@@ -53,7 +54,27 @@ Pane {
     objectName: "horizonCard_" + horizonId
     Layout.fillWidth: true
     padding: 18
-    background: Card { win: card.win }
+    hoverEnabled: true
+    // The card itself is the way to its report (no Report / Block buttons:
+    // Block is a range on the report page). Buttons on top take their own
+    // clicks; in Edit mode the card does not navigate.
+    background: Card {
+        win: card.win
+        border.color: card.hovered && !card.editing ? card.win.raisedBorder : card.win.border
+    }
+    // A click on the card that no button or field takes (the handler lands
+    // on the content item; it grabs on press so the Pane cannot take it).
+    TapHandler {
+        objectName: "horizonCardTap_" + card.horizonId
+        gesturePolicy: TapHandler.ReleaseWithinBounds
+        enabled: !card.editing
+        onTapped: card.openReport()
+    }
+    HoverHandler {
+        enabled: !card.editing
+        cursorShape: Qt.PointingHandCursor
+    }
+    function openReport() { win.openHorizonReport(horizonId, "horizon") }
 
     onEditingChanged: {
         adding = false
@@ -119,9 +140,10 @@ Pane {
             Item { Layout.fillWidth: true }
             AppButton {
                 objectName: "horizonUp_" + card.horizonId
+                visible: card.editing
                 win: card.win
-                implicitHeight: 32
-                implicitWidth: 36
+                compact: true
+                implicitWidth: 34
                 text: "↑"
                 Accessible.name: qsTr("Move up")
                 enabled: !card.first
@@ -129,9 +151,10 @@ Pane {
             }
             AppButton {
                 objectName: "horizonDown_" + card.horizonId
+                visible: card.editing
                 win: card.win
-                implicitHeight: 32
-                implicitWidth: 36
+                compact: true
+                implicitWidth: 34
                 text: "↓"
                 Accessible.name: qsTr("Move down")
                 enabled: !card.last
@@ -140,39 +163,9 @@ Pane {
             AppButton {
                 objectName: "horizonEdit_" + card.horizonId
                 win: card.win
-                implicitHeight: 32
+                compact: true
                 text: card.editing ? qsTr("Done") : qsTr("Edit")
-                primary: card.editing
                 onClicked: card.editing = !card.editing
-            }
-            AppButton {
-                objectName: "horizonEnd_" + card.horizonId
-                visible: !card.ended && card.started
-                enabled: !card.busy
-                win: card.win
-                implicitHeight: 32
-                text: qsTr("End")
-                onClicked: endDialog.ask()
-            }
-            AppButton {
-                objectName: "horizonReopen_" + card.horizonId
-                visible: card.ended
-                enabled: !card.busy
-                win: card.win
-                implicitHeight: 32
-                text: qsTr("Reopen")
-                onClicked: {
-                    card.busy = true
-                    backend.editHorizon(card.horizonId, { reopen: true })
-                }
-            }
-            AppButton {
-                objectName: "horizonDelete_" + card.horizonId
-                enabled: !card.busy
-                win: card.win
-                implicitHeight: 32
-                text: qsTr("Delete")
-                onClicked: deleteDialog.ask()
             }
         }
 
@@ -247,7 +240,7 @@ Pane {
             font.pixelSize: 12
         }
 
-        // Next checkpoint, a due review and the reports.
+        // The next checkpoint and, when one waits, "needs attention".
         RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: 2
@@ -266,49 +259,57 @@ Pane {
                 implicitWidth: dueLabel.implicitWidth + 16
                 implicitHeight: 24
                 radius: 12
-                color: Qt.rgba(0.77, 0.6, 0.27, 0.14)
-                border.color: "#8a6d34"
+                color: card.win.attentionFill
+                border.color: card.win.attentionBorder
                 Label {
                     id: dueLabel
                     anchors.centerIn: parent
                     text: card.due === 1 ? qsTr("1 checkpoint due") : qsTr("%1 checkpoints due").arg(card.due)
                     textFormat: Text.PlainText
-                    color: "#d8b46a"
+                    color: card.win.attentionText
                     font.pixelSize: 12
                 }
             }
             Item { Layout.fillWidth: true }
-            AppButton {
-                objectName: "horizonReview_" + card.horizonId
-                visible: card.due > 0
-                win: card.win
-                primary: true
-                implicitHeight: 34
-                text: qsTr("Review checkpoint")
-                onClicked: card.win.openCheckpointFor(card.horizonId)
-            }
-            AppButton {
-                objectName: "horizonReport_" + card.horizonId
-                win: card.win
-                implicitHeight: 34
-                text: qsTr("Report")
-                onClicked: card.win.openHorizonReport(card.horizonId, "horizon")
-            }
-            AppButton {
-                objectName: "horizonBlockReport_" + card.horizonId
-                win: card.win
-                implicitHeight: 34
-                text: qsTr("Block")
-                onClicked: card.win.openHorizonReport(card.horizonId, "block")
-            }
         }
 
         HorizonForm {
+            objectName: "horizonEditForm_" + card.horizonId
             visible: card.editing
             Layout.topMargin: 6
             win: card.win
             horizon: card.editing ? card.horizon : null
             onDone: card.editing = false
+            leftActions: [
+                AppButton {
+                    objectName: "horizonDelete_" + card.horizonId
+                    enabled: !card.busy
+                    win: card.win
+                    role: "destructive"
+                    text: qsTr("Delete")
+                    onClicked: deleteDialog.ask()
+                },
+                Item { width: 14; height: 1 },
+                AppButton {
+                    objectName: "horizonEnd_" + card.horizonId
+                    visible: !card.ended && card.started
+                    enabled: !card.busy
+                    win: card.win
+                    text: qsTr("End")
+                    onClicked: endDialog.ask()
+                },
+                AppButton {
+                    objectName: "horizonReopen_" + card.horizonId
+                    visible: card.ended
+                    enabled: !card.busy
+                    win: card.win
+                    text: qsTr("Reopen")
+                    onClicked: {
+                        card.busy = true
+                        backend.editHorizon(card.horizonId, { reopen: true })
+                    }
+                }
+            ]
         }
 
         Rectangle { Layout.fillWidth: true; Layout.topMargin: 4; height: 1; color: card.win.border }
@@ -328,8 +329,7 @@ Pane {
                 objectName: "horizonAddGoal_" + card.horizonId
                 visible: card.editing && !card.ended && !card.adding
                 win: card.win
-                implicitHeight: 32
-                primary: true
+                compact: true
                 text: qsTr("+  Add goal")
                 onClicked: {
                     goalForm.reset()
@@ -429,13 +429,29 @@ Pane {
             text: card.errorText
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
-            color: "#b5574a"
+            color: card.win.danger
             font.pixelSize: 13
+        }
+
+        // The card's one primary action, bottom right: only while a
+        // checkpoint is due (and not while the form's Save is the primary).
+        RowLayout {
+            visible: card.due > 0 && !card.editing
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            Item { Layout.fillWidth: true }
+            AppButton {
+                objectName: "horizonReview_" + card.horizonId
+                win: card.win
+                role: "primary"
+                text: qsTr("Review checkpoint")
+                onClicked: card.win.openCheckpointFor(card.horizonId)
+            }
         }
     }
 
-    // A goal in edit mode: its row (edit / end / delete, history) and its
-    // history table when open.
+    // A goal in edit mode: its row (a click opens its history; Edit holds
+    // the tier, End and Delete) and its history table when open.
     component GoalEntry: ColumnLayout {
         id: entry
         required property var modelData
@@ -445,7 +461,7 @@ Pane {
             win: card.win
             goal: entry.modelData
             scopeText: GoalText.countsText(entry.modelData)
-            showHistoryButton: true
+            historyEnabled: true
             historyOpen: backend.goalHistoryId === String(entry.modelData.id)
             onHistoryToggled: card.toggleHistory(entry.modelData)
         }

@@ -6,10 +6,12 @@ import "GoalText.js" as GoalText
 
 // One goal: what it measures, a progress bar tinted by the period's state
 // (red, yellow, green, over; neutral when paused or without a value), a mark
-// once the target is reached, a "shared" mark when it counts projects of
-// more than one project, and optional actions (edit the tier, what it
-// counts and its kind; end, remove, history). Shown in a horizon's edit mode
-// on the Horizons page and in the editors' Goals sections. An ended goal
+// once the target is reached and a "shared" mark when it counts projects of
+// more than one project. Laid out like a horizon card (docs/design.md):
+// clicking the row opens its history (where `historyEnabled`), Edit (small,
+// neutral) sits top right, and Edit opens the form: the tier, what it
+// counts and its kind, Save (primary) and Cancel on the right, End and
+// Delete (red, separated) on the left, each with a confirm. An ended goal
 // keeps only its history.
 Rectangle {
     id: row
@@ -18,7 +20,8 @@ Rectangle {
     // Scope name for the Goals page; the editors already name their scope.
     property string scopeText: ""
     property bool showActions: true
-    property bool showHistoryButton: false
+    // A click on the row toggles its history.
+    property bool historyEnabled: false
     property bool historyOpen: false
     // Prefix the subtitle with the goal's horizon (outside the Horizons page).
     property bool showHorizon: false
@@ -32,21 +35,40 @@ Rectangle {
     readonly property bool atMost: goal.direction === "at_most"
     readonly property bool canRemove: !!goal.starts_on && !goal.ends_on && String(goal.starts_on) === String(progress.from)
     property bool editing: false
-    property bool confirming: false
+    // The inline confirm in the edit form: "" | "end" | "delete".
+    property string confirming: ""
     objectName: "goalRow_" + String(goal.id)
     Layout.fillWidth: true
     implicitHeight: column.implicitHeight + 24
     radius: theme.radius
     color: win.card
-    border.color: win.border
+    border.color: rowArea.containsMouse && historyEnabled && !editing ? win.raisedBorder : win.border
+
+    // The row itself opens the history; buttons and fields take their own clicks.
+    MouseArea {
+        id: rowArea
+        objectName: "goalRowArea"
+        anchors.fill: parent
+        enabled: row.historyEnabled && !row.editing
+        hoverEnabled: enabled
+        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onClicked: row.toggleHistory()
+    }
 
     function endGoal() {
-        confirming = false
+        confirming = ""
+        editing = false
         backend.endGoal(String(goal.id))
     }
+    function removeGoal() {
+        confirming = ""
+        editing = false
+        backend.removeGoal(String(goal.id))
+    }
+    function toggleHistory() { if (historyEnabled) historyToggled() }
     function boundText(value) { return value === null || value === undefined ? "" : String(value) }
     function startEdit() {
-        confirming = false
+        confirming = ""
         floorField.text = boundText(goal.floor)
         targetField.text = String(goal.target)
         ceilingField.text = boundText(goal.ceiling)
@@ -168,6 +190,14 @@ Rectangle {
                 font.family: row.win.mono
                 font.pixelSize: 13
             }
+            AppButton {
+                objectName: "goalEditButton"
+                visible: row.showActions && !row.editing && !row.ended
+                win: row.win
+                compact: true
+                text: qsTr("Edit")
+                onClicked: row.startEdit()
+            }
         }
         Rectangle {
             Layout.fillWidth: true
@@ -237,16 +267,16 @@ Rectangle {
                 }
             }
         }
+        // The tier: floor, target, ceiling.
         RowLayout {
-            visible: row.showActions
+            visible: row.editing
             Layout.fillWidth: true
             spacing: 6
-            Item { Layout.fillWidth: true }
             TextField {
                 id: floorField
                 objectName: "goalFloorField"
-                visible: row.editing && !row.atMost
-                Layout.preferredWidth: 80
+                visible: !row.atMost
+                Layout.preferredWidth: 90
                 implicitHeight: 36
                 placeholderText: qsTr("Floor")
                 inputMethodHints: Qt.ImhFormattedNumbersOnly
@@ -256,7 +286,6 @@ Rectangle {
             TextField {
                 id: targetField
                 objectName: "goalTargetField"
-                visible: row.editing
                 Layout.preferredWidth: 90
                 implicitHeight: 36
                 placeholderText: qsTr("Target")
@@ -267,83 +296,102 @@ Rectangle {
             TextField {
                 id: ceilingField
                 objectName: "goalCeilingField"
-                visible: row.editing
-                Layout.preferredWidth: 80
+                Layout.preferredWidth: 90
                 implicitHeight: 36
                 placeholderText: qsTr("Ceiling")
                 inputMethodHints: Qt.ImhFormattedNumbersOnly
                 function submitForm() { row.commitEdit() }
                 function cancelForm() { row.editing = false }
             }
+            Item { Layout.fillWidth: true }
+        }
+        // Delete (red) and End on the left, each with a confirm; Cancel and
+        // Save (primary) on the right.
+        RowLayout {
+            visible: row.editing
+            Layout.fillWidth: true
+            spacing: 8
             AppButton {
-                objectName: "goalEditSave"
-                visible: row.editing
+                objectName: "goalRemoveButton"
+                visible: row.canRemove && row.confirming === ""
                 win: row.win
-                implicitHeight: 34
-                primary: true
-                text: qsTr("Save")
-                enabled: row.validTarget && row.validScope
-                onClicked: row.commitEdit()
+                compact: true
+                role: "destructive"
+                text: qsTr("Delete")
+                onClicked: {
+                    row.confirming = "delete"
+                    removeConfirm.forceActiveFocus()
+                }
             }
-            AppButton {
-                visible: row.editing
-                win: row.win
-                implicitHeight: 34
-                text: qsTr("Cancel")
-                onClicked: row.editing = false
-            }
-            AppButton {
-                objectName: "goalHistoryButton"
-                visible: row.showHistoryButton && !row.editing && !row.confirming
-                win: row.win
-                implicitHeight: 34
-                text: row.historyOpen ? qsTr("Hide history") : qsTr("History")
-                onClicked: row.historyToggled()
-            }
-            AppButton {
-                objectName: "goalEditButton"
-                visible: !row.editing && !row.confirming && !row.ended
-                win: row.win
-                implicitHeight: 34
-                text: qsTr("Edit")
-                onClicked: row.startEdit()
-            }
+            Item { visible: row.canRemove && row.confirming === ""; implicitWidth: 6 }
             AppButton {
                 objectName: "goalEndButton"
-                visible: !row.editing && !row.confirming && !row.ended && !row.goal.ends_on
+                visible: !row.goal.ends_on && row.confirming === ""
                 win: row.win
-                implicitHeight: 34
+                compact: true
                 text: qsTr("End")
                 onClicked: {
-                    row.confirming = true
+                    row.confirming = "end"
                     endConfirm.forceActiveFocus()
                 }
             }
+            Label {
+                visible: row.confirming !== ""
+                text: row.confirming === "delete" ? qsTr("Delete this goal and its history?") : qsTr("End this goal today?")
+                textFormat: Text.PlainText
+                color: row.win.text
+                font.pixelSize: 13
+            }
             AppButton {
-                objectName: "goalRemoveButton"
-                visible: !row.editing && !row.confirming && row.canRemove && !row.ended
+                id: removeConfirm
+                objectName: "goalRemoveConfirm"
+                function submitForm() { row.removeGoal() }
+                function cancelForm() { row.confirming = "" }
+                visible: row.confirming === "delete"
                 win: row.win
-                implicitHeight: 34
-                text: qsTr("Delete")
-                onClicked: backend.removeGoal(String(row.goal.id))
+                compact: true
+                role: "destructive"
+                text: qsTr("Delete goal")
+                onClicked: row.removeGoal()
             }
             AppButton {
                 id: endConfirm
                 objectName: "goalEndConfirm"
                 function submitForm() { row.endGoal() }
-                function cancelForm() { row.confirming = false }
-                visible: row.confirming
+                function cancelForm() { row.confirming = "" }
+                visible: row.confirming === "end"
                 win: row.win
-                implicitHeight: 34
+                compact: true
                 text: qsTr("End goal")
                 onClicked: row.endGoal()
             }
             AppButton {
-                visible: row.confirming
+                objectName: "goalConfirmKeep"
+                visible: row.confirming !== ""
                 win: row.win
-                implicitHeight: 34
+                compact: true
                 text: qsTr("Keep")
-                onClicked: row.confirming = false
+                onClicked: row.confirming = ""
+            }
+            Item { Layout.fillWidth: true }
+            AppButton {
+                objectName: "goalEditCancel"
+                win: row.win
+                compact: true
+                text: qsTr("Cancel")
+                onClicked: {
+                    row.confirming = ""
+                    row.editing = false
+                }
+            }
+            AppButton {
+                objectName: "goalEditSave"
+                win: row.win
+                compact: true
+                role: "primary"
+                text: qsTr("Save")
+                enabled: row.validTarget && row.validScope
+                onClicked: row.commitEdit()
             }
         }
     }
