@@ -71,3 +71,13 @@ counts, lines removed) to the planning session. Never merge to main.
   clippy `-D warnings` clean, `git diff --check` clean.
 - Install 2026-12-03: plugin validate 0, salah.service restarted, `salah status --json`
   ok, user_version 11, journal: no Salah/QML warnings.
+
+## Cleanup phase log (the planning session is offline; reports go here)
+
+- Phase 1a d8ce449: domain range.rs (range resolve with prev/next, buckets with labels and partial
+  marks, per-bucket goal states), counts_text; report.series range/show_by/goal_buckets. 340 Rust
+  tests; 34 files, +550/−219.
+- Phase 1b 74069d2: QML drops its range/bucket/state maths and renders server data; one Counts
+  text from the server in app and widget; nested form has one accent button. ./scripts/test green
+  (app 108, plugin 12); 20 files, +397/−714; HorizonReportView 1052 → 850 lines.
+- Phase 2 running: 2a mid-period ends + DST/timezone + QML 86400000 sites; 2b medium test gaps.
