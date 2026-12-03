@@ -8,34 +8,27 @@
 
 ## Now
 
-Phase 1 backend stages 1.0–1.4 done and usable from the CLI: v8 schema (goals with
-tiers/states, month period, stored assignment + `settle_days`, `in_all_work`,
-`outcome_test`), horizon clock + membership with per-goal length and computed
-checkpoints, day colour, streak, `status.horizon`, `report.day|week|month|block|horizon`
-(minutes built on `stats.table`; equality tests), excused days, checkpoint review
-(`checkpoint.pending|review|reviews`). App/widget adapted to the goal contract only
-(states, tiers, month, settle days, counts-as-work, outcome-test toggles); no horizon UI.
+All planned stages are built, committed on `horizon` and installed live
+(2026-12-03): Phase 1 backend (1.0–1.5) and Phase 2 app/widget (2.1 daily UI, 2.2/2.4
+Reports page + weekly review states + checkpoint review page; 2.3 excused UI came with
+2.1; 2.5 nothing to remove per the user's "keep existing features").
+A read-only branch review found no blockers; its three bugs are fixed in 42f030a
+(excused scaling only for summed measures; length edits rejected at/below a decided
+checkpoint and one due rule everywhere; a final checkpoint closes the span on goal
+day L). Polish 7d74bd0 (years on far dates, `salah open --page reports|checkpoint`).
 
-Worker decisions worth knowing: one decision per goal per review (deciding checkpoint c
-passes earlier undecided ones); closing a span sets `left_on` = yesterday; routine day
-colour uses the routine's project as of day + settle_days; `report.*` use two snapshots.
-
-## Installed (2026-12-03 01:0x)
-
-- Phase 2.1 (f970576) installed live: `./scripts/install`, plugin validate ok, salah
-  service restarted, live DB migrated v7 → v8 (158 sessions; runner backup
-  `~/.local/share/salah/salah.db.bak-v7-1796241717601185596`).
-- Lead backup before install: `~/salah-backups/2026-12-03-pre-horizon/`
-  (`salah.db` via sqlite `.backup`, integrity ok, v7; `config/`, `cache/`).
-- Shell hot-reloaded `local.salah`; journal shows no Salah/QML warnings.
-  `omarchy restart shell` cannot run from a non-desktop shell.
-- Live data has no horizon yet (status.horizon null); the user sets it up.
+Live data: schema v8, no horizon set up yet (status.horizon null). Backups:
+`~/salah-backups/2026-12-03-pre-horizon/` (v7 `salah.db`, `config/`, `cache/`,
+`salah-v8-before-2.2.db`, `salah-v8-before-fixes.db`) and the runner's
+`~/.local/share/salah/salah.db.bak-v7-1796241717601185596`.
 
 ## Next
 
-1. Phase 2.2: Day / Week report pages, weekly review with states.
-2. Phase 2.4: Month / Block / Horizon pages, checkpoint review page (2.3 excused UI
-   was done in 2.1).
+1. User: set up the horizon (Settings → Horizon, start 2027-01-01), join projects
+   (project editor → Horizon) and add tiered goals; live check of bar, widget popup,
+   Today card, calendar, Reports and Checkpoint pages. `omarchy restart shell` if the
+   bar label does not show "D N" (hot reload covered it, but a restart is the sure path).
+2. Fix only observed failures; then merge `horizon` into `main` and archive this item.
 
 ## Interfaces
 
@@ -50,9 +43,11 @@ colour uses the routine's project as of day + settle_days; `report.*` use two sn
 
 ## Verification
 
-- db616df: `./scripts/test` exit 0 ("All Salah tests passed", includes app tests and
-  plugin JS), `cargo clippy --offline --all-targets -- -D warnings` clean,
-  `git diff --check` clean.
-- Migration 008 checked on a live-DB copy by the 1.1a worker: stats.table and review
-  figures equal the v7 binary's (3540 min).
-- Checkpoint acceptance dates covered by domain tests.
+- 42f030a: `./scripts/test` exit 0 ("All Salah tests passed": cargo, plugin JS, app
+  tests incl. socket tests), `cargo clippy --offline --all-targets -- -D warnings`
+  clean, `git diff --check` clean.
+- Install: `./scripts/install`, `omarchy plugin validate` exit 0, `salah.service`
+  restarted, `salah status --json` ok, `journalctl --user` shows no Salah/QML warnings
+  after the hot reload.
+- Offscreen screenshots of every new screen against a seeded scratch instance were
+  reviewed (scratchpad `shots/`, `shots22/`).

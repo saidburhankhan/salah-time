@@ -165,11 +165,11 @@ unnecessary. Candidates, removed only with the user's yes:
 Each stage ends usable from the CLI with tests, `docs/protocol-v1.md` and RPC fixtures
 updated.
 
-- [ ] **1.0 Data model.** `docs/work/horizon/data-model.md`: final tables and columns
+- [x] **1.0 Data model.** `docs/work/horizon/data-model.md`: final tables and columns
       for goals, horizon, project membership, session assignment, excused days and
       checkpoint reviews, so later stages add no reshaping migrations. Reviewed with the
       user before code.
-- [ ] **1.1 Link and goals (daily).** Migration: session project/epic stored and
+- [x] **1.1 Link and goals (daily).** Migration: session project/epic stored and
       backfilled; horizon; project membership; redesigned goals. Tier states,
       one-goal-per-rule, `at_most` minutes, routine planned minutes from its goal,
       day colour, streak. `status` carries `horizon {day, block, next_checkpoint
@@ -178,11 +178,11 @@ updated.
       --open] [--every 100] [--outcome]`, `salah goal add --floor --target
       --ceiling`;
       `salah day` / `status` show Day N and colours.
-- [ ] **1.2 Day and week reports; month period.** Day and Week report reads; week and
+- [x] **1.2 Day and week reports; month period.** Day and Week report reads; week and
       month goal periods; `Interval::Month` in statistics; weekly review uses states.
-- [ ] **1.3 Excused days.**
-- [ ] **1.4 Month, Block and Horizon reports; checkpoint review.**
-- [ ] **1.5 Removals** agreed in the removal review.
+- [x] **1.3 Excused days.**
+- [x] **1.4 Month, Block and Horizon reports; checkpoint review.**
+- [x] **1.5 Removals** agreed in the removal review.
 
 Acceptance:
 
@@ -212,15 +212,15 @@ Acceptance:
 
 Same order as Phase 1, following "grow with the horizon".
 
-- [ ] **2.1 Daily.** Bar: Day N and day colour beside the countdown; goal chips
+- [x] **2.1 Daily.** Bar: Day N and day colour beside the countdown; goal chips
       by state. Widget timeline: each planned routine shows its floor / standard and
       state. App: project join (type, outcome); goal form with floor / target /
       ceiling in one row (floor hidden for `at_most`); Today shows day colour and
       streak; the month calendar marks each day's colour.
-- [ ] **2.2 Day and Week reports**; weekly review with states.
-- [ ] **2.3 Excused days**: one action on a day in Today or the calendar.
-- [ ] **2.4 Month, Block and Horizon reports; checkpoint review page.**
-- [ ] **2.5 Removals** of agreed UI parts.
+- [x] **2.2 Day and Week reports**; weekly review with states.
+- [x] **2.3 Excused days**: one action on a day in Today or the calendar.
+- [x] **2.4 Month, Block and Horizon reports; checkpoint review page.**
+- [x] **2.5 Removals** of agreed UI parts.
 
 Acceptance:
 
