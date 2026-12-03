@@ -726,6 +726,98 @@ fn repeatable_task_tags_replace_and_clear_the_set() {
 }
 
 #[test]
+fn goal_scopes_are_added_edited_and_listed_by_label() {
+    let fixture = Fixture::new();
+    for name in ["Quran", "Literature", "Work", "KillingTime"] {
+        fixture.added("projects", &["project", "add", name, "--json"]);
+    }
+    let quran = fixture
+        .json(&["project", "list", "--json"])
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "Quran")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fixture.added(
+        "epics",
+        &["epic", "add", "Tafsir", "--project", &quran, "--json"],
+    );
+    let spiritual = fixture.added(
+        "goals",
+        &[
+            "goal",
+            "add",
+            "--period",
+            "day",
+            "--target",
+            "90",
+            "--include",
+            "quran",
+            "--include",
+            "project:Literature",
+            "--json",
+        ],
+    );
+    fixture.added(
+        "goals",
+        &[
+            "goal",
+            "add",
+            "--period",
+            "week",
+            "--target",
+            "600",
+            "--exclude",
+            "Work",
+            "--exclude",
+            "project:KillingTime",
+            "--json",
+        ],
+    );
+    let plain = fixture.run(&["goal", "list"]);
+    let text = String::from_utf8_lossy(&plain.stdout).into_owned();
+    assert!(plain.status.success(), "{}", stderr(&plain));
+    assert!(text.contains("Literature + Quran  day"), "{text}");
+    assert!(text.contains("All work except KillingTime, Work"), "{text}");
+    // The same scope set again is rejected.
+    let again = fixture.run(&[
+        "goal",
+        "add",
+        "--period",
+        "day",
+        "--target",
+        "5",
+        "--include",
+        "Literature",
+        "--include",
+        "Quran",
+    ]);
+    assert!(!again.status.success());
+    // Edit: drop Literature, leave out the Tafsir epic.
+    let edited = fixture.json(&[
+        "goal",
+        "edit",
+        &spiritual,
+        "--remove",
+        "Literature",
+        "--exclude",
+        "epic:Tafsir",
+        "--json",
+    ]);
+    let view = &edited["changed"]["goals"][0];
+    assert_eq!(view["scope_label"], "Quran");
+    assert_eq!(view["scope"]["exclude"][0]["label"], "Tafsir");
+    assert_eq!(view["target"], 90.0);
+    let text = String::from_utf8_lossy(&fixture.run(&["goal", "list"]).stdout).into_owned();
+    assert!(text.contains("Quran except Tafsir  day"), "{text}");
+    let bad = fixture.run(&["goal", "edit", &spiritual, "--include", "nowhere:x"]);
+    assert!(!bad.status.success());
+}
+
+#[test]
 fn goals_are_added_listed_edited_ended_and_removed() {
     let fixture = Fixture::new();
     let goal = fixture.added(

@@ -303,8 +303,29 @@ pub fn goals(result: &Value) -> String {
         .join("\n")
 }
 
+/// "Quran + Literature", "All work", with " except A, B" for exclusions.
+fn goal_scope(row: &Value) -> String {
+    let labels = |list: &Value| {
+        rows(list)
+            .iter()
+            .map(|t| text(&t["label"]).to_owned())
+            .collect::<Vec<_>>()
+    };
+    let include = labels(&row["scope"]["include"]);
+    let mut scope = if include.is_empty() {
+        row["scope_label"].as_str().unwrap_or("All work").to_owned()
+    } else {
+        include.join(" + ")
+    };
+    let exclude = labels(&row["scope"]["exclude"]);
+    if !exclude.is_empty() {
+        scope.push_str(&format!(" except {}", exclude.join(", ")));
+    }
+    scope
+}
+
 fn goal_line(row: &Value) -> String {
-    let scope = row["scope_label"].as_str().unwrap_or("All work");
+    let scope = goal_scope(row);
     let metric = row["metric_id"].as_str().unwrap_or("minutes");
     let direction = if row["direction"] == "at_most" {
         "at most"

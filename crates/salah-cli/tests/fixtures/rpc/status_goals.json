@@ -109,6 +109,12 @@
           "value": 62.0
         },
         "project_id": null,
+        "scope": {
+          "all_work": true,
+          "exclude": [],
+          "include": [],
+          "shared": false
+        },
         "scope_label": null,
         "starts_on": "2031-05-14",
         "target": 60.0,
@@ -137,6 +143,19 @@
           "value": 50.0
         },
         "project_id": "<id:3>",
+        "scope": {
+          "all_work": false,
+          "exclude": [],
+          "include": [
+            {
+              "id": "<id:3>",
+              "kind": "project",
+              "label": "Study",
+              "project_id": "<id:3>"
+            }
+          ],
+          "shared": false
+        },
         "scope_label": "Study",
         "starts_on": "2031-05-14",
         "target": 50.0,
@@ -165,6 +184,19 @@
           "value": 40.0
         },
         "project_id": null,
+        "scope": {
+          "all_work": false,
+          "exclude": [],
+          "include": [
+            {
+              "id": "<id:4>",
+              "kind": "epic",
+              "label": "Book",
+              "project_id": "<id:3>"
+            }
+          ],
+          "shared": false
+        },
         "scope_label": "Book",
         "starts_on": "2031-05-12",
         "target": 40.0,
@@ -193,6 +225,19 @@
           "value": 30.0
         },
         "project_id": null,
+        "scope": {
+          "all_work": false,
+          "exclude": [],
+          "include": [
+            {
+              "id": "<id:7>",
+              "kind": "routine",
+              "label": "Read",
+              "project_id": "<id:3>"
+            }
+          ],
+          "shared": false
+        },
         "scope_label": "Read",
         "starts_on": "2031-05-14",
         "target": 30.0,
@@ -221,6 +266,12 @@
           "value": 4.414634146341464
         },
         "project_id": null,
+        "scope": {
+          "all_work": true,
+          "exclude": [],
+          "include": [],
+          "shared": false
+        },
         "scope_label": null,
         "starts_on": "2031-05-12",
         "target": 4.0,
@@ -249,6 +300,19 @@
           "value": 4.0
         },
         "project_id": "<id:3>",
+        "scope": {
+          "all_work": false,
+          "exclude": [],
+          "include": [
+            {
+              "id": "<id:3>",
+              "kind": "project",
+              "label": "Study",
+              "project_id": "<id:3>"
+            }
+          ],
+          "shared": false
+        },
         "scope_label": "Study",
         "starts_on": "2031-05-12",
         "target": 3.0,

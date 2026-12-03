@@ -345,15 +345,7 @@ pub fn edit_with_changes(
     }
     check_outcome_test(&item)?;
     if was_routine && item.repeat == Repeat::None {
-        crate::goals::end_scope(
-            tx,
-            salah_domain::goal::Scope {
-                item_id: Some(id.into()),
-                ..Default::default()
-            },
-            today,
-            now,
-        )?;
+        crate::goals::end_scope(tx, salah_domain::goal::Target::routine(id), today, now)?;
     }
     if sets_plan && tx.routine_has_minutes_goal(id)? {
         return Err(Error::validation(
@@ -442,15 +434,7 @@ pub fn remove(
     let today = day::current(config, now)?;
     day::freeze_past(tx, config, today)?;
     tx.preserve_item(&item, today)?;
-    crate::goals::end_scope(
-        tx,
-        salah_domain::goal::Scope {
-            item_id: Some(id.into()),
-            ..Default::default()
-        },
-        today,
-        now,
-    )?;
+    crate::goals::end_scope(tx, salah_domain::goal::Target::routine(id), today, now)?;
     item.deleted_at = Some(now);
     item.updated_at = now;
     item.version = tx.put_item(&item)?;

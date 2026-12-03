@@ -15,7 +15,7 @@ use salah_core::{
     tags,
 };
 use salah_domain::error::Error;
-use salah_domain::goal::Scope;
+use salah_domain::goal::Target;
 use salah_domain::tracking::{Item, Project, Session};
 use serde::Serialize;
 use serde_json::Value;
@@ -165,10 +165,7 @@ pub(crate) fn item_edit(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, 
     let config = ctx.config.load()?;
     let now = ctx.now();
     let today = day::current(&config, now)?;
-    let scope = Scope {
-        item_id: Some(p.id.clone()),
-        ..Scope::default()
-    };
+    let scope = Target::routine(p.id.clone());
     mutate(ctx.store, call.method, &p.op_id, |tx| {
         // A routine turned into a one-time task ends its goals.
         let (edited, goals) = goals::ending_scope(tx, &scope, today, || {
@@ -234,10 +231,7 @@ pub(crate) fn item_remove(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value
     let config = ctx.config.load()?;
     let now = ctx.now();
     let today = day::current(&config, now)?;
-    let scope = Scope {
-        item_id: Some(p.id.clone()),
-        ..Scope::default()
-    };
+    let scope = Target::routine(p.id.clone());
     mutate(ctx.store, call.method, &p.op_id, |tx| {
         let (item, goals) = goals::ending_scope(tx, &scope, today, || {
             items::remove(tx, &config, now, &p.id, p.expected_version)
@@ -304,10 +298,7 @@ pub(crate) fn epic_remove(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value
     let now = ctx.now();
     let config = ctx.config.load()?;
     let today = day::current(&config, now)?;
-    let scope = Scope {
-        epic_id: Some(p.id.clone()),
-        ..Scope::default()
-    };
+    let scope = Target::epic(p.id.clone());
     mutate(ctx.store, call.method, &p.op_id, |tx| {
         let (affected, goals) = goals::ending_scope(tx, &scope, today, || {
             epics::remove(tx, &config, now, &p.id, p.expected_version)

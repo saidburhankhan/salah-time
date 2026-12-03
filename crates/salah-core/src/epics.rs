@@ -142,10 +142,7 @@ pub fn remove(
     }
     crate::goals::end_scope(
         tx,
-        salah_domain::goal::Scope {
-            epic_id: Some(id.into()),
-            ..Default::default()
-        },
+        salah_domain::goal::Target::epic(id),
         day::current(config, now)?,
         now,
     )?;

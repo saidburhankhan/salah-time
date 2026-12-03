@@ -7,11 +7,56 @@ use crate::{
 };
 use salah_core::{
     day,
-    goals::{self, NewGoal, Tiers, parse_day},
+    goals::{self, GoalEdit, NewGoal, Tiers, parse_day},
     items::ItemView,
 };
+use salah_domain::{error::Error, goal::Target};
 use serde::Deserialize;
 use serde_json::Value;
+
+/// One scope target: exactly one of `project_id`, `epic_id`, `item_id` (a
+/// routine).
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TargetParam {
+    project_id: Option<String>,
+    epic_id: Option<String>,
+    item_id: Option<String>,
+}
+
+impl TargetParam {
+    fn target(self, field: &'static str) -> Result<Option<Target>, Error> {
+        match (self.project_id, self.epic_id, self.item_id) {
+            (Some(id), None, None) => Ok(Some(Target::project(id))),
+            (None, Some(id), None) => Ok(Some(Target::epic(id))),
+            (None, None, Some(id)) => Ok(Some(Target::routine(id))),
+            (None, None, None) => Ok(None),
+            _ => Err(Error::validation(
+                field,
+                "each entry names exactly one of project_id, epic_id or item_id",
+            )),
+        }
+    }
+}
+
+fn targets(
+    list: Option<Vec<TargetParam>>,
+    field: &'static str,
+) -> Result<Option<Vec<Target>>, Error> {
+    list.map(|l| {
+        l.into_iter()
+            .map(|t| {
+                t.target(field)?.ok_or_else(|| {
+                    Error::validation(
+                        field,
+                        "each entry names exactly one of project_id, epic_id or item_id",
+                    )
+                })
+            })
+            .collect()
+    })
+    .transpose()
+}
 
 #[derive(Deserialize)]
 struct List {
@@ -29,9 +74,12 @@ struct History {
 #[serde(deny_unknown_fields)]
 struct Add {
     op_id: String,
+    /// Shorthand for a one-entry `include` list.
     project_id: Option<String>,
     epic_id: Option<String>,
     item_id: Option<String>,
+    include: Option<Vec<TargetParam>>,
+    exclude: Option<Vec<TargetParam>>,
     metric_id: Option<String>,
     period: salah_domain::goal::Period,
     #[serde(default)]
@@ -46,8 +94,10 @@ struct Edit {
     op_id: String,
     id: String,
     floor: Option<f64>,
-    target: f64,
+    target: Option<f64>,
     ceiling: Option<f64>,
+    include: Option<Vec<TargetParam>>,
+    exclude: Option<Vec<TargetParam>>,
     expected_version: Option<i64>,
 }
 
@@ -76,12 +126,27 @@ pub(crate) fn add(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcErr
     let (now, ids) = (ctx.now(), ctx.ids);
     let config = ctx.config.load()?;
     let today = day::current(&config, now)?;
+    let single = TargetParam {
+        project_id: p.project_id,
+        epic_id: p.epic_id,
+        item_id: p.item_id,
+    }
+    .target("scope")
+    .map_err(|_| Error::validation("scope", "choose at most one goal scope"))?;
+    let include = match (single, targets(p.include, "include")?) {
+        (Some(_), Some(_)) => {
+            return Err(Error::validation(
+                "include",
+                "give include, or one of project_id / epic_id / item_id",
+            )
+            .into());
+        }
+        (Some(t), None) => vec![t],
+        (None, list) => list.unwrap_or_default(),
+    };
     let new = NewGoal {
-        scope: salah_domain::goal::Scope {
-            project_id: p.project_id,
-            epic_id: p.epic_id,
-            item_id: p.item_id,
-        },
+        include,
+        exclude: targets(p.exclude, "exclude")?,
         metric_id: p.metric_id,
         period: p.period,
         direction: p.direction,
@@ -109,17 +174,28 @@ pub(crate) fn edit(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcEr
     let p: Edit = parse(call.params)?;
     let now = ctx.now();
     let today = day::current(&ctx.config.load()?, now)?;
-    let tiers = Tiers {
-        floor: p.floor,
-        target: p.target,
-        ceiling: p.ceiling,
+    let tiers = match p.target {
+        Some(target) => Some(Tiers {
+            floor: p.floor,
+            target,
+            ceiling: p.ceiling,
+        }),
+        None if p.floor.is_some() || p.ceiling.is_some() => {
+            return Err(Error::validation("target", "a tier edit gives the full tier").into());
+        }
+        None => None,
+    };
+    let changes = GoalEdit {
+        tiers,
+        include: targets(p.include, "include")?,
+        exclude: targets(p.exclude, "exclude")?,
     };
     mutate(ctx.store, call.method, &p.op_id, |tx| {
         Ok(Changed {
             goals: vec![goals::edit(
                 tx,
                 &p.id,
-                tiers,
+                changes.clone(),
                 p.expected_version,
                 now,
                 today,

@@ -8,13 +8,16 @@ use crate::{
 use chrono::{DateTime, NaiveDate, Utc};
 use salah_domain::{
     error::Error,
-    goal::{Direction, Goal, GoalView, HistoryRow, Period, Progress, Scope, State, Tier, tier_for},
+    goal::{
+        Direction, Goal, GoalPause, GoalView, HistoryRow, Period, Progress, Scope, ScopeRow, State,
+        Target, TargetKind, Tier, tier_for,
+    },
     item::Repeat,
     runtime::IdGenerator,
     tracking::{Item, Rollup},
 };
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// The standards of a goal's period. `floor` only for `at_least` goals.
 #[derive(Clone, Copy, Debug)]
@@ -37,7 +40,11 @@ impl Tiers {
 
 #[derive(Clone, Debug)]
 pub struct NewGoal {
-    pub scope: Scope,
+    /// Projects, epics and routines the goal counts (none: all work).
+    pub include: Vec<Target>,
+    /// Targets left out. `None` on an all-work goal is prefilled with the
+    /// projects excluded from all work; `Some(vec![])` is truly all work.
+    pub exclude: Option<Vec<Target>>,
     pub period: Period,
     pub metric_id: Option<String>,
     pub direction: Direction,
@@ -139,19 +146,11 @@ struct Schedule {
 }
 
 impl Schedule {
-    fn load(store: &Store, g: &Goal) -> Result<Option<Self>, Error> {
-        let Some(id) = g
-            .scope
-            .item_id
-            .as_deref()
-            .filter(|_| g.period == Period::Day)
-        else {
-            return Ok(None);
-        };
-        Ok(Some(Self {
+    fn load(store: &Store, id: &str) -> Result<Self, Error> {
+        Ok(Self {
             history: store.item_history(id)?,
             current: store.item(id)?,
-        }))
+        })
     }
 
     fn scheduled(&self, day: NaiveDate) -> bool {
@@ -162,6 +161,66 @@ impl Schedule {
             .or(self.current.as_ref())
             .is_some_and(|item| item.repeat != Repeat::None && item.recurs_on(day))
     }
+}
+
+/// The days in `from..=to` on which every included project is paused (a
+/// goal is paused only when all of them are); all-work goals never pause.
+fn scope_pauses(
+    store: &Store,
+    scope: &Scope,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<GoalPause>, Error> {
+    let mut acc: Option<Vec<GoalPause>> = None;
+    for target in &scope.include {
+        let spans = store.goal_pauses(target, from, to)?;
+        let next = match acc {
+            None => spans,
+            Some(prev) => {
+                let mut both = Vec::new();
+                for a in &prev {
+                    for b in &spans {
+                        let (lo, hi) = (a.from.max(b.from), a.to.min(b.to));
+                        if lo <= hi {
+                            both.push(GoalPause {
+                                from: lo,
+                                to: hi,
+                                project: a.project.clone(),
+                            });
+                        }
+                    }
+                }
+                both
+            }
+        };
+        if next.is_empty() {
+            return Ok(next);
+        }
+        acc = Some(next);
+    }
+    Ok(acc.unwrap_or_default())
+}
+
+/// The scope segments of `from..=through`: each start, end and its scope.
+fn segments(g: &Goal, from: NaiveDate, through: NaiveDate) -> Vec<(NaiveDate, NaiveDate, Scope)> {
+    let mut starts = vec![from];
+    starts.extend(
+        g.scopes
+            .iter()
+            .map(|r| r.from_day)
+            .filter(|d| *d > from && *d <= through),
+    );
+    starts
+        .iter()
+        .enumerate()
+        .map(|(i, start)| {
+            let end = starts
+                .get(i + 1)
+                .and_then(|next| next.pred_opt())
+                .unwrap_or(through);
+            (*start, end, g.scope_at(*start))
+        })
+        .collect()
 }
 
 /// A period row and whether the goal scores it (a routine's day goal scores
@@ -192,11 +251,15 @@ fn periods(store: &Store, g: &Goal, first: NaiveDate, last: NaiveDate) -> Result
         }
     };
     let mut groups = BTreeMap::<NaiveDate, Vec<(f64, f64)>>::new();
-    for (day, value, weight) in store.goal_samples(g, from, through)? {
-        groups
-            .entry(g.period.bounds(day)?.0)
-            .or_default()
-            .push((value, weight));
+    let mut pauses = Vec::new();
+    for (start, end, scope) in segments(g, from, through) {
+        for (day, value, weight) in store.goal_samples(g, &scope, start, end)? {
+            groups
+                .entry(g.period.bounds(day)?.0)
+                .or_default()
+                .push((value, weight));
+        }
+        pauses.extend(scope_pauses(store, &scope, start, end)?);
     }
     if rollup == Rollup::Avg {
         // Compare weighted numerators in the same sample order across query plans.
@@ -204,17 +267,26 @@ fn periods(store: &Store, g: &Goal, first: NaiveDate, last: NaiveDate) -> Result
             samples.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         }
     }
-    let pauses = store.goal_pauses(&g.scope, from, through)?;
-    let schedule = Schedule::load(store, g)?;
+    let mut schedules = HashMap::<String, Schedule>::new();
     let mut rows = Vec::new();
     loop {
         let to = g.period.bounds(from)?.1;
         let tier = tier_for(&g.tiers, from)
             .ok_or_else(|| Error::Storage(format!("goal {} has no tier", g.id)))?;
+        let scope = g.scope_at(from);
         let paused_project = pauses
             .iter()
             .find(|p| p.from <= to && p.to >= from)
             .map(|p| p.project.clone());
+        let scored = match scope.routine().filter(|_| g.period == Period::Day) {
+            Some(id) => {
+                if !schedules.contains_key(id) {
+                    schedules.insert(id.to_owned(), Schedule::load(store, id)?);
+                }
+                schedules[id].scheduled(from)
+            }
+            None => true,
+        };
         let mut progress = progress(
             g,
             tier,
@@ -227,9 +299,11 @@ fn periods(store: &Store, g: &Goal, first: NaiveDate, last: NaiveDate) -> Result
             progress.state = State::Paused;
         }
         rows.push(Row {
-            scored: schedule.as_ref().is_none_or(|s| s.scheduled(from)),
+            scored,
             row: HistoryRow {
                 paused_project,
+                scope_set: scope,
+                scope: None,
                 progress,
                 floor: tier.floor,
                 target: tier.target,
@@ -272,17 +346,43 @@ pub(crate) fn day_states(
         .collect())
 }
 
-fn goal_view(g: Goal, label: Option<String>, row: HistoryRow) -> GoalView {
-    GoalView {
+fn goal_view(store: &Store, g: Goal, mut row: HistoryRow) -> Result<GoalView, Error> {
+    let scope = std::mem::take(&mut row.scope_set);
+    let single = |kind| {
+        scope
+            .single()
+            .filter(|t| t.kind == kind)
+            .map(|t| t.id.clone())
+    };
+    let view = store.goal_scope_view(&scope)?;
+    let labels: Vec<&str> = view.include.iter().map(|t| t.label.as_str()).collect();
+    let scope_label = (!labels.is_empty()).then(|| labels.join(" + "));
+    Ok(GoalView {
         paused: row.paused_project.is_some(),
         paused_project: row.paused_project,
+        project_id: single(TargetKind::Project),
+        epic_id: single(TargetKind::Epic),
+        item_id: single(TargetKind::Routine),
         floor: row.floor,
         target: row.target,
         ceiling: row.ceiling,
+        scope_label,
+        scope: view,
         goal: g,
-        scope_label: label,
         progress: row.progress,
+    })
+}
+
+/// History rows carry their scope only where it differs from the goal's
+/// current scope.
+fn mark_scope(store: &Store, g: &Goal, rows: &mut [HistoryRow]) -> Result<(), Error> {
+    let current = g.current_scope();
+    for row in rows {
+        if row.scope_set != current {
+            row.scope = Some(store.goal_scope_view(&row.scope_set)?);
+        }
     }
+    Ok(())
 }
 
 /// Day, week and month periods inside `from..=to` that reached their
@@ -297,10 +397,9 @@ pub(crate) fn reached_between(
         return Ok(reached);
     }
     for g in store.goals_between(from, to)? {
-        let label = store.goal_scope_label(&g.scope)?;
         for Row { scored, row } in periods(store, &g, from, to)? {
             if scored && row.progress.state.reached() {
-                reached.push(goal_view(g.clone(), label.clone(), row));
+                reached.push(goal_view(store, g.clone(), row)?);
             }
         }
     }
@@ -356,11 +455,12 @@ pub(crate) fn periods_between(
     }
     for g in store.goals_between(from, last)? {
         let mut counts = StateCounts::default();
-        let periods: Vec<HistoryRow> = periods(store, &g, from, last)?
+        let mut periods: Vec<HistoryRow> = periods(store, &g, from, last)?
             .into_iter()
             .filter(|r| r.scored)
             .map(|r| r.row)
             .collect();
+        mark_scope(store, &g, &mut periods)?;
         for p in &periods {
             counts.add(p.progress.state);
         }
@@ -383,8 +483,7 @@ pub fn view(store: &Store, g: Goal, at: NaiveDate) -> Result<GoalView, Error> {
     if !scored && row.progress.state != State::Paused {
         row.progress.state = State::None;
     }
-    let label = store.goal_scope_label(&g.scope)?;
-    Ok(goal_view(g, label, row))
+    goal_view(store, g, row)
 }
 
 pub fn list(
@@ -433,11 +532,13 @@ pub fn history(
         if first > last {
             return Ok(vec![]);
         }
-        Ok(periods(store, &goal, first, last)?
+        let mut rows: Vec<HistoryRow> = periods(store, &goal, first, last)?
             .into_iter()
             .filter(|r| r.scored)
             .map(|r| r.row)
-            .collect())
+            .collect();
+        mark_scope(store, &goal, &mut rows)?;
+        Ok(rows)
     })
 }
 
@@ -457,9 +558,14 @@ pub fn add(
     ids: &dyn IdGenerator,
 ) -> Result<Added, Error> {
     let starts_on = new.period.bounds(today)?.0;
+    let exclude = match new.exclude {
+        Some(list) => list,
+        None if new.include.is_empty() => tx.default_goal_excludes()?,
+        None => Vec::new(),
+    };
+    let scope = Scope::new(new.include, exclude)?;
     let g = Goal {
         id: ids.new_id(),
-        scope: new.scope,
         period: new.period,
         metric_id: new.metric_id,
         direction: new.direction,
@@ -471,10 +577,18 @@ pub fn add(
         deleted_at: None,
         version: 1,
         tiers: vec![new.tiers.from(starts_on)],
+        scopes: if scope == Scope::default() {
+            vec![]
+        } else {
+            vec![ScopeRow {
+                from_day: starts_on,
+                scope: scope.clone(),
+            }]
+        },
     };
     tx.insert_goal(&g)?;
     let mut routine = None;
-    if let Some(id) = &g.scope.item_id
+    if let Some(id) = scope.routine()
         && g.period == Period::Day
         && g.metric_id.is_none()
     {
@@ -507,20 +621,48 @@ fn active(store: &Store, id: &str, today: NaiveDate, expected: Option<i64>) -> R
     Ok(g)
 }
 
-/// Writes the tiers of the current period on: a tier row from the current
-/// period's first day (replacing that period's row), so past periods keep
-/// their tiers.
+/// A goal edit: the full tier and/or full include and exclude lists. Each
+/// applies from the current period's first day.
+#[derive(Clone, Debug, Default)]
+pub struct GoalEdit {
+    pub tiers: Option<Tiers>,
+    pub include: Option<Vec<Target>>,
+    pub exclude: Option<Vec<Target>>,
+}
+
+/// Writes the tier and/or scope of the current period on: rows from the
+/// current period's first day (replacing that period's rows), so past periods
+/// keep their tiers and scope. A scope that newly counts exactly one routine
+/// does not take over its planned minutes (only `goal.add` does).
 pub fn edit(
     tx: &WriteTx<'_>,
     id: &str,
-    tiers: Tiers,
+    changes: GoalEdit,
     expected: Option<i64>,
     now: DateTime<Utc>,
     today: NaiveDate,
 ) -> Result<GoalView, Error> {
     let g = active(tx, id, today, expected)?;
+    if changes.tiers.is_none() && changes.include.is_none() && changes.exclude.is_none() {
+        return Err(Error::validation(
+            "target",
+            "give the tiers (target) or the include/exclude lists to change",
+        ));
+    }
     let start = g.period.bounds(today)?.0.max(g.starts_on);
-    tx.put_goal_tier(&g, &tiers.from(start), now)?;
+    let tier = changes.tiers.map(|t| t.from(start));
+    let scope = if changes.include.is_some() || changes.exclude.is_some() {
+        let current = g.current_scope();
+        let include = changes.include.unwrap_or(current.include);
+        let exclude = changes.exclude.unwrap_or(current.exclude);
+        Some(ScopeRow {
+            from_day: start,
+            scope: Scope::new(include, exclude)?,
+        })
+    } else {
+        None
+    };
+    tx.edit_goal(&g, tier.as_ref(), scope.as_ref(), now)?;
     let g = tx.goal(id)?.ok_or_else(|| not_found("goal", id))?;
     view(tx, g, today)
 }
@@ -556,30 +698,31 @@ pub fn end(
     )
 }
 
-/// Ends the active goals of a removed project, epic or task (or of a routine
-/// turned into a one-time task) at their last full period (or their first
-/// period's end); they are never deleted.
+/// Ends the active goals that count only a removed epic or task (or a
+/// routine turned into a one-time task) at their last full period (or their
+/// first period's end); they are never deleted. A goal that also counts other
+/// targets keeps running (a removed epic matches nothing).
 pub(crate) fn end_scope(
     tx: &WriteTx<'_>,
-    scope: Scope,
+    target: Target,
     today: NaiveDate,
     now: DateTime<Utc>,
 ) -> Result<(), Error> {
-    for g in tx.goals_for_scope(&scope)? {
+    for g in tx.goals_for_target(&target)? {
         close(tx, g, today, now)?;
     }
     Ok(())
 }
 
-/// Runs `remove` (which ends the goals of `scope`) and returns the goals it
+/// Runs `remove` (which ends the goals of `target`) and returns the goals it
 /// ended, so a removal's result can list them.
 pub fn ending_scope<T>(
     store: &Store,
-    scope: &Scope,
+    target: &Target,
     today: NaiveDate,
     remove: impl FnOnce() -> Result<T, Error>,
 ) -> Result<(T, Vec<GoalView>), Error> {
-    let active = store.goals_for_scope(scope)?;
+    let active = store.goals_for_target(target)?;
     let removed = remove()?;
     let mut ended = Vec::new();
     for g in active {

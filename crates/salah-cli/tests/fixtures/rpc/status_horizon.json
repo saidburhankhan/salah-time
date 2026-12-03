@@ -109,6 +109,19 @@
           "value": 30.0
         },
         "project_id": "<id:3>",
+        "scope": {
+          "all_work": false,
+          "exclude": [],
+          "include": [
+            {
+              "id": "<id:3>",
+              "kind": "project",
+              "label": "Quran",
+              "project_id": "<id:3>"
+            }
+          ],
+          "shared": false
+        },
         "scope_label": "Quran",
         "starts_on": "2031-05-14",
         "target": 60.0,
@@ -137,6 +150,19 @@
           "value": 0.0
         },
         "project_id": "<id:6>",
+        "scope": {
+          "all_work": false,
+          "exclude": [],
+          "include": [
+            {
+              "id": "<id:6>",
+              "kind": "project",
+              "label": "Work",
+              "project_id": "<id:6>"
+            }
+          ],
+          "shared": false
+        },
         "scope_label": "Work",
         "starts_on": "2031-05-14",
         "target": 480.0,

@@ -631,3 +631,6 @@ mod horizon_reports;
 
 #[path = "rpc/horizon_review.rs"]
 mod horizon_review;
+
+#[path = "rpc/goal_scopes.rs"]
+mod goal_scopes;

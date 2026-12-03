@@ -229,7 +229,7 @@ pub fn horizon(local: &mut Local<'_>, args: HorizonArgs) -> Result<(), String> {
 
 /// An id among `rows`: exact id, unique id prefix of at least four
 /// characters, or exact (case-insensitive) name.
-fn resolve(rows: &[Value], text: &str, what: &str) -> Result<String, String> {
+pub(crate) fn resolve(rows: &[Value], text: &str, what: &str) -> Result<String, String> {
     let id = |p: &Value| p["id"].as_str().unwrap_or_default().to_owned();
     if let Some(p) = rows.iter().find(|p| p["id"] == text) {
         return Ok(id(p));

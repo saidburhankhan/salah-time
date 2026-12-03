@@ -27,6 +27,19 @@
             "value": 350.0
           },
           "project_id": null,
+          "scope": {
+            "all_work": true,
+            "exclude": [
+              {
+                "id": "<id:4>",
+                "kind": "project",
+                "label": "KillingTime",
+                "project_id": "<id:4>"
+              }
+            ],
+            "include": [],
+            "shared": false
+          },
           "scope_label": null,
           "starts_on": "2031-03-01",
           "target": 3000.0,
@@ -81,6 +94,19 @@
               "value": 110.0
             },
             "project_id": "<id:2>",
+            "scope": {
+              "all_work": false,
+              "exclude": [],
+              "include": [
+                {
+                  "id": "<id:2>",
+                  "kind": "project",
+                  "label": "Quran",
+                  "project_id": "<id:2>"
+                }
+              ],
+              "shared": false
+            },
             "scope_label": "Quran",
             "starts_on": "2031-03-01",
             "target": 1200.0,

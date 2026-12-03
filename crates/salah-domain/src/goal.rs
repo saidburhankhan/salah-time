@@ -54,12 +54,127 @@ pub enum Direction {
     AtMost,
 }
 
-/// At most one id is set; none means all work.
-#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// What a scope row names: a project, an epic or a routine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TargetKind {
+    Project,
+    Epic,
+    Routine,
+}
+
+/// One project, epic or routine of a goal's include or exclude list.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Target {
+    pub kind: TargetKind,
+    pub id: String,
+}
+
+impl Target {
+    pub fn project(id: impl Into<String>) -> Self {
+        Self {
+            kind: TargetKind::Project,
+            id: id.into(),
+        }
+    }
+    pub fn epic(id: impl Into<String>) -> Self {
+        Self {
+            kind: TargetKind::Epic,
+            id: id.into(),
+        }
+    }
+    pub fn routine(id: impl Into<String>) -> Self {
+        Self {
+            kind: TargetKind::Routine,
+            id: id.into(),
+        }
+    }
+}
+
+/// The sessions a goal counts: those matching any include target (each
+/// session once), or all work without includes; minus those matching an
+/// exclude target. Both lists are sorted and free of duplicates.
+#[derive(Clone, Default, Debug, PartialEq, Eq, Hash)]
 pub struct Scope {
+    pub include: Vec<Target>,
+    pub exclude: Vec<Target>,
+}
+
+impl Scope {
+    /// Sorts and de-duplicates both lists; a target may not be in both.
+    pub fn new(mut include: Vec<Target>, mut exclude: Vec<Target>) -> Result<Self, Error> {
+        include.sort();
+        include.dedup();
+        exclude.sort();
+        exclude.dedup();
+        if include.iter().any(|t| exclude.contains(t)) {
+            return Err(Error::validation(
+                "exclude",
+                "a project, epic or routine cannot be both counted and excluded",
+            ));
+        }
+        Ok(Self { include, exclude })
+    }
+
+    /// No include rows: the goal counts all work (minus its excludes).
+    pub fn all_work(&self) -> bool {
+        self.include.is_empty()
+    }
+
+    /// The one include target of a single-scope goal.
+    pub fn single(&self) -> Option<&Target> {
+        match self.include.as_slice() {
+            [one] => Some(one),
+            _ => None,
+        }
+    }
+
+    /// The routine of a goal that counts exactly one routine.
+    pub fn routine(&self) -> Option<&str> {
+        self.single()
+            .filter(|t| t.kind == TargetKind::Routine)
+            .map(|t| t.id.as_str())
+    }
+}
+
+/// The scope in force from `from_day` (the first day of a period) until the
+/// next row, like tiers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopeRow {
+    pub from_day: NaiveDate,
+    pub scope: Scope,
+}
+
+/// The scope of the period starting on `first`: the latest row whose
+/// `from_day` is on or before it, else the first row (a goal starting inside
+/// its first period, like `tier_for`); all work without rows.
+pub fn scope_for(rows: &[ScopeRow], first: NaiveDate) -> Scope {
+    rows.iter()
+        .rev()
+        .find(|r| r.from_day <= first)
+        .or_else(|| rows.first())
+        .map(|r| r.scope.clone())
+        .unwrap_or_default()
+}
+
+/// A scope target with its stored name and the project it belongs to now
+/// (the project itself, an epic's project, a routine's project).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct TargetView {
+    pub kind: TargetKind,
+    pub id: String,
+    pub label: String,
     pub project_id: Option<String>,
-    pub epic_id: Option<String>,
-    pub item_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct ScopeView {
+    pub include: Vec<TargetView>,
+    pub exclude: Vec<TargetView>,
+    pub all_work: bool,
+    /// The include entries lie in more than one project: report and
+    /// checkpoint lists show the goal under each of them.
+    pub shared: bool,
 }
 
 /// The standards in force from `from_day` (the first day of a period) until the
@@ -174,8 +289,6 @@ impl State {
 #[derive(Clone, Debug, Serialize)]
 pub struct Goal {
     pub id: String,
-    #[serde(flatten)]
-    pub scope: Scope,
     pub period: Period,
     pub metric_id: Option<String>,
     pub direction: Direction,
@@ -188,6 +301,24 @@ pub struct Goal {
     pub version: i64,
     #[serde(skip)]
     pub tiers: Vec<Tier>,
+    /// Scope history, oldest first; no rows means all work throughout.
+    #[serde(skip)]
+    pub scopes: Vec<ScopeRow>,
+}
+
+impl Goal {
+    /// The scope of the period starting on `first`.
+    pub fn scope_at(&self, first: NaiveDate) -> Scope {
+        scope_for(&self.scopes, first)
+    }
+
+    /// The scope in force now (its latest row).
+    pub fn current_scope(&self) -> Scope {
+        self.scopes
+            .last()
+            .map(|r| r.scope.clone())
+            .unwrap_or_default()
+    }
 }
 
 /// One period's value computed from sessions; `value` is `None` for a metric
@@ -222,10 +353,17 @@ pub struct GoalView {
     pub paused_project: Option<PauseProject>,
     #[serde(flatten)]
     pub goal: Goal,
+    /// Set only when the viewed scope is a single include (else null).
+    pub project_id: Option<String>,
+    pub epic_id: Option<String>,
+    pub item_id: Option<String>,
     pub floor: Option<f64>,
     pub target: f64,
     pub ceiling: Option<f64>,
+    /// The include labels joined with " + "; null for all work.
     pub scope_label: Option<String>,
+    /// The scope in force for the viewed period.
+    pub scope: ScopeView,
     pub progress: Progress,
 }
 
@@ -234,6 +372,12 @@ pub struct GoalView {
 pub struct HistoryRow {
     #[serde(skip)]
     pub paused_project: Option<PauseProject>,
+    /// The period's scope; serialized only when it differs from the goal's
+    /// current scope.
+    #[serde(skip)]
+    pub scope_set: Scope,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<ScopeView>,
     #[serde(flatten)]
     pub progress: Progress,
     pub floor: Option<f64>,
@@ -371,5 +515,38 @@ mod tests {
         assert_eq!(tier_for(&tiers, d("2031-05-12")).unwrap().target, 50.);
         assert_eq!(tier_for(&tiers, d("2031-05-26")).unwrap().target, 55.);
         assert_eq!(tier_for(&tiers, d("2031-05-05")).unwrap().target, 50.);
+    }
+
+    #[test]
+    fn scope_sets_ignore_order_and_a_period_reads_the_latest_set_from_its_first_day() {
+        let a = Scope::new(
+            vec![
+                Target::project("q"),
+                Target::project("l"),
+                Target::project("q"),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let b = Scope::new(vec![Target::project("l"), Target::project("q")], vec![]).unwrap();
+        assert_eq!(a, b);
+        assert!(a.single().is_none() && !a.all_work());
+        assert!(Scope::new(vec![Target::epic("e")], vec![Target::epic("e")]).is_err());
+        let one = Scope::new(vec![Target::routine("r")], vec![Target::epic("x")]).unwrap();
+        assert_eq!(one.routine(), Some("r"));
+        let rows = [
+            ScopeRow {
+                from_day: d("2031-05-12"),
+                scope: one.clone(),
+            },
+            ScopeRow {
+                from_day: d("2031-05-19"),
+                scope: a.clone(),
+            },
+        ];
+        assert_eq!(scope_for(&rows, d("2031-05-05")), one);
+        assert_eq!(scope_for(&[], d("2031-05-05")), Scope::default());
+        assert_eq!(scope_for(&rows, d("2031-05-12")), one);
+        assert_eq!(scope_for(&rows, d("2031-05-26")), a);
     }
 }

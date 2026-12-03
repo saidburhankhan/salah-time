@@ -8,7 +8,7 @@ use crate::{
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use salah_domain::{
     error::Error,
-    goal::{Period, Scope, State},
+    goal::{Goal, Period, State, Target, TargetKind},
     horizon::{
         self, Colour, DEFAULT_BLOCK_DAYS, DEFAULT_CHECKPOINT_EVERY, Horizon, HorizonDecision, Kind,
         Membership, NAME_MAX, OUTCOME_MAX, day_colour,
@@ -16,7 +16,7 @@ use salah_domain::{
     runtime::IdGenerator,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Days of colours read per step while walking the streak back.
 const STREAK_CHUNK: u64 = 100;
@@ -303,19 +303,19 @@ pub(crate) struct ScopeProject {
 }
 
 impl ScopeProject {
-    pub(crate) fn load(store: &Store, scope: &Scope, settle: Settle) -> Result<Self, Error> {
-        let routine = match &scope.item_id {
-            Some(id) => Some((
-                store.item_history(id)?,
-                store.item(id)?.and_then(|item| item.project_id),
+    pub(crate) fn load(store: &Store, target: &Target, settle: Settle) -> Result<Self, Error> {
+        let routine = match target.kind {
+            TargetKind::Routine => Some((
+                store.item_history(&target.id)?,
+                store.item(&target.id)?.and_then(|item| item.project_id),
             )),
-            None => None,
+            _ => None,
         };
         Ok(Self {
             fixed: if routine.is_some() {
                 None
             } else {
-                store.goal_scope_project(scope)?
+                store.goal_scope_project(target)?
             },
             routine,
             settle,
@@ -335,12 +335,49 @@ impl ScopeProject {
     }
 }
 
-fn is_all_work(scope: &Scope) -> bool {
-    scope.project_id.is_none() && scope.epic_id.is_none() && scope.item_id.is_none()
+/// The projects a goal's included targets lay in on `day` (each once, in
+/// target order); `None` for an all-work goal that day.
+pub(crate) struct GoalProjects {
+    targets: HashMap<Target, ScopeProject>,
+    settle: Settle,
 }
 
-/// The project that colours a day (`None`: an all-work goal).
-pub(crate) type Colouring = Option<String>;
+impl GoalProjects {
+    pub(crate) fn new(settle: Settle) -> Self {
+        Self {
+            targets: HashMap::new(),
+            settle,
+        }
+    }
+
+    pub(crate) fn on(
+        &mut self,
+        store: &Store,
+        g: &Goal,
+        day: NaiveDate,
+    ) -> Result<Option<Vec<String>>, Error> {
+        let scope = g.scope_at(g.period.bounds(day)?.0);
+        if scope.all_work() {
+            return Ok(None);
+        }
+        let mut projects: Vec<String> = Vec::new();
+        for t in &scope.include {
+            if !self.targets.contains_key(t) {
+                self.targets
+                    .insert(t.clone(), ScopeProject::load(store, t, self.settle)?);
+            }
+            if let Some(p) = self.targets[t].on(day)
+                && !projects.iter().any(|q| q == p)
+            {
+                projects.push(p.to_owned());
+            }
+        }
+        Ok(Some(projects))
+    }
+}
+
+/// The attached projects a goal state counts for (`None`: an all-work goal).
+pub(crate) type Colouring = Option<Vec<String>>;
 
 /// Which horizons run on a day and which projects are attached through them.
 pub(crate) struct Coverage {
@@ -451,19 +488,22 @@ pub(crate) fn colouring_states(
         if g.period != Period::Day {
             continue;
         }
-        let all_work = is_all_work(&g.scope);
-        let project = ScopeProject::load(store, &g.scope, settle)?;
+        let mut projects = GoalProjects::new(settle);
         for (day, state) in crate::goals::day_states(store, &g, first, last)? {
             let Some(states) = by_day.get_mut(&day) else {
                 continue;
             };
-            let counted = if all_work {
-                Some(None)
-            } else {
-                project
-                    .on(day)
-                    .filter(|p| coverage.attached(p, None, day))
-                    .map(|p| Some(p.to_owned()))
+            // Each goal counts once a day, for every attached project it
+            // includes (or for all work).
+            let counted = match projects.on(store, &g, day)? {
+                None => Some(None),
+                Some(list) => {
+                    let attached: Vec<String> = list
+                        .into_iter()
+                        .filter(|p| coverage.attached(p, None, day))
+                        .collect();
+                    (!attached.is_empty()).then_some(Some(attached))
+                }
             };
             if let Some(owner) = counted {
                 states.push((owner, state));

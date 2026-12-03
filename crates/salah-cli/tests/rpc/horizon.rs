@@ -160,21 +160,39 @@ fn excluded_projects_leave_all_work_goals_and_totals() {
     assert_eq!(review["summary"]["all_work_minutes"], 30);
     let insights = good(&mut rpc, "insights.get", json!({"days":1}));
     assert_eq!(insights["all_work_minutes"], 30);
-    // The flag is a definition: including the project re-reads the period.
+    // A new all-work goal was prefilled with the excluded project; the goal
+    // keeps its own list when the flag changes (only totals re-read it).
+    let goal = |list: &Value, id: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    let view = goal(&list, &all);
+    assert_eq!(view["scope"]["all_work"], true);
+    assert_eq!(view["scope"]["exclude"][0]["id"], killing.as_str());
+    assert_eq!(view["scope"]["exclude"][0]["label"], "KillingTime");
     good(
         &mut rpc,
         "project.edit",
         json!({"op_id":"include","id":killing,"in_all_work":true}),
     );
+    let stats = good(&mut rpc, "stats.get", json!({"days":1}));
+    assert_eq!(stats["totals"]["all_work_minutes"], 75);
     let list = good(&mut rpc, "goals.list", json!({}));
-    let state = list
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|g| g["id"] == all)
-        .unwrap()["progress"]["state"]
-        .clone();
-    assert_eq!(state, "green");
+    assert_eq!(goal(&list, &all)["progress"]["value"], 30.0);
+    // Dropping the exclusion counts every session again.
+    good(
+        &mut rpc,
+        "goal.edit",
+        json!({"op_id":"none-out","id":all,"exclude":[]}),
+    );
+    let list = good(&mut rpc, "goals.list", json!({}));
+    assert_eq!(goal(&list, &all)["progress"]["value"], 75.0);
+    assert_eq!(goal(&list, &all)["progress"]["state"], "green");
+    assert_eq!(goal(&list, &all)["scope"]["exclude"], json!([]));
 }
 
 #[test]

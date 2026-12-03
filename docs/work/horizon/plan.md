@@ -77,9 +77,22 @@ challenge, a 10-year direction (3650 days).
 
 ### Goals
 
-- A goal: scope (project / epic / routine / all work), period (`day` / `week` /
-  `month`), measure (minutes or one metric), direction, `floor` (optional), `target`
-  (= standard), `ceiling` (optional).
+- A goal: scope, period (`day` / `week` / `month`), measure (minutes or one metric),
+  direction, `floor` (optional), `target` (= standard), `ceiling` (optional).
+- **Scope = include and exclude lists** (user, 2026-12-02; built 2026-12-03 as schema
+  v10, `multi-horizon-fix.md` item 7). Include rows name any number of projects, epics
+  and routines; the goal sums their sessions, each session once even when it matches
+  two rows ("Spiritual" = Quran + Literature). No include rows = all work. Exclude
+  rows remove projects/epics/routines, from all work ("all work except Work and
+  KillingTime") or alongside includes (Career except epic X). Metric goals read the
+  same session set. A new all-work goal is prefilled with the projects whose
+  `in_all_work = 0` (an explicit empty exclude list is truly all work); afterwards the
+  list is the goal's own and `in_all_work` only drives the all-work totals of
+  Statistics/Review/Insights. The lists are editable at any time; like tiers, an edit
+  applies from the current period's first day and past periods keep their scope.
+- A goal is paused only when **every** included project is paused (all-work goals never
+  pause). Only a goal counting exactly one routine drives that routine's planned
+  minutes and is scored only on its scheduled days.
 - `at_least` (`floor ≤ target ≤ ceiling`):
   - `red` value < floor (or < target without a floor);
   - `yellow` floor ≤ value < target;
@@ -90,11 +103,16 @@ challenge, a 10-year direction (3650 days).
 - `none` when a metric goal has no value in the period; `paused` periods (archived
   project) are neutral.
 - `state` replaces the boolean `met` everywhere.
-- **One active goal per scope + period + measure.**
+- **One active goal per scope set + period + measure** (the set is compared without
+  order; core enforces it, there is no unique index since v10).
 - Editing tiers keeps past periods scored with the tiers they had. The storage of that
   history is free to redesign (the current `replaces_id` chain stays only if simplest).
 - **Day colour** = worst state over the day's active day-goals in horizon projects
-  (`over` counts as green and raises a flag). Week and month goals colour their own
+  (`over` counts as green and raises a flag). Each goal counts once, however many
+  attached projects it includes. A goal belongs to every horizon that has one of its
+  included projects (an epic's project, a routine's project that day); all-work goals
+  belong to all. Reports and Checkpoint list a multi-project goal under each included
+  project, marked by `scope.shared`. Week and month goals colour their own
   period.
 - **Streak** = consecutive closed days that are not red; today extends it once it is no
   longer red and never breaks it before the day ends. Computed on the server.
@@ -276,7 +294,8 @@ checkpoint reviews (`multi-horizon-fix.md` items 5 and 6).
   Superseded 2026-12-03: each horizon has its own length and checkpoints.
 - Checkpoints: every 100 goal days (editable) plus the final day; 100 days or less →
   halfway + end. Percentage checkpoints dropped.
-- All-work totals and goals use a per-project exclusion list (`in_all_work`), not `kind`.
+- All-work totals use a per-project exclusion list (`in_all_work`), not `kind`; since v10
+  goals keep their own include/exclude lists (the flag prefills a new all-work goal).
 - Settle buffer `settle_days` (default 7, in Settings): task moves re-assign only
   sessions inside the buffer; settled sessions stay editable except for assignment.
 - Outcome tests: a flag on one-time tasks.

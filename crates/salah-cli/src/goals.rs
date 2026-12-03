@@ -5,7 +5,7 @@ use crate::{
     tracking::{Output, Params, print},
 };
 use clap::{Args, Subcommand};
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[derive(Subcommand)]
 pub enum GoalCommand {
@@ -20,12 +20,15 @@ pub enum GoalCommand {
     },
     /// Set a daily, weekly or monthly minutes or metric goal
     Add(Add),
-    /// Set the tiers from the current period on (past periods keep theirs)
+    /// Set the tiers and/or what the goal counts from the current period on
+    /// (past periods keep theirs)
     Edit {
         #[command(flatten)]
         goal: GoalId,
         #[command(flatten)]
-        tiers: TierArgs,
+        tiers: EditTiers,
+        #[command(flatten)]
+        scope: EditScope,
     },
     /// End an active goal
     End(GoalId),
@@ -71,6 +74,38 @@ pub struct TierArgs {
     ceiling: Option<f64>,
 }
 
+/// A tier edit gives the full tier; omit `--target` to change only the scope.
+#[derive(Args)]
+pub struct EditTiers {
+    #[arg(long, requires = "target")]
+    floor: Option<f64>,
+    #[arg(long)]
+    target: Option<f64>,
+    #[arg(long, requires = "target")]
+    ceiling: Option<f64>,
+}
+
+/// Scope targets: `project:NAME|ID`, `epic:NAME|ID`, `routine:ID` (a bare
+/// value is a project).
+#[derive(Args)]
+pub struct EditScope {
+    /// Count this project, epic or routine too (repeatable)
+    #[arg(long, value_name = "KIND:NAME")]
+    include: Vec<String>,
+    /// Leave this project, epic or routine out (repeatable)
+    #[arg(long, value_name = "KIND:NAME")]
+    exclude: Vec<String>,
+    /// Drop this target from both lists (repeatable)
+    #[arg(long, value_name = "KIND:NAME")]
+    remove: Vec<String>,
+    /// Count all work: clear the include list
+    #[arg(long, conflicts_with = "include")]
+    all_work: bool,
+    /// Clear the exclude list
+    #[arg(long, conflicts_with = "exclude")]
+    no_exclude: bool,
+}
+
 impl TierArgs {
     fn add_to(self, params: Params) -> Params {
         params
@@ -97,8 +132,114 @@ pub struct Add {
     epic: Option<String>,
     #[arg(long, group = "scope", value_name = "ID")]
     item: Option<String>,
+    /// Count this project, epic or routine (repeatable; none: all work)
+    #[arg(long, value_name = "KIND:NAME", conflicts_with = "scope")]
+    include: Vec<String>,
+    /// Leave this project, epic or routine out (repeatable). An all-work goal
+    /// without `--exclude` leaves out the projects excluded from all work.
+    #[arg(long, value_name = "KIND:NAME")]
+    exclude: Vec<String>,
+    /// Count truly all work: no prefilled exclusions
+    #[arg(long, conflicts_with = "exclude")]
+    no_exclude: bool,
     #[command(flatten)]
     output: Output,
+}
+
+/// `{"project_id"|"epic_id"|"item_id": id}` for `KIND:NAME` (a bare value is
+/// a project). Projects and epics resolve by id, id prefix or name; routines
+/// by id or id prefix.
+fn target(local: &mut Local<'_>, text: &str) -> Result<Value, String> {
+    let (kind, name) = text.split_once(':').unwrap_or(("project", text));
+    let name = name.trim();
+    Ok(match kind.trim() {
+        "project" => json!({"project_id": crate::horizon::project_id(local, name)?}),
+        "epic" => {
+            let epics = local.call("epics.list", json!({"include_paused": true}))?;
+            let id = crate::horizon::resolve(
+                &epics.as_array().cloned().unwrap_or_default(),
+                name,
+                "epic",
+            )?;
+            json!({"epic_id": id})
+        }
+        "routine" | "item" => json!({"item_id": local.item_id(name)?}),
+        other => {
+            return Err(format!(
+                "unknown scope kind {other:?}; use project:, epic: or routine:"
+            ));
+        }
+    })
+}
+
+fn targets(local: &mut Local<'_>, list: &[String]) -> Result<Vec<Value>, String> {
+    list.iter().map(|t| target(local, t)).collect()
+}
+
+/// A view's scope list as request entries.
+fn current(list: &Value) -> Vec<Value> {
+    rows(list)
+        .iter()
+        .map(|t| {
+            let key = match t["kind"].as_str() {
+                Some("epic") => "epic_id",
+                Some("routine") => "item_id",
+                _ => "project_id",
+            };
+            json!({ key: t["id"] })
+        })
+        .collect()
+}
+
+fn rows(value: &Value) -> Vec<Value> {
+    value.as_array().cloned().unwrap_or_default()
+}
+
+/// A full replacement scope list, or `None` to leave it alone.
+type Lists = Option<Vec<Value>>;
+
+/// The full include and exclude lists after an edit, or `None` for lists the
+/// edit leaves alone.
+fn edited_scope(local: &mut Local<'_>, id: &str, s: &EditScope) -> Result<(Lists, Lists), String> {
+    if s.include.is_empty()
+        && s.exclude.is_empty()
+        && s.remove.is_empty()
+        && !s.all_work
+        && !s.no_exclude
+    {
+        return Ok((None, None));
+    }
+    let list = local.call("goals.list", json!({"include_ended": true}))?;
+    let goal = rows(&list)
+        .into_iter()
+        .find(|g| g["id"] == id)
+        .ok_or_else(|| format!("no active goal {id:?}"))?;
+    let mut include = if s.all_work {
+        vec![]
+    } else {
+        current(&goal["scope"]["include"])
+    };
+    let mut exclude = if s.no_exclude {
+        vec![]
+    } else {
+        current(&goal["scope"]["exclude"])
+    };
+    let removed = targets(local, &s.remove)?;
+    let added = targets(local, &s.include)?;
+    let left_out = targets(local, &s.exclude)?;
+    include.retain(|t| !removed.contains(t) && !left_out.contains(t));
+    exclude.retain(|t| !removed.contains(t) && !added.contains(t));
+    for t in added {
+        if !include.contains(&t) {
+            include.push(t);
+        }
+    }
+    for t in left_out {
+        if !exclude.contains(&t) {
+            exclude.push(t);
+        }
+    }
+    Ok((Some(include), Some(exclude)))
 }
 
 pub fn goal(local: &mut Local<'_>, command: GoalCommand) -> Result<(), String> {
@@ -125,7 +266,9 @@ pub fn goal(local: &mut Local<'_>, command: GoalCommand) -> Result<(), String> {
         }
         GoalCommand::Add(a) => {
             let item = a.item.as_deref().map(|id| local.item_id(id)).transpose()?;
-            let params = a
+            let include = targets(local, &a.include)?;
+            let exclude = targets(local, &a.exclude)?;
+            let mut params = a
                 .tiers
                 .add_to(Params::default().set("period", a.period))
                 .opt("project_id", a.project)
@@ -133,10 +276,25 @@ pub fn goal(local: &mut Local<'_>, command: GoalCommand) -> Result<(), String> {
                 .opt("item_id", item)
                 .opt("metric_id", a.metric)
                 .opt("direction", a.direction);
+            if !include.is_empty() {
+                params = params.set("include", include);
+            }
+            if !exclude.is_empty() || a.no_exclude {
+                params = params.set("exclude", exclude);
+            }
             ("goal.add", params, a.output)
         }
-        GoalCommand::Edit { goal, tiers } => {
-            ("goal.edit", tiers.add_to(goal.params()), goal.output)
+        GoalCommand::Edit { goal, tiers, scope } => {
+            let mut params = goal.params();
+            if let Some(target) = tiers.target {
+                params = params
+                    .opt("floor", tiers.floor)
+                    .set("target", target)
+                    .opt("ceiling", tiers.ceiling);
+            }
+            let (include, exclude) = edited_scope(local, &goal.id, &scope)?;
+            params = params.opt("include", include).opt("exclude", exclude);
+            ("goal.edit", params, goal.output)
         }
         GoalCommand::End(goal) => ("goal.end", goal.params(), goal.output),
         GoalCommand::Remove(goal) => ("goal.remove", goal.params(), goal.output),

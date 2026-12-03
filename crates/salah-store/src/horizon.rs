@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use rusqlite::{Row, params};
 use salah_domain::{
     error::Error,
-    goal::Scope,
+    goal::{Target, TargetKind},
     horizon::{CheckpointDecision, CheckpointReview, Horizon, Membership, OutcomeTest, TestValue},
 };
 
@@ -252,21 +252,16 @@ impl Store {
         Ok(tests)
     }
 
-    /// The project a goal's scope belongs to now: the project itself, the
-    /// epic's project or the routine's project. `None` for all work.
-    pub fn goal_scope_project(&self, scope: &Scope) -> Result<Option<String>, Error> {
-        if let Some(id) = &scope.project_id {
-            return Ok(Some(id.clone()));
-        }
-        let (sql, id) = if let Some(id) = &scope.epic_id {
-            ("SELECT project_id FROM epics WHERE id=?1", id)
-        } else if let Some(id) = &scope.item_id {
-            ("SELECT project_id FROM items WHERE id=?1", id)
-        } else {
-            return Ok(None);
+    /// The project a goal target belongs to now: the project itself, the
+    /// epic's project or the routine's project.
+    pub fn goal_scope_project(&self, target: &Target) -> Result<Option<String>, Error> {
+        let sql = match target.kind {
+            TargetKind::Project => return Ok(Some(target.id.clone())),
+            TargetKind::Epic => "SELECT project_id FROM epics WHERE id=?1",
+            TargetKind::Routine => "SELECT project_id FROM items WHERE id=?1",
         };
         Ok(self
-            .one(sql, [id], |r| r.get::<_, Option<String>>(0))?
+            .one(sql, [&target.id], |r| r.get::<_, Option<String>>(0))?
             .flatten())
     }
 }

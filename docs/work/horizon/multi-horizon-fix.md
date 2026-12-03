@@ -96,7 +96,30 @@ A horizon is an object the user creates, like a project:
    - CLI: `salah goal add --include project:Quran --include project:Literature
      --exclude project:KillingTime …`, `salah goal edit … --include/--exclude/--remove`.
      App goal editor: two simple pick lists, "Counts" and "Except".
-8. **Unchanged:** tiered goals, day colour, streak, session→project link, settle
+8. **Day report moves to Today; Reports page becomes a horizon list with graphs
+   (user, 2026-12-03).**
+   - **Today page, under the calendar:** the day report for the day picked in the
+     calendar, for all running horizons. One small block per horizon (name, Day N):
+     each goal's minutes against floor / standard / ceiling, with its state colour.
+     A goal in two horizons shows under both. Remove the Day tab from Reports.
+   - **Reports page = list of horizons.** One card per horizon: name, Day N / length
+     (or ∞), this week's green/yellow/red days, streak, next checkpoint. Ended
+     horizons are folded below.
+   - **Opening a horizon** shows one scrolling page, with a range switch Week /
+     Month / All (whole horizon, by 100-day block) and previous/next:
+     1. Hours per day (or per week for Month/All) as bars coloured by state, with
+        the goal's floor and standard drawn as lines.
+     2. Per goal: trend of its period totals against its target (line), so "how am
+        I doing" is visible at a glance.
+     3. Day-colour strip (red/yellow/green/over) for the range.
+     4. When in the day the work happens (hour-of-day bars), reusing the Insights
+        `by_hour` data for the horizon's projects.
+     5. Checkpoints timeline, outcome-test values and review history.
+   - **Everything visible:** no tabs that say "available from …". A section with
+     no data yet shows a one-line empty state; nothing is hidden.
+   - Reuse the chart drawing already used on the Statistics page; no new chart
+     library.
+9. **Unchanged:** tiered goals, day colour, streak, session→project link, settle
    days, outcome-test flag.
 
 ## Done when

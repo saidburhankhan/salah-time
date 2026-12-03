@@ -26,6 +26,19 @@
             "value": 285.0
           },
           "project_id": null,
+          "scope": {
+            "all_work": true,
+            "exclude": [
+              {
+                "id": "<id:2>",
+                "kind": "project",
+                "label": "KillingTime",
+                "project_id": "<id:2>"
+              }
+            ],
+            "include": [],
+            "shared": false
+          },
           "scope_label": null,
           "starts_on": "2031-05-12",
           "target": 600.0,
@@ -92,7 +105,20 @@
               "to": "2031-05-18",
               "value": 135.0
             },
-            "project_id": "<id:4>",
+            "project_id": "<id:5>",
+            "scope": {
+              "all_work": false,
+              "exclude": [],
+              "include": [
+                {
+                  "id": "<id:5>",
+                  "kind": "project",
+                  "label": "Quran",
+                  "project_id": "<id:5>"
+                }
+              ],
+              "shared": false
+            },
             "scope_label": "Quran",
             "starts_on": "2031-05-12",
             "target": 420.0,
@@ -102,19 +128,19 @@
         ],
         "horizons": [
           {
-            "horizon_id": "<id:2>",
+            "horizon_id": "<id:3>",
             "horizon_name": "Horizon",
             "kind": "growth",
-            "membership_id": "<id:7>"
+            "membership_id": "<id:8>"
           }
         ],
         "kind": "growth",
-        "membership_id": "<id:7>",
+        "membership_id": "<id:8>",
         "minutes": 135,
         "planned_minutes": 170,
         "project": {
           "color": "#4c8bf5",
-          "id": "<id:4>",
+          "id": "<id:5>",
           "name": "Quran"
         },
         "sessions": 5
@@ -150,7 +176,20 @@
               "to": "2031-05-18",
               "value": 30.0
             },
-            "project_id": "<id:10>",
+            "project_id": "<id:11>",
+            "scope": {
+              "all_work": false,
+              "exclude": [],
+              "include": [
+                {
+                  "id": "<id:11>",
+                  "kind": "project",
+                  "label": "Health",
+                  "project_id": "<id:11>"
+                }
+              ],
+              "shared": false
+            },
             "scope_label": "Health",
             "starts_on": "2031-05-12",
             "target": 210.0,
@@ -160,19 +199,19 @@
         ],
         "horizons": [
           {
-            "horizon_id": "<id:2>",
+            "horizon_id": "<id:3>",
             "horizon_name": "Horizon",
             "kind": "maintenance",
-            "membership_id": "<id:9>"
+            "membership_id": "<id:10>"
           }
         ],
         "kind": "maintenance",
-        "membership_id": "<id:9>",
+        "membership_id": "<id:10>",
         "minutes": 30,
         "planned_minutes": 0,
         "project": {
           "color": "#2e7d32",
-          "id": "<id:10>",
+          "id": "<id:11>",
           "name": "Health"
         },
         "sessions": 1
@@ -189,7 +228,7 @@
         "goals": [],
         "horizons": [
           {
-            "horizon_id": "<id:2>",
+            "horizon_id": "<id:3>",
             "horizon_name": "Horizon",
             "kind": "limit",
             "membership_id": "<id:13>"
@@ -201,7 +240,7 @@
         "planned_minutes": 0,
         "project": {
           "color": "#aa3333",
-          "id": "<id:12>",
+          "id": "<id:2>",
           "name": "KillingTime"
         },
         "sessions": 1

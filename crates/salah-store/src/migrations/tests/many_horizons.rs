@@ -237,7 +237,7 @@ fn v9_moves_a_common_length_to_the_horizon_and_merges_reviews_per_checkpoint() {
     // A second open finds v9 and writes nothing.
     let backups = db.backups();
     let mut reopened = rusqlite::Connection::open(&db.path).unwrap();
-    migrations::run_with_day(&mut reopened, Some(&db.path), STEPS, &|| {
+    migrations::run_with_day(&mut reopened, Some(&db.path), &STEPS[..9], &|| {
         panic!("already migrated")
     })
     .unwrap();

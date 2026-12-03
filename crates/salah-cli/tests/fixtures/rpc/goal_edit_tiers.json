@@ -29,6 +29,12 @@
             "value": 60.0
           },
           "project_id": null,
+          "scope": {
+            "all_work": true,
+            "exclude": [],
+            "include": [],
+            "shared": false
+          },
           "scope_label": null,
           "starts_on": "2031-05-12",
           "target": 55.0,

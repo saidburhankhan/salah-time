@@ -12,7 +12,7 @@ use crate::{
     config::Config,
     day::{Snapshot, snapshot, total_minutes},
     goals,
-    horizon::{self, Coverage, DaySummary, ProjectRef, ScopeProject, Settle, project_ref},
+    horizon::{self, Coverage, DaySummary, ProjectRef, Settle, project_ref},
     stats::{
         Calendar, Filter, NONE, Range,
         table::{self, DISTRACTIONS_PER_HOUR, Group},
@@ -21,7 +21,7 @@ use crate::{
 use chrono::{Days, NaiveDate};
 use salah_domain::{
     error::Error,
-    goal::{GoalView, Period, Scope},
+    goal::{GoalView, Period},
     horizon::{Colour, Kind, Membership, day_colour},
     item::Repeat,
     tracking::Session,
@@ -336,9 +336,11 @@ impl DayColours {
             let (colour, over) = day_colour(
                 list.iter()
                     .filter(|(owner, _)| {
-                        owner
-                            .as_deref()
-                            .is_none_or(|p| self.coverage.attached(p, Some(horizon_id), *date))
+                        owner.as_ref().is_none_or(|projects| {
+                            projects
+                                .iter()
+                                .any(|p| self.coverage.attached(p, Some(horizon_id), *date))
+                        })
                     })
                     .map(|(_, s)| *s),
             );
@@ -363,7 +365,11 @@ impl DayColours {
             }
             let (colour, over) = day_colour(
                 list.iter()
-                    .filter(|(owner, _)| owner.as_deref() == Some(project))
+                    .filter(|(owner, _)| {
+                        owner
+                            .as_ref()
+                            .is_some_and(|projects| projects.iter().any(|p| p == project))
+                    })
                     .map(|(_, s)| *s),
             );
             counts.add(colour, over);
@@ -415,9 +421,10 @@ pub(crate) fn projects_between(
     out
 }
 
-/// Goals of `period` live on `at`, viewed at `at`, split by the member
-/// project their scope lay in that day (`None`: all work). Goals of other
-/// projects are left out.
+/// Goals of `period` live on `at`, viewed at `at`, split by the projects
+/// their included targets lay in that day (`None`: all work). A goal that
+/// includes several projects is listed under each of them (its `scope` shows
+/// it is shared). Goals of other projects are left out by the callers.
 pub(crate) fn goals_by_project(
     store: &Store,
     period: Period,
@@ -425,21 +432,22 @@ pub(crate) fn goals_by_project(
     settle: Settle,
 ) -> Result<BTreeMap<Option<String>, Vec<GoalView>>, Error> {
     let mut by = BTreeMap::<Option<String>, Vec<GoalView>>::new();
+    let mut projects = horizon::GoalProjects::new(settle);
     for g in store.goals_between(at, at)? {
         if g.period != period {
             continue;
         }
-        let owner = if g.scope == Scope::default() {
-            None
-        } else {
-            match ScopeProject::load(store, &g.scope, settle)?.on(at) {
-                Some(p) => Some(p.to_owned()),
-                None => continue,
-            }
+        let owners: Vec<Option<String>> = match projects.on(store, &g, at)? {
+            None => vec![None],
+            Some(list) => list.into_iter().map(Some).collect(),
         };
-        by.entry(owner)
-            .or_default()
-            .push(goals::view(store, g, at)?);
+        if owners.is_empty() {
+            continue;
+        }
+        let view = goals::view(store, g, at)?;
+        for owner in owners {
+            by.entry(owner).or_default().push(view.clone());
+        }
     }
     Ok(by)
 }

@@ -4,7 +4,7 @@ use chrono::NaiveDate;
 use rusqlite::params;
 use salah_domain::{
     error::Error,
-    goal::{GoalPause, PauseProject, Scope},
+    goal::{GoalPause, PauseProject, Target, TargetKind},
     tracking::PausePreview,
 };
 use std::collections::BTreeSet;
@@ -71,8 +71,11 @@ impl Store {
         let sql = format!(
             "SELECT (SELECT count(*) FROM goals g
                        WHERE g.deleted_at IS NULL AND g.ends_on IS NULL AND g.starts_on<=?2
-                         AND (g.project_id=p.id OR g.epic_id IN (SELECT id FROM epics WHERE project_id=p.id)
-                              OR g.item_id IN (SELECT id FROM items WHERE project_id=p.id))),
+                         AND EXISTS (SELECT 1 FROM goal_scope s WHERE s.goal_id=g.id
+                           AND s.mode='include' AND s.from_day=(SELECT max(from_day)
+                               FROM goal_scope WHERE goal_id=g.id)
+                           AND (s.project_id=p.id OR s.epic_id IN (SELECT id FROM epics WHERE project_id=p.id)
+                                OR s.item_id IN (SELECT id FROM items WHERE project_id=p.id)))),
                     (SELECT count(*) FROM items i WHERE i.project_id=p.id AND i.deleted_at IS NULL
                          AND i.repeat!='none' AND (i.end_day IS NULL OR i.end_day>=?2)),
                     (SELECT count(*) FROM items i WHERE i.project_id=p.id AND i.deleted_at IS NULL
@@ -92,27 +95,22 @@ impl Store {
         })
     }
 
-    /// Project assignment follows the task's schedule history when evaluating a past goal.
+    /// The pause spans of one goal target's project in `from..=to`. A
+    /// routine's project follows its schedule history when evaluating a past goal.
     pub fn goal_pauses(
         &self,
-        scope: &Scope,
+        target: &Target,
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<GoalPause>, Error> {
-        let (owner, ownership) = if let Some(id) = &scope.item_id {
-            (id, "SELECT project_id, lag(until_day) OVER (ORDER BY until_day NULLS LAST) AS first,
+        let owner = &target.id;
+        let ownership = match target.kind {
+            TargetKind::Routine => "SELECT project_id, lag(until_day) OVER (ORDER BY until_day NULLS LAST) AS first,
               date(until_day,'-1 day') AS last FROM (
               SELECT json_extract(item_json,'$.project_id') AS project_id, until_day FROM item_history WHERE item_id=?1
-              UNION ALL SELECT project_id,NULL FROM items WHERE id=?1)")
-        } else if let Some(id) = &scope.epic_id {
-            (
-                id,
-                "SELECT project_id,NULL AS first,NULL AS last FROM epics WHERE id=?1",
-            )
-        } else if let Some(id) = &scope.project_id {
-            (id, "SELECT ?1 AS project_id,NULL AS first,NULL AS last")
-        } else {
-            return Ok(vec![]);
+              UNION ALL SELECT project_id,NULL FROM items WHERE id=?1)",
+            TargetKind::Epic => "SELECT project_id,NULL AS first,NULL AS last FROM epics WHERE id=?1",
+            TargetKind::Project => "SELECT ?1 AS project_id,NULL AS first,NULL AS last",
         };
         let sql = format!(
             "WITH owners AS ({ownership}), spans AS (

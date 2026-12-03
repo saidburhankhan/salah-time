@@ -27,6 +27,19 @@
         "value": 10.0
       },
       "project_id": "<id:1>",
+      "scope": {
+        "all_work": false,
+        "exclude": [],
+        "include": [
+          {
+            "id": "<id:1>",
+            "kind": "project",
+            "label": "Study",
+            "project_id": "<id:1>"
+          }
+        ],
+        "shared": false
+      },
       "scope_label": "Study",
       "starts_on": "2031-05-12",
       "target": 10.0,
@@ -58,6 +71,19 @@
         "value": 30.0
       },
       "project_id": null,
+      "scope": {
+        "all_work": false,
+        "exclude": [],
+        "include": [
+          {
+            "id": "<id:2>",
+            "kind": "epic",
+            "label": "Course",
+            "project_id": "<id:1>"
+          }
+        ],
+        "shared": false
+      },
       "scope_label": "Course",
       "starts_on": "2031-05-12",
       "target": 10.0,
@@ -89,6 +115,19 @@
         "value": 10.0
       },
       "project_id": null,
+      "scope": {
+        "all_work": false,
+        "exclude": [],
+        "include": [
+          {
+            "id": "<id:3>",
+            "kind": "routine",
+            "label": "Daily",
+            "project_id": "<id:1>"
+          }
+        ],
+        "shared": false
+      },
       "scope_label": "Daily",
       "starts_on": "2031-05-12",
       "target": 10.0,
@@ -117,6 +156,12 @@
         "value": 30.0
       },
       "project_id": null,
+      "scope": {
+        "all_work": true,
+        "exclude": [],
+        "include": [],
+        "shared": false
+      },
       "scope_label": null,
       "starts_on": "2031-05-12",
       "target": 10.0,

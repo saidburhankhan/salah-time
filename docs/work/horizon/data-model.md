@@ -151,11 +151,13 @@ ALTER TABLE projects ADD COLUMN in_all_work INTEGER NOT NULL DEFAULT 1
 
 - The user's exclusion list: any project with `in_all_work = 0` (e.g. KillingTime).
   It is independent of horizon membership and `kind`; any project can be excluded.
-- Its sessions leave **all-work goals** and **all-work totals** (Statistics, Review and
-  Insights headline minutes, report "all work" figures). Everything else is unchanged:
-  the project keeps its own rows, filters and project/epic/routine goals.
+- Its sessions leave the **all-work totals** (Statistics, Review and Insights headline
+  minutes, report "all work" figures). Everything else is unchanged: the project keeps
+  its own rows, filters and goals.
 - The flag is a definition, not a promise: changing it re-reads all past periods of
-  all-work goals and totals (no history row).
+  the all-work totals (no history row).
+- Since v10 goals keep their own exclude lists (§4): the flag only **prefills** a new
+  all-work goal's exclude list. Changing the flag later leaves existing goals alone.
 - Edited with the project (`project.edit`, CLI `salah project edit <id> --all-work
   false`).
 
@@ -165,11 +167,8 @@ The current `goals` table is replaced. A goal keeps one identity; its tiers have
 own history, replacing the `replaces_id` chain.
 
 ```sql
-CREATE TABLE goals (
+CREATE TABLE goals (                                 -- v10: no scope columns
     id          TEXT PRIMARY KEY,
-    project_id  TEXT REFERENCES projects (id),
-    epic_id     TEXT REFERENCES epics (id),
-    item_id     TEXT REFERENCES items (id),          -- a routine only
     period      TEXT NOT NULL CHECK (period IN ('day', 'week', 'month')),
     metric_id   TEXT REFERENCES metrics (id),        -- NULL: minutes
     direction   TEXT NOT NULL CHECK (direction IN ('at_least', 'at_most')),
@@ -180,13 +179,8 @@ CREATE TABLE goals (
     updated_at  TEXT NOT NULL,
     deleted_at  TEXT,
     version     INTEGER NOT NULL CHECK (version >= 1),
-    CHECK ((project_id IS NOT NULL) + (epic_id IS NOT NULL) + (item_id IS NOT NULL) <= 1),
     CHECK (ends_on IS NULL OR ends_on >= starts_on)
 );
-CREATE UNIQUE INDEX goals_one_per_rule ON goals (
-    COALESCE(project_id, ''), COALESCE(epic_id, ''), COALESCE(item_id, ''),
-    period, COALESCE(metric_id, ''))
-    WHERE ends_on IS NULL AND deleted_at IS NULL;
 
 CREATE TABLE goal_tiers (
     goal_id    TEXT NOT NULL REFERENCES goals (id),
@@ -198,10 +192,54 @@ CREATE TABLE goal_tiers (
     CHECK (floor IS NULL OR floor <= target),
     CHECK (ceiling IS NULL OR ceiling >= target)
 );
+
+CREATE TABLE goal_scope (                            -- v10
+    goal_id     TEXT NOT NULL REFERENCES goals (id),
+    from_day    TEXT NOT NULL,                       -- first day of a period
+    mode        TEXT NOT NULL CHECK (mode IN ('include', 'exclude', 'all')),
+    project_id  TEXT REFERENCES projects (id),
+    epic_id     TEXT REFERENCES epics (id),
+    item_id     TEXT REFERENCES items (id),          -- a routine only (core)
+    CHECK ((project_id IS NOT NULL) + (epic_id IS NOT NULL) + (item_id IS NOT NULL)
+           = (mode <> 'all'))
+);
+CREATE UNIQUE INDEX goal_scope_target ON goal_scope (goal_id, from_day, mode,
+    COALESCE(project_id, ''), COALESCE(epic_id, ''), COALESCE(item_id, ''));
 ```
 
-- No scope ids = all work. `item_id` must name a routine (`repeat != 'none'`); core
-  rejects one-time tasks.
+- **Scope lists.** The `goal_scope` rows of one `from_day` form the scope set of the
+  periods from that day until the next `from_day`; a period reads the latest set whose
+  `from_day` ≤ its first day (like tiers). A goal with no rows counts all work
+  throughout. Each `include`/`exclude` row names exactly one project, epic or routine.
+  `mode = 'all'` (no target, alone in its set) marks a change back to all work with
+  nothing excluded; it is written only when an earlier set exists. A set equal to the
+  one in force before it writes no rows.
+- **Counting.** A session counts when its stored project, epic or routine matches ANY
+  include row (all work without include rows) and NO exclude row; each session counts
+  once. A removed epic matches nothing. Work without a project counts only toward
+  goals without include rows. Metric goals read the same sessions.
+- **New goals.** `goal.add` writes the set at `starts_on`. Without include rows and
+  without an explicit exclude list, the exclude list is prefilled with the live
+  projects whose `in_all_work = 0`; an explicit empty list is truly all work.
+- **Edits.** `goal.edit` with `include`/`exclude` (full replacement lists; an omitted
+  list keeps the current one) writes the set from the current period's first day,
+  replacing that period's set. New targets must be live; kept targets may since have
+  been removed. A target cannot be both included and excluded.
+- **One active goal per rule:** no two live goals covering the same period with the
+  same scope set (order-insensitive), period and measure. Core checks it on add and on
+  scope edits; `goals_one_per_rule` is dropped.
+- **Pauses.** A goal is paused for a period when, on some day of it, every included
+  project is paused (a routine's project as it stood that day). All-work goals never
+  pause.
+- **Horizons.** A goal belongs to every horizon that has one of its included projects
+  attached (an epic's project, a routine's project as of the settled day); all-work
+  goals belong to all. The day colour counts each goal once. Reports list a goal under
+  each included attached project.
+- **Ending with a target.** Removing an epic or routine (or turning a routine into a
+  one-time task) ends the active goals whose scope is exactly that one include. Goals
+  that also count other targets keep running.
+- A routine target must name a routine (`repeat != 'none'`); core rejects one-time
+  tasks.
 - `at_least`: floor optional (0 allowed: never red), ceiling optional. `at_most`: no
   floor; `target` = green limit, `ceiling` = yellow limit. Core enforces the floor rule
   (the direction lives on the goal row).
@@ -215,12 +253,13 @@ CREATE TABLE goal_tiers (
 - **End** sets `ends_on` to the last day of the current period. **Remove** (soft delete)
   only within the first period, as today. Since an ended goal still covers the current
   period, core also rejects a new goal on the same rule whose first period overlaps it.
-- **Routine planned minutes.** A routine with an active day-minutes goal has
+- **Routine planned minutes.** Only a goal whose scope is exactly one included routine
+  drives it (multi-target goals never do). A routine with such an active day-minutes goal has
   `items.planned_minutes` NULL; the planner plans the tier's `target` for that day. The
   existing `day_plan` snapshot freezes the number for past days. Without such a goal the
   routine keeps its own `planned_minutes`.
-- A routine's day goal is scored only on the routine's scheduled days; other days have
-  no period.
+- A routine's day goal (scope exactly one included routine) is scored only on the
+  routine's scheduled days; other days have no period.
 - **States** (computed, never stored): `red`, `yellow`, `green`, `over`, `none` (metric
   goal without a value), `paused` (project paused/archived). They replace `met` in the protocol.
 
@@ -230,6 +269,13 @@ one tier row per live member at the member's `starts_on`, `ends_on` from the lat
 member (a chain whose latest successor was removed inside its first period stays live
 and ends where the earlier member ended).
 Old goals on one-time tasks are ended at their current `ends_on` or the migration day.
+
+Migration from v9 (`010_goal_scopes.sql`, 2026-12-03): each project, epic or routine
+goal becomes one include row at its `starts_on`. An all-work goal (which until v9 left
+out projects with `in_all_work = 0`) gets one exclude row at its `starts_on` per
+project with `in_all_work = 0` at migration time, so it reads the same values; it is
+not converted otherwise. The goal row is rebuilt without its scope columns and
+`goals_one_per_rule` is dropped. Tiers are untouched.
 
 ## 5. ~~Excused days~~ (removed 2026-12-03)
 
@@ -308,7 +354,7 @@ horizon rows.
 | Goal state per period | tiers in force × value from sessions |
 | Day colour | worst state over active day goals whose scope lies in a project attached to any horizon running that day (counted once), plus all-work goals on days some horizon runs; `over` = green with a flag; no goals → no colour |
 | Streak | consecutive closed non-red days back from yesterday while some horizon runs; today adds 1 once it is not red |
-| All-work totals and goals | sessions of projects with `in_all_work = 1`, plus sessions without a project |
+| All-work totals (and the prefill of a new all-work goal's exclude list) | sessions of projects with `in_all_work = 1`, plus sessions without a project |
 | Reports | Day / Week / Month (global) and Block / Horizon (one horizon) read the same session rows as `stats.table` |
 
 The streak walks back over the running days; it is computed per `status.get`.

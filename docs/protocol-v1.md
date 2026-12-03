@@ -169,9 +169,9 @@ store-wide counter, never a precondition.
 | `review.notes` | `week` (Monday, YYYY-MM-DD), `query`, `limit?`, `after?` | `rows` of matching session notes, `next` cursor or null | validation, storage | — | — |
 | `session.notes` | `id` (session), `limit?`, `after?` | `notes` of live timestamped entries, `next` cursor or null | validation, not_found, storage | — | — |
 | `goals.list` | `at?` (a tracking day, default today), `include_ended?` (default false) | `[GoalView]` in position order: goals active on `at` (with `include_ended`, every goal started by `at`) | validation, storage | — | — |
-| `goals.history` | `id`, `from`, `to` (at most 730 days) | `[{from, to, value, state, floor, target, ceiling}]`, oldest first, through today's period; a routine's day goal lists only the routine's scheduled days | validation, not_found, storage | — | — |
-| `goal.add` | `op_id`, at most one of `project_id` / `epic_id` / `item_id` (a routine; none: all work), `period` (`day`/`week`/`month`), `metric_id?` (none: minutes), `direction?` (`at_least` default, or `at_most`), `floor?` (`at_least` only, 0 ≤ floor ≤ target), `target` (finite, > 0), `ceiling?` (≥ target) | mutation result (`changed.goals`; a routine whose planned minutes the goal takes over in `changed.items`) | validation, not_found, storage | yes | no |
-| `goal.edit` | `op_id`, `id`, `floor?`, `target`, `ceiling?` (the full tier; an omitted floor or ceiling is none), `expected_version?` | mutation result (`changed.goals`: the same goal, version bumped) | validation, not_found, conflict, storage | yes | yes |
+| `goals.history` | `id`, `from`, `to` (at most 730 days) | `[{from, to, value, state, floor, target, ceiling, scope?}]`, oldest first, through today's period; `scope` (a `GoalScope`) only on periods whose scope differs from the goal's current one; a routine's day goal lists only the routine's scheduled days | validation, not_found, storage | — | — |
+| `goal.add` | `op_id`, `include?` (`[ScopeTarget]`; none or empty: all work), `exclude?` (`[ScopeTarget]`; omitted on an all-work goal: prefilled with projects `in_all_work: false`), or instead of `include` at most one of `project_id` / `epic_id` / `item_id` (shorthand for a one-entry `include`), `period` (`day`/`week`/`month`), `metric_id?` (none: minutes), `direction?` (`at_least` default, or `at_most`), `floor?` (`at_least` only, 0 ≤ floor ≤ target), `target` (finite, > 0), `ceiling?` (≥ target) | mutation result (`changed.goals`; a routine whose planned minutes the goal takes over in `changed.items`) | validation, not_found, storage | yes | no |
+| `goal.edit` | `op_id`, `id`, `floor?`, `target?`, `ceiling?` (the full tier; an omitted floor or ceiling is none; without `target` the tier is unchanged), `include?`, `exclude?` (full replacement `[ScopeTarget]` lists; an omitted list is kept), `expected_version?`; at least `target`, `include` or `exclude` | mutation result (`changed.goals`: the same goal, version bumped) | validation, not_found, conflict, storage | yes | yes |
 | `goal.end` | `op_id`, `id`, `expected_version?` | mutation result (`changed.goals`) | validation, not_found, conflict, storage | yes | yes |
 | `goal.remove` | `op_id`, `id`, `expected_version?` (only during the goal's first period) | mutation result (`changed.deleted`) | validation, not_found, conflict, storage | yes | yes |
 | `config.get` | — | `Config` | config | — | — |
@@ -194,8 +194,8 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
 
 ## Shapes
 
-- `project.pause_preview {id}` counts active goals scoped to the project or its
-  epics or tasks, live routines that have yet to end, and open one-time tasks
+- `project.pause_preview {id}` counts active goals whose current include list names
+  the project or its epics or tasks, live routines that have yet to end, and open one-time tasks
   (including the backlog). CLI: `salah project pause-preview ID --json`.
   `project.edit {archived: true}` opens a pause on the current tracking day.
   Resuming closes the span on the preceding day. Archiving then resuming on
@@ -214,13 +214,13 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   day. The widget planner omits paused items. Schema 007 starts a pause for
   each project already archived on the tracking day of migration.
 - Each goal view has `paused` and `paused_project: {id, name} | null`.
-  A project, epic or task goal is paused for a period when any day in the
-  period overlaps its project's pause span. A task's historical project
-  determines its pause for that day. Paused periods retain their recorded
+  A goal with include targets is paused for a period when, on some day in the
+  period, every included target's project is paused (`paused_project` names the
+  first). A task's historical project determines its pause for that day. Paused periods retain their recorded
   value and have `state: "paused"`. Skip `goals.history` rows with that state
   when counting missed periods or computing rates and streaks. The status
-  widget and Review's reached counts omit paused goals. All-work goals continue
-  to count every eligible session.
+  widget and Review's reached counts omit paused goals. Goals without include
+  targets (all work) never pause and count every eligible session.
 
 - Each epic has an `id`, `project_id`, `name`, nullable `note`, `position`, `status`,
   nullable `finished_at`, and the usual sync fields. Finishing sets the timestamp once.
@@ -337,25 +337,38 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   live tags in name order (then id), like the tag breakdowns. Removing a tag
   detaches it from tasks and projects and bumps the affected versions; its result
   lists the re-versioned live tasks in `changed.items`.
-- A `GoalView` has `id`, `project_id`, `epic_id`, `item_id` (at most one set; none
-  means all work; `item_id` names a routine), `period` (`day`, `week` or `month`),
-  `metric_id` (`null`: minutes), `direction` (`at_least`/`at_most`), `starts_on`
-  (first day of its first period), `ends_on` (last day of its last period, `null`
-  while active), `position`, sync fields, the tier in force for the viewed period
-  (`floor`, `target`, `ceiling`; `floor` and `ceiling` may be `null`), and
-  `progress: {from, to, value, state}` for the period containing the requested day
-  (clamped to the goal's own span). The `scope_label` field is the task title,
-  epic name or project name, or `null` for all work. Ended goals also read the
-  stored label, including after the scope is removed. A `day` period is the
-  tracking day (the Sleep boundary, the same `day` sessions carry); a `week` runs
-  Monday to Sunday; a `month` is the calendar month.
+- A `GoalView` has `id`, `period` (`day`, `week` or `month`), `metric_id` (`null`:
+  minutes), `direction` (`at_least`/`at_most`), `starts_on` (first day of its first
+  period), `ends_on` (last day of its last period, `null` while active), `position`,
+  sync fields, the tier in force for the viewed period (`floor`, `target`, `ceiling`;
+  `floor` and `ceiling` may be `null`), `scope` and `progress: {from, to, value, state}`
+  for the period containing the requested day (clamped to the goal's own span). A day
+  period is the tracking day (the Sleep boundary, the same `day` sessions carry); a
+  `week` runs Monday to Sunday; a `month` is the calendar month.
+- `scope` is a `GoalScope {include: [ScopeEntry], exclude: [ScopeEntry], all_work, shared}` in
+  force for the viewed period. `ScopeEntry {kind: "project"|"epic"|"routine", id,
+  label, project_id}`: `label` is the stored name (also after the target is removed),
+  `project_id` the project it belongs to now (the project itself, an epic's or a
+  routine's project; `null` for a routine without one). Entries are ordered projects,
+  epics, routines, each by label. `all_work` is true without include entries.
+  `shared` is true when the include entries lie in more than one project (report and
+  checkpoint lists then show the goal under each of them). Request entries
+  are `ScopeTarget {project_id} | {epic_id} | {item_id}` (exactly one key; `item_id` a
+  routine).
+- Derived for compatibility: `project_id`, `epic_id`, `item_id` are set only when the
+  viewed scope has exactly one include entry of that kind (all `null` otherwise), and
+  `scope_label` joins the include labels with " + " (`null` for all work). Clients
+  should read `scope`.
 - Progress is computed at read time from finished live sessions (the `stats.*`
-  set; running timers do not count) whose stored item, project or epic matches the
-  scope (a removed epic matches nothing). Work without a project counts only toward
-  all-work goals; all-work goals leave out sessions of projects with `in_all_work:
-  false`. Minutes goals sum `minutes` (a tick adds 0, `value` is 0 with no work).
-  Metric goals use the metric's rollup over the sessions that recorded it: `sum`,
-  or the minutes-weighted mean `stats.*` uses (a tick weighs 1).
+  set; running timers do not count) whose stored item, project or epic matches ANY
+  include entry (all work without include entries) and NO exclude entry; each session
+  counts once even when it matches several entries. A removed epic matches nothing.
+  Work without a project counts only toward goals without include entries.
+  `in_all_work` no longer filters goals: a new all-work goal's exclude list is
+  prefilled from it, then the list is the goal's own. Minutes goals sum `minutes` (a
+  tick adds 0, `value` is 0 with no work). Metric goals use the metric's rollup over
+  the sessions that recorded it: `sum`, or the minutes-weighted mean `stats.*` uses (a
+  tick weighs 1).
 - `state` replaces the former boolean `met`. `at_least` (floor ≤ target ≤
   ceiling): `red` below the floor (below the target without a floor), `yellow`
   from the floor up to the target, `green` from the target up to the ceiling (or
@@ -366,28 +379,42 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   value. `paused`: the scope's project is paused in the period. A routine's day
   goal has periods only on the routine's scheduled days (as the routine stood
   that day); `goals.list` shows it with `state: "none"` on other days.
-- `goal.add` starts the goal at the current period's first day with one tier
-  from that day. Its metric must be active and asked by the scope: the task's
-  effective metrics, the project's (an epic's project's) asked metrics, or a
-  built-in for all-work goals and tasks without a project. `item_id` must name a
-  routine; a one-time task's work counts toward its project. One goal per scope,
-  period and measure: a second goal on the same rule is rejected while an active
-  goal exists or an ended goal still covers the new goal's first period
-  (`validation`, field `scope`). A routine's day-minutes goal takes over the
+- `goal.add` starts the goal at the current period's first day with one tier and
+  one scope set from that day. Its metric must be active and asked by every include
+  entry: the task's effective metrics, the project's (an epic's project's) asked
+  metrics, or a built-in for all-work goals and tasks without a project. A routine
+  entry must name a routine; a one-time task's work counts toward its project. A
+  target may not be both included and excluded (`validation`, field `exclude`); a
+  request entry naming zero or two ids is `validation` (field `include`/`exclude`).
+  One goal per scope set (order-insensitive), period and measure: a second goal on
+  the same rule is rejected while an active goal exists or an ended goal still
+  covers the new goal's first period (`validation`, field `scope`); a scope edit
+  onto another goal's rule is rejected the same way. Only a goal whose scope is
+  exactly one included routine is a routine goal: its day goal scores only the
+  routine's scheduled days, and its day-minutes goal takes over the
   routine's planned minutes: `goal.add` clears `planned_minutes` on the routine
   (listing it in `changed.items`), the plan of each day from then on uses the
   tier's `target`, `item.edit` refuses a non-null `planned_minutes` while the
   goal is active, and frozen past plans keep their numbers.
-- `goal.edit` writes the full tier from the current period's first day (an edit
-  in the same period replaces that period's tier) and bumps the goal's version,
-  so past periods keep their tiers. `goal.end` sets `ends_on` to the end of the
+- `goal.edit` writes the full tier and/or the scope set from the current period's
+  first day (an edit in the same period replaces that period's tier or set) and
+  bumps the goal's version once, so past periods keep their tiers and scope. New
+  scope targets must be live; targets the goal already had may have been removed
+  since. A scope edit never takes over or returns a routine's planned minutes. `goal.end` sets `ends_on` to the end of the
   last full period (the first period's end while still in it). `goal.edit` and
   `goal.end` need an active goal. `goal.remove` soft-deletes and is allowed only
   during the first period. Removing a task or epic, or turning a routine into a
-  one-time task, ends its active goals the same way as `goal.end`; they are never
-  deleted. `goals.history` reads one row per period with the tier that period had.
-  Dates are strict `YYYY-MM-DD`. Fixtures are `goals_list.json`, `goal_add.json`,
-  `goal_edit_tiers.json`, `goals_history.json` and `status_goals.json`.
+  one-time task, ends the active goals whose scope is exactly that one include
+  entry, the same way as `goal.end`; they are never deleted. Goals that also count
+  other targets keep running. `goals.history` reads one row per period with the
+  tier and scope that period had. Dates are strict `YYYY-MM-DD`. Fixtures are
+  `goals_list.json`, `goal_add.json`, `goal_edit_tiers.json`, `goals_history.json`
+  and `status_goals.json`. CLI: `salah goal add … [--include KIND:NAME]…
+  [--exclude KIND:NAME]… [--no-exclude]` and `salah goal edit ID [--target …]
+  [--include …] [--exclude …] [--remove …] [--all-work] [--no-exclude]` (`KIND` is
+  `project`, `epic` or `routine`; a bare name is a project; projects and epics resolve
+  by id, id prefix or name, routines by id or prefix); `salah goal list` shows
+  "Literature + Quran" or "All work except KillingTime, Work".
 - A sum that exceeds the finite numeric range yields `value: null`, `state:
   "none"` and `error: "sum_overflow"` in that period's progress or history row.
   Empty periods omit `error`.
@@ -465,7 +492,8 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   move changes past days only inside the buffer. Frozen plan lines keep their
   assignment. See `stats_epic_reassigned.json`.
 - Projects carry `in_all_work` (default true). A project with `in_all_work: false`
-  leaves all-work goals and the all-work totals: `stats.get.totals.all_work_minutes`,
+  is prefilled into a new all-work goal's exclude list (schema v10; existing goals keep
+  their own lists) and leaves the all-work totals: `stats.get.totals.all_work_minutes`,
   `review.get.summary.all_work_minutes` and `insights.get.all_work_minutes` (each the
   report's minutes without those projects; sessions without a project stay
   included). The flag re-reads past periods. CLI: `salah project edit ID --all-work
@@ -514,12 +542,14 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   read this one rule.
 - `DaySummary {horizons: [{id, name, day, block, starts_in, length_days}] (live horizons
   not ended before the day, position order), colour, over, streak}`.
-- **Day colour** (global): the worst state over the day goals active that day whose scope
-  (the project, an epic's project, or the routine's project as it stood on day `d +
-  settle_days`, capped at today — the same day its sessions' stored assignment settled,
-  so moving a routine recolours only days inside the settle buffer) is a project attached
-  that day to any running horizon (counted once however many horizons), plus every
-  all-work day goal on days some horizon runs. `red` < `yellow` < `green`; `over` counts as
+- **Day colour** (global): the worst state over the day goals active that day with an
+  include entry whose project (the project, an epic's project, or the routine's project
+  as it stood on day `d + settle_days`, capped at today — the same day its sessions'
+  stored assignment settled, so moving a routine recolours only days inside the settle
+  buffer) is attached that day to any running horizon, plus every all-work day goal
+  (no include entries) on days some horizon runs. Each goal counts once however many
+  of its projects or horizons qualify. A goal belongs to every horizon that has one of
+  its included projects attached (Block/Horizon adherence); all-work goals to all. `red` < `yellow` < `green`; `over` counts as
   green and sets `day_over`/`over`. `none` (a metric goal without a value, or a routine's
   unscheduled day) and `paused` are neutral; no scoring goal or a day no horizon runs has
   colour null. Projects attached to no horizon (Work) never colour a day.
@@ -535,9 +565,10 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   Projects are those attached to a running horizon on the day (any day of the week),
   one row each in horizon and span order, with `horizons: [{membership_id, horizon_id,
   horizon_name, kind}]`; `membership_id` and `kind` are the first attachment's.
-  Unattached projects (Work) are left out. A goal belongs to the attached project
-  its scope lay in on the report's day (as for the day colour); all-work goals go to
-  `all_work.goals`. CLI: `salah report day|week [YYYY-MM-DD] [--json]`.
+  Unattached projects (Work) are left out. A goal is listed under each attached
+  project its include entries lay in on the report's day (as for the day colour), so
+  a shared goal appears under each of them with the same `scope`; a project's own
+  colour counts it; all-work goals go to `all_work.goals`. CLI: `salah report day|week [YYYY-MM-DD] [--json]`.
   - `DayReport {day, available, horizon: DaySummary | null, projects: [ProjectDay],
     all_work: {minutes, goals: [GoalView]}}`. `available`: some horizon runs that day.
     `ProjectDay {membership_id, project: {id, name, color}, kind, horizons, minutes,
