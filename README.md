@@ -37,7 +37,8 @@ layer at a time.
   in a metric, for all work or for the projects, epics and routines it counts: a
   floor (bad-day minimum), a target and a ceiling, scored red / yellow / green /
   over. Editing the tiers applies from the current period and never rewrites the
-  past. A horizon's projects come from its goals. The day colour and streak come
+  past. Each horizon keeps its own project list (`salah horizon project add|remove`);
+  a new goal counts those projects unless told otherwise. The day colour and streak come
   from the goals of the horizons running that day; Day / Week / Month / Block /
   Horizon reports group goals by horizon.
 - **Resources** are notes, links and reminders attached to tasks and epics.

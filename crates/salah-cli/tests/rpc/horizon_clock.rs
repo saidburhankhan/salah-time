@@ -136,15 +136,18 @@ fn horizon_crud_goals_and_status_match_fixtures() {
     assert_eq!(goal["changed"]["goals"][0]["horizon_id"], quran_h.as_str());
     assert_eq!(goal["changed"]["goals"][0]["horizon_name"], "Quran 1000");
     assert_eq!(goal["changed"]["goals"][0]["kind"], "growth");
+    // The goal's project was not on the horizon: it joins it (version 2).
+    assert_eq!(goal["changed"]["horizons"][0]["id"], quran_h.as_str());
+    assert_eq!(goal["changed"]["horizons"][0]["version"], 2);
     // Every field stays editable.
     let edited = check(
         &mut rpc,
         "horizon_edit",
         "horizon.edit",
         json!({"op_id":"e1","id":quran_h,"start_day":"2031-05-01","length_days":250,
-               "outcome":null,"name":"Quran","expected_version":1}),
+               "outcome":null,"name":"Quran","expected_version":2}),
     );
-    assert_eq!(edited["changed"]["horizons"][0]["version"], 2);
+    assert_eq!(edited["changed"]["horizons"][0]["version"], 3);
     assert_eq!(edited["changed"]["goals"], json!([]));
     bad(
         &mut rpc,
@@ -179,7 +182,7 @@ fn horizon_crud_goals_and_status_match_fixtures() {
     assert_eq!(
         overview["horizon"]["projects"],
         json!([{"id":quran,"name":"Quran","color":overview["horizon"]["projects"][0]["color"],
-                "via_goal_ids":[quran_goal]}])
+                "position":0,"via_goal_ids":[quran_goal]}])
     );
     assert_eq!(ids(&overview["goals"]), std::slice::from_ref(&quran_goal));
     assert_eq!(

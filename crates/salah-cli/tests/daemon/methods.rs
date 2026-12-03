@@ -558,7 +558,7 @@ fn check_goals(client: &mut Client) {
         .to_string();
     let added = client.good(
         "goal.add",
-        json!({"op_id":"goal","horizon_id":horizon,"period":"week","target":60}),
+        json!({"op_id":"goal","horizon_id":horizon,"all_work":true,"period":"week","target":60}),
     );
     let id = added["changed"]["goals"][0]["id"]
         .as_str()

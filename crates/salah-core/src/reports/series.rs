@@ -236,6 +236,9 @@ fn in_scope(
     s: &Session,
     scope: &Scope,
 ) -> Result<bool, Error> {
+    if scope.none {
+        return Ok(false);
+    }
     let mut included = scope.include.is_empty();
     for t in &scope.include {
         if hits(store, live_epics, s, t)? {

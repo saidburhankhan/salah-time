@@ -545,7 +545,7 @@ pub fn review(
             };
             written
                 .goals
-                .push(goals::edit(tx, &g.id, changes, None, now, today)?);
+                .push(goals::edit(tx, &g.id, changes, None, now, today)?.goal);
         }
         if d.decision.closes() {
             let view = if is_final {
@@ -584,6 +584,7 @@ pub fn review(
                 ..h.clone()
             };
             tx.put_horizon(&mut next)?;
+            crate::horizon::copy_projects(tx, &h.id, &next.id, start)?;
             for g in carried {
                 // The latest tiers (an adjust above included) carry over.
                 let g = tx.goal(&g.id)?.ok_or_else(|| not_found("goal", &g.id))?;

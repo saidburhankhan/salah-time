@@ -158,7 +158,7 @@ pub fn block_bounds(h: &Horizon, k: i64) -> Result<(NaiveDate, NaiveDate), Error
 }
 
 /// Outcome-test sessions in `from..=to` stored on the projects the
-/// horizon's goals cover, by day.
+/// horizon lists, by day.
 pub(crate) fn horizon_tests(
     store: &Store,
     h: &Horizon,
@@ -170,7 +170,7 @@ pub(crate) fn horizon_tests(
         return Ok(vec![]);
     }
     let mut tests = Vec::new();
-    for p in horizon::derived_projects(store, h, today)? {
+    for p in horizon::horizon_projects(store, h, today)? {
         tests.extend(store.outcome_tests(from, to, Some(&p.id))?);
     }
     tests.sort_by(|a, b| (a.day, &a.session_id).cmp(&(b.day, &b.session_id)));

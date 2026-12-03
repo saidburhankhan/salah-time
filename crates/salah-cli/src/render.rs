@@ -243,7 +243,7 @@ pub fn horizon(result: &Value) -> String {
         .map(|p| text(&p["name"]).to_owned())
         .collect::<Vec<_>>();
     lines.push(format!(
-        "  projects (from its goals): {}",
+        "  projects: {}",
         if projects.is_empty() {
             "none".into()
         } else {
@@ -298,8 +298,39 @@ pub fn goals(result: &Value) -> String {
         .join("\n")
 }
 
-/// "Quran + Literature", "All work", with " except A, B" for exclusions.
+/// `horizon.project_remove` preview: the goals that would lose the project
+/// and those left with empty Counts.
+pub fn project_removal(result: &Value) -> String {
+    let name = text(&result["project"]["name"]);
+    let goals = rows(&result["goals"]);
+    let empty = rows(&result["left_empty"]);
+    let mut lines = vec![if goals.is_empty() {
+        format!("Removing {name} changes no goal.")
+    } else {
+        format!(
+            "Removing {name} takes it out of {} goal(s); {} left with empty Counts:",
+            goals.len(),
+            empty.len()
+        )
+    }];
+    for g in goals {
+        let flag = if empty.contains(&g["id"]) {
+            "  (left empty)"
+        } else {
+            ""
+        };
+        lines.push(format!("  {}{flag}", goal_line(g)));
+    }
+    lines.push("Run again with --yes to remove it.".into());
+    lines.join("\n")
+}
+
+/// "Quran + Literature", "All work", with " except A, B" for exclusions;
+/// "Nothing (needs Counts)" for empty Counts.
 fn goal_scope(row: &Value) -> String {
+    if row["scope"]["none"].as_bool() == Some(true) {
+        return "Nothing (needs Counts)".into();
+    }
     let labels = |list: &Value| {
         rows(list)
             .iter()

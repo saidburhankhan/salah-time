@@ -159,6 +159,7 @@
         "item_id": null,
         "kind": "growth",
         "metric_id": null,
+        "needs_counts": false,
         "paused": false,
         "paused_project": null,
         "period": "day",
@@ -210,6 +211,7 @@
               "project_id": "<id:3>"
             }
           ],
+          "none": false,
           "shared": false
         },
         "scope_label": "Quran",
@@ -240,6 +242,7 @@
         "item_id": null,
         "kind": null,
         "metric_id": null,
+        "needs_counts": false,
         "paused": false,
         "paused_project": null,
         "period": "week",
@@ -273,6 +276,7 @@
               "project_id": "<id:3>"
             }
           ],
+          "none": false,
           "shared": false
         },
         "scope_label": "Quran",
@@ -310,6 +314,7 @@
           "color": "#4c8bf5",
           "id": "<id:3>",
           "name": "Quran",
+          "position": 0,
           "via_goal_ids": [
             "<id:2>",
             "<id:4>"
@@ -318,8 +323,8 @@
       ],
       "start_day": "2031-05-01",
       "starts_in": null,
-      "updated_at": "2031-04-01T07:00:00Z",
-      "version": 1
+      "updated_at": "2031-05-01T07:00:00Z",
+      "version": 2
     },
     "interval": "day",
     "minutes": 210,

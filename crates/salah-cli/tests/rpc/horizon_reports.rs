@@ -53,10 +53,15 @@ fn a_routine_goal_keeps_its_horizon_when_the_routine_moves() {
         json!({"op_id":"move","id":routine,"project_id":work}),
     );
     // The goal belongs to its horizon, not to a project: moving the routine
-    // changes the horizon's derived projects, not the colours.
+    // changes neither the colours nor the horizon's stored project list;
+    // the goal no longer brings Quran.
     assert_eq!(colour(&mut rpc, "2031-05-02"), "red");
     assert_eq!(colour(&mut rpc, "2031-05-10"), "red");
-    assert_eq!(projects(&mut rpc), "Work");
+    assert_eq!(projects(&mut rpc), "Quran");
+    assert_eq!(
+        good(&mut rpc, "horizon.get", json!({"id":hz}))["horizon"]["projects"][0]["via_goal_ids"],
+        json!([])
+    );
 }
 
 #[test]

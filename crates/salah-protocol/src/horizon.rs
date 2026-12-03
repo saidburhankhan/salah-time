@@ -66,6 +66,26 @@ struct Remove {
     expected_version: Option<i64>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectAdd {
+    op_id: String,
+    horizon_id: String,
+    project_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectRemove {
+    /// Required unless `preview`.
+    #[serde(default)]
+    op_id: Option<String>,
+    horizon_id: String,
+    project_id: String,
+    #[serde(default)]
+    preview: bool,
+}
+
 fn changed(written: Written) -> Changed {
     Changed {
         horizons: written.horizons,
@@ -129,6 +149,49 @@ pub(crate) fn end(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcErr
             &p.id,
             ended_on,
             p.expected_version,
+            now,
+            today,
+        )?))
+    })
+}
+
+pub(crate) fn project_add(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: ProjectAdd = parse(call.params)?;
+    let now = ctx.now();
+    let today = day::current(&ctx.config.load()?, now)?;
+    mutate(ctx.store, call.method, &p.op_id, |tx| {
+        Ok(changed(horizon::project_add(
+            tx,
+            &p.horizon_id,
+            &p.project_id,
+            now,
+            today,
+        )?))
+    })
+}
+
+/// With `preview` a read: the goals that count the project and those it
+/// would leave with empty Counts. Otherwise the removal.
+pub(crate) fn project_remove(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: ProjectRemove = parse(call.params)?;
+    let now = ctx.now();
+    let today = day::current(&ctx.config.load()?, now)?;
+    if p.preview {
+        return to_value(horizon::project_remove_preview(
+            ctx.store,
+            &p.horizon_id,
+            &p.project_id,
+            today,
+        )?);
+    }
+    let op_id = p
+        .op_id
+        .ok_or_else(|| salah_domain::error::Error::validation("op_id", "op_id is required"))?;
+    mutate(ctx.store, call.method, &op_id, |tx| {
+        Ok(changed(horizon::project_remove(
+            tx,
+            &p.horizon_id,
+            &p.project_id,
             now,
             today,
         )?))

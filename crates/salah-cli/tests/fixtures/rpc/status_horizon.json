@@ -101,6 +101,7 @@
         "item_id": null,
         "kind": "growth",
         "metric_id": null,
+        "needs_counts": false,
         "paused": false,
         "paused_project": null,
         "period": "day",
@@ -123,6 +124,7 @@
               "project_id": "<id:3>"
             }
           ],
+          "none": false,
           "shared": false
         },
         "scope_label": "Quran",
@@ -145,6 +147,7 @@
         "item_id": null,
         "kind": null,
         "metric_id": null,
+        "needs_counts": false,
         "paused": false,
         "paused_project": null,
         "period": "day",
@@ -167,6 +170,7 @@
               "project_id": "<id:5>"
             }
           ],
+          "none": false,
           "shared": false
         },
         "scope_label": "Work",
@@ -205,6 +209,7 @@
             "color": "#4c8bf5",
             "id": "<id:3>",
             "name": "Quran",
+            "position": 0,
             "via_goal_ids": [
               "<id:2>"
             ]
@@ -213,7 +218,7 @@
         "start_day": "2031-05-01",
         "starts_in": null,
         "updated_at": "2031-05-14T04:30:00Z",
-        "version": 2
+        "version": 3
       },
       {
         "block": null,
@@ -243,6 +248,7 @@
             "color": "#4c8bf5",
             "id": "<id:5>",
             "name": "Work",
+            "position": 0,
             "via_goal_ids": [
               "<id:6>"
             ]
@@ -251,7 +257,7 @@
         "start_day": "2031-07-01",
         "starts_in": 48,
         "updated_at": "2031-05-14T04:30:00Z",
-        "version": 1
+        "version": 2
       }
     ],
     "label": "☾ Dhuhr 2h 49m",

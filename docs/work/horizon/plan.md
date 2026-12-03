@@ -55,9 +55,10 @@ challenge, a 10-year direction (3650 days).
 
 - **A horizon contains its goals** (`multi-horizon-fix.md` item 9, schema v11). Every
   goal belongs to exactly one horizon and may carry a kind (`growth` / `maintenance`
-  / `process` / `limit`). A horizon's projects are derived from its goals' Counts lists
-  and are read-only; there is no attaching. Projects no goal counts (Work) are tracked
-  as today and stay out of horizon reports.
+  / `process` / `limit`). **Projects belong to the horizon again** (item 14.2, schema
+  v12): each horizon keeps an editable project list (add; remove with a confirm that
+  takes the project out of its goals' Counts). Goals pick their Counts from it. Projects
+  on no horizon (Work) are tracked as today and stay out of horizon reports.
 - **Every session belongs to exactly one project**: through its task (routine or
   one-time) and the task's epic, or directly when logged without a task. A session
   without a project is outside the horizon.
@@ -92,6 +93,11 @@ challenge, a 10-year direction (3650 days).
   list is the goal's own and `in_all_work` only drives the all-work totals of
   Statistics/Review/Insights. The lists are editable at any time; like tiers, an edit
   applies from the current period's first day and past periods keep their scope.
+- **Counts come from the horizon** (item 14.2): a new goal without Counts counts all
+  of its horizon's projects (it may narrow to some projects, epics or routines); all
+  work must be chosen explicitly (`all_work`). Picking a project outside the horizon
+  adds it to the horizon. Removing a project from the horizon removes it from its
+  goals' Counts; a goal left empty is flagged, not made all work.
 - A goal is paused only when **every** included project is paused (all-work goals never
   pause). Only a goal counting exactly one routine drives that routine's planned
   minutes and is scored only on its scheduled days.
@@ -136,7 +142,13 @@ challenge, a 10-year direction (3650 days).
   days"); its start day stays editable (Day N then counts from the new start).
 - **A horizon contains its goals** (schema v11, replacing attachments). A goal's kind
   (`growth` / `maintenance` / `process` / `limit`) is optional and lives on the goal.
-  The horizon's projects are derived from its goals (read-only).
+- **A horizon has its projects** (schema v12, item 14.2, superseding v11's derived
+  read-only list): `horizon_projects (horizon_id, project_id, position, added_on)`,
+  back-filled from the goals' Counts. `horizon.project_add`; `horizon.project_remove`
+  (with a preview) removes the project from its goals' Counts from the current period
+  on, and a goal left with nothing is flagged `needs_counts` (counts nothing) — never
+  silently made all work, never deleted. Renew copies the list. CLI `salah horizon
+  project add|remove H P [--yes]`.
 - **Reports vs checkpoints.** Daily, weekly and monthly reports are for looking: every
   horizon's goals have them. A checkpoint is a rare stop to test the result (outcome
   tests) and decide about the horizon and its goals.
@@ -262,7 +274,8 @@ updated.
       `day_colour`, `streak` (since the 2026-12-03 correction). CLI: `salah horizon
       add --name --start [--length 1000 | --open] [--every 100] [--outcome]`, `salah
       goal add --horizon <id|name> [--kind growth] --floor --target --ceiling` (since
-      v11; project attachment was removed);
+      v11; project attachment was removed, and in v12 each horizon got its own
+      editable project list: `salah horizon project add|remove`);
       `salah day` / `status` show Day N and colours.
 - [x] **1.2 Day and week reports; month period.** Day and Week report reads; week and
       month goal periods; `Interval::Month` in statistics; weekly review uses states.

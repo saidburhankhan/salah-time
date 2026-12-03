@@ -233,7 +233,8 @@ fn the_reference_configuration_is_set_up_and_read_through_the_cli() {
         .iter()
         .map(|p| p["name"].as_str().unwrap())
         .collect();
-    assert_eq!(projects, ["Literature", "Quran"]);
+    // In the order the goals brought them onto the horizon.
+    assert_eq!(projects, ["Quran", "Literature"]);
     let kinds: Vec<_> = quran["goals"]
         .as_array()
         .unwrap()
@@ -662,4 +663,74 @@ fn checkpoints_are_reviewed_and_long_reports_read_through_the_cli() {
         let out = f.run_at(&now, args);
         assert!(out.status.success(), "{args:?}: {}", stderr(&out));
     }
+}
+
+#[test]
+fn horizon_projects_are_added_previewed_and_removed_through_the_cli() {
+    let f = Fixture::new();
+    f.json(&[
+        "horizon",
+        "add",
+        "Spiritual",
+        "--start",
+        "2031-05-01",
+        "--json",
+    ]);
+    for name in ["Quran", "Literature"] {
+        f.json(&["project", "add", name, "--json"]);
+        f.json(&["horizon", "project", "add", "Spiritual", name, "--json"]);
+    }
+    // A goal without --include or --all-work counts the horizon's projects.
+    f.json(&[
+        "goal",
+        "add",
+        "--horizon",
+        "Spiritual",
+        "--period",
+        "day",
+        "--target",
+        "60",
+        "--json",
+    ]);
+    let shown = f.run(&["horizon", "show", "Spiritual"]);
+    let text = String::from_utf8_lossy(&shown.stdout).into_owned();
+    assert!(text.contains("projects: Quran, Literature"), "{text}");
+    assert!(text.contains("Literature + Quran"), "{text}");
+    // Without --yes: only the preview.
+    let preview = f.run(&["horizon", "project", "remove", "Spiritual", "Quran"]);
+    let text = String::from_utf8_lossy(&preview.stdout).into_owned();
+    assert!(preview.status.success(), "{}", stderr(&preview));
+    assert!(
+        text.contains("Removing Quran takes it out of 1 goal(s); 0 left with empty Counts")
+            && text.contains("--yes"),
+        "{text}"
+    );
+    let kept = f.json(&["horizon", "show", "Spiritual", "--json"]);
+    assert_eq!(kept["horizon"]["projects"].as_array().unwrap().len(), 2);
+    let removed = f.json(&[
+        "horizon",
+        "project",
+        "remove",
+        "Spiritual",
+        "Quran",
+        "--yes",
+        "--json",
+    ]);
+    assert_eq!(removed["changed"]["goals"][0]["scope_label"], "Literature");
+    let after = f.json(&["horizon", "show", "Spiritual", "--json"]);
+    assert_eq!(after["horizon"]["projects"][0]["name"], "Literature");
+    assert_eq!(after["horizon"]["projects"].as_array().unwrap().len(), 1);
+    // Removing the last project leaves the goal flagged, not all work.
+    f.json(&[
+        "horizon",
+        "project",
+        "remove",
+        "Spiritual",
+        "Literature",
+        "--yes",
+        "--json",
+    ]);
+    let listed = f.run(&["goal", "list"]);
+    let text = String::from_utf8_lossy(&listed.stdout).into_owned();
+    assert!(text.contains("Nothing (needs Counts)"), "{text}");
 }

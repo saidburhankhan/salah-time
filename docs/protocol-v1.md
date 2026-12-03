@@ -142,6 +142,8 @@ store-wide counter, never a precondition.
 | `horizon.edit` | `op_id`, `id`, `expected_version?`, any of `name`, `start_day`, `length_days` (null: open-ended), `checkpoint_every`, `block_days`, `outcome` (null clears), `position`, `ended_on` (a day ends it and its goals; null reopens it, its goals stay ended) | mutation result (`changed.horizons`; goals ended by `ended_on` in `changed.goals`) | validation, not_found, conflict, storage | yes | yes |
 | `horizon.end` | `op_id`, `id`, `ended_on?` (default yesterday; not before Day 1), `expected_version?` | mutation result (`changed.horizons`, its ended goals in `changed.goals`) | validation (already ended, not begun), not_found, conflict, storage | yes | yes |
 | `horizon.remove` | `op_id`, `id`, `expected_version?` | mutation result (`changed.deleted`: the horizon, its goals and its checkpoint reviews; sessions, projects and tasks stay; `HorizonView.goal_count` lets clients confirm first) | not_found, conflict, storage | yes | yes |
+| `horizon.project_add` | `op_id`, `horizon_id`, `project_id` (a live project) | mutation result (`changed.horizons`: the horizon, version bumped) | validation (already on the horizon), not_found, storage | yes | no |
+| `horizon.project_remove` | `op_id` (not with `preview`), `horizon_id`, `project_id` (on the horizon), `preview?` (default false) | with `preview`: `ProjectRemoval` (below), nothing changes; otherwise a mutation result (`changed.horizons`: the horizon; `changed.goals`: the goals whose Counts lost the project) | validation (not on the horizon, `op_id` missing), not_found, storage | yes | no |
 | `horizon.colours` | `from`, `to` (at most 400 days) | `[{date, colour, over}]` (as `report.week.days`): each running day of the range through today, oldest first | validation, storage | — | — |
 | `project.pause_preview` | `id` | `{goals, routines, open_tasks}` | not_found, storage | — | — |
 | `project.edit` | `op_id`, `id`, `expected_version?`, any add field (`note: null` clears), `archived?`, `in_all_work?` | mutation result | validation, not_found, conflict, storage | yes | yes |
@@ -168,8 +170,8 @@ store-wide counter, never a precondition.
 | `session.notes` | `id` (session), `limit?`, `after?` | `notes` of live timestamped entries, `next` cursor or null | validation, not_found, storage | — | — |
 | `goals.list` | `at?` (a tracking day, default today), `include_ended?` (default false) | `[GoalView]` in position order: goals active on `at` (with `include_ended`, every goal started by `at`) | validation, storage | — | — |
 | `goals.history` | `id`, `from`, `to` (at most 730 days) | `[{from, to, value, state, floor, target, ceiling, scope?}]`, oldest first, through today's period; `scope` (a `GoalScope`) only on periods whose scope differs from the goal's current one; a routine's day goal lists only the routine's scheduled days | validation, not_found, storage | — | — |
-| `goal.add` | `op_id`, `horizon_id` (a live horizon not ended; the goal stays in it), `kind?` (`growth`/`maintenance`/`process`/`limit`), `include?` (`[ScopeTarget]`; none or empty: all work), `exclude?` (`[ScopeTarget]`; omitted on an all-work goal: prefilled with projects `in_all_work: false`), or instead of `include` at most one of `project_id` / `epic_id` / `item_id` (shorthand for a one-entry `include`), `period` (`day`/`week`/`month`), `metric_id?` (none: minutes), `direction?` (`at_least` default, or `at_most`), `floor?` (`at_least` only, 0 ≤ floor ≤ target), `target` (finite, > 0), `ceiling?` (≥ target) | mutation result (`changed.goals`; a routine whose planned minutes the goal takes over in `changed.items`) | validation, not_found, storage | yes | no |
-| `goal.edit` | `op_id`, `id`, `floor?`, `target?`, `ceiling?` (the full tier; an omitted floor or ceiling is none; without `target` the tier is unchanged), `include?`, `exclude?` (full replacement `[ScopeTarget]` lists; an omitted list is kept), `kind?` (null clears), `expected_version?`; at least `target`, `include`, `exclude` or `kind` | mutation result (`changed.goals`: the same goal, version bumped) | validation, not_found, conflict, storage | yes | yes |
+| `goal.add` | `op_id`, `horizon_id` (a live horizon not ended; the goal stays in it), `kind?` (`growth`/`maintenance`/`process`/`limit`), `include?` (`[ScopeTarget]`; an empty list is all work), `all_work?` (default false; true: all work, not with a non-empty `include`), with neither `include` nor `all_work`: Counts = every project on the horizon (`validation`, field `include`, when it has none), `exclude?` (`[ScopeTarget]`; omitted on an all-work goal: prefilled with projects `in_all_work: false`), or instead of `include` at most one of `project_id` / `epic_id` / `item_id` (shorthand for a one-entry `include`), `period` (`day`/`week`/`month`), `metric_id?` (none: minutes), `direction?` (`at_least` default, or `at_most`), `floor?` (`at_least` only, 0 ≤ floor ≤ target), `target` (finite, > 0), `ceiling?` (≥ target) | mutation result (`changed.goals`; a routine whose planned minutes the goal takes over in `changed.items`; the horizon in `changed.horizons` when an include entry's project was not on it and joined it) | validation, not_found, storage | yes | no |
+| `goal.edit` | `op_id`, `id`, `floor?`, `target?`, `ceiling?` (the full tier; an omitted floor or ceiling is none; without `target` the tier is unchanged), `include?`, `exclude?` (full replacement `[ScopeTarget]` lists; an omitted list is kept), `kind?` (null clears), `expected_version?`; at least `target`, `include`, `exclude` or `kind`; a goal with empty Counts (`needs_counts`) needs `include` to change its scope | mutation result (`changed.goals`: the same goal, version bumped; `changed.horizons` when new include entries brought projects onto its horizon) | validation, not_found, conflict, storage | yes | yes |
 | `goal.end` | `op_id`, `id`, `expected_version?` | mutation result (`changed.goals`) | validation, not_found, conflict, storage | yes | yes |
 | `goal.remove` | `op_id`, `id`, `expected_version?` (only during the goal's first period) | mutation result (`changed.deleted`) | validation, not_found, conflict, storage | yes | yes |
 | `config.get` | — | `Config` | config | — | — |
@@ -181,7 +183,8 @@ first planner model are gone and answer `-32601`, as do `horizon.set` (the singl
 horizon, replaced by `horizon.add`/`horizon.edit` on 2026-12-03), `day.excuse` /
 `day.unexcuse` (excused days were removed on 2026-12-03) and `project.join`,
 `project.membership_edit`, `project.leave`, `project.membership_remove` (schema v11: a
-horizon contains its goals; its projects come from them). The golden responses of every
+horizon contains its goals; since v12 its projects are edited with
+`horizon.project_add` / `horizon.project_remove`). The golden responses of every
 method live in `crates/salah-cli/tests/fixtures/rpc/` and are the reference
 shapes for clients.
 
@@ -346,12 +349,15 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   for the period containing the requested day (clamped to the goal's own span). A day
   period is the tracking day (the Sleep boundary, the same `day` sessions carry); a
   `week` runs Monday to Sunday; a `month` is the calendar month.
-- `scope` is a `GoalScope {include: [ScopeEntry], exclude: [ScopeEntry], all_work, shared}` in
+- `scope` is a `GoalScope {include: [ScopeEntry], exclude: [ScopeEntry], all_work, none, shared}` in
   force for the viewed period. `ScopeEntry {kind: "project"|"epic"|"routine", id,
   label, project_id}`: `label` is the stored name (also after the target is removed),
   `project_id` the project it belongs to now (the project itself, an epic's or a
   routine's project; `null` for a routine without one). Entries are ordered projects,
-  epics, routines, each by label. `all_work` is true without include entries.
+  epics, routines, each by label. `all_work` is true without include entries, unless
+  `none`: empty Counts (left by `horizon.project_remove`), counting nothing.
+  `GoalView.needs_counts` is true while the goal's current scope is `none`; it is never
+  turned into all work silently.
   `shared` is true when the include entries lie in more than one project. Request entries
   are `ScopeTarget {project_id} | {epic_id} | {item_id}` (exactly one key; `item_id` a
   routine).
@@ -412,13 +418,15 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   other targets keep running. `goals.history` reads one row per period with the
   tier and scope that period had. Dates are strict `YYYY-MM-DD`. Fixtures are
   `goals_list.json`, `goal_add.json`, `goal_edit_tiers.json`, `goals_history.json`
-  and `status_goals.json`. CLI: `salah goal add --horizon H [--kind K] … [--include KIND:NAME]…
-  [--exclude KIND:NAME]… [--no-exclude]` and `salah goal edit ID [--target …]
+  and `status_goals.json`. CLI: `salah goal add --horizon H [--kind K] … [--include KIND:NAME]… |
+  [--all-work] [--exclude KIND:NAME]… [--no-exclude]` (no `--include` and no
+  `--all-work`: the horizon's projects; `--no-exclude` implies `--all-work`) and `salah goal edit ID [--target …]
   [--include …] [--exclude …] [--remove …] [--all-work] [--no-exclude] [--kind K |
   --clear-kind]` (`KIND` is
   `project`, `epic` or `routine`; a bare name is a project; projects and epics resolve
   by id, id prefix or name, routines by id or prefix); `salah goal list` shows
-  "Literature + Quran" or "All work except KillingTime, Work".
+  "Literature + Quran", "All work except KillingTime, Work" or "Nothing (needs
+  Counts)".
 - A sum that exceeds the finite numeric range yields `value: null`, `state:
   "none"` and `error: "sum_overflow"` in that period's progress or history row.
   Empty periods omit `error`.
@@ -520,12 +528,22 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
   `next_checkpoint: {checkpoint, date, days_left, final} | null` (the first on or after
   today; null once ended or past L), `checkpoints_due`, `goal_count` (its live goals,
   ended ones included: what `horizon.remove` deletes) and `projects: [{id, name, color,
-  via_goal_ids}]`: **derived, read-only** — the projects its goals count (include
-  entries, an epic's project, a routine's project; an all-work goal adds every live
-  non-archived project it does not exclude), from the goals not ended before today (or
-  before its last day once ended), by name, each with the goals that bring it. CLI:
-  `salah horizon [list [--all]]`, `salah horizon show H [--all]` (its goals and
-  projects; `--all` adds ended goals), `salah horizon add NAME --start
+  position, via_goal_ids}]`: the horizon's **stored project list** (schema v12,
+  `horizon_projects`; live projects only) in position order, each with the goals not
+  ended before today (or before its last day once ended) that count it — through an
+  include entry (the project, its epic or routine) or as all work outside their exclude
+  list. `horizon.project_add` appends a project. `horizon.project_remove` takes it off
+  and out of the include lists of the horizon's active goals from the current period on
+  (past periods keep theirs, like a scope edit); a goal left with no include entry gets
+  empty Counts (`needs_counts`), never all work, and is never deleted; all-work goals
+  are unchanged. With `preview: true` it returns `ProjectRemoval {horizon_id, project:
+  {id, name, color}, goals: [GoalView] (active goals counting it), left_empty: [goal
+  id]}` and changes nothing. A goal's include entry outside the horizon (`goal.add`,
+  `goal.edit`) adds its project at the end of the list. A `renew` copies the list to the
+  successor. CLI: `salah horizon [list [--all]]`, `salah horizon show H [--all]` (its
+  goals and projects; `--all` adds ended goals), `salah horizon project add H P`,
+  `salah horizon project remove|delete H P [--yes]` (without `--yes` it prints the
+  preview), `salah horizon add NAME --start
   YYYY-MM-DD [--length N | --open] [--every N] [--block-days N] [--outcome TEXT]`, `salah
   horizon edit H [--name] [--start] [--length N | --open] [--every N] [--block-days N]
   [--outcome TEXT | --clear-outcome] [--position N] [--ended-on DAY | --reopen]`, `salah

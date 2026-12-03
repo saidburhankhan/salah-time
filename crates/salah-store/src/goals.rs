@@ -128,7 +128,9 @@ fn sample_query(scope: &Scope, metric: Option<&str>) -> (String, Vec<String>) {
         None => "sessions_by_day",
     };
     let mut owner = String::new();
-    if !scope.all_work() {
+    if scope.none {
+        owner.push_str(" AND 0");
+    } else if !scope.all_work() {
         owner.push_str(&format!(
             " AND {}",
             matches(&scope.include, &mut args, false)
@@ -163,24 +165,29 @@ impl Store {
             [&g.id],
             scope_row,
         )?;
-        let mut sets: Vec<(NaiveDate, Vec<Target>, Vec<Target>)> = Vec::new();
+        let mut sets: Vec<(NaiveDate, Vec<Target>, Vec<Target>, bool)> = Vec::new();
         for (day, mode, target) in rows {
-            if sets.last().is_none_or(|(d, _, _)| *d != day) {
-                sets.push((day, Vec::new(), Vec::new()));
+            if sets.last().is_none_or(|(d, _, _, _)| *d != day) {
+                sets.push((day, Vec::new(), Vec::new(), false));
             }
-            let (_, include, exclude) = sets.last_mut().expect("pushed");
+            let (_, include, exclude, none) = sets.last_mut().expect("pushed");
             match (mode.as_str(), target) {
                 ("include", Some(t)) => include.push(t),
                 ("exclude", Some(t)) => exclude.push(t),
+                ("none", _) => *none = true,
                 _ => {}
             }
         }
         g.scopes = sets
             .into_iter()
-            .map(|(from_day, include, exclude)| {
+            .map(|(from_day, include, exclude, none)| {
                 Ok(ScopeRow {
                     from_day,
-                    scope: Scope::new(include, exclude)?,
+                    scope: if none {
+                        Scope::nothing()
+                    } else {
+                        Scope::new(include, exclude)?
+                    },
                 })
             })
             .collect::<Result<_, Error>>()?;
@@ -240,6 +247,7 @@ impl Store {
             include,
             exclude: view(&scope.exclude)?,
             all_work: scope.all_work(),
+            none: scope.none,
         })
     }
 
@@ -300,7 +308,11 @@ impl Store {
     /// Whether another live goal of the same horizon with the same scope set,
     /// period and measure still covers `from` (an active goal, or an ended one
     /// whose last period reaches it), comparing its scope in force on `from`.
+    /// Empty Counts never take a rule.
     pub fn goal_rule_taken(&self, g: &Goal, scope: &Scope, from: NaiveDate) -> Result<bool, Error> {
+        if scope.none {
+            return Ok(false);
+        }
         Ok(self
             .goals(
                 "SELECT * FROM goals WHERE deleted_at IS NULL AND id<>?1 AND horizon_id=?5
@@ -394,6 +406,9 @@ impl Store {
         kept: &Scope,
         metric_id: Option<&str>,
     ) -> Result<(), Error> {
+        if scope.none {
+            return Ok(());
+        }
         let mut asks: Vec<(Option<Vec<String>>, Option<String>)> = Vec::new();
         for (target, include) in scope
             .include
@@ -569,6 +584,12 @@ impl WriteTx<'_> {
                 params![g.id, day],
             );
         }
+        if r.scope.none {
+            return self.execute(
+                "INSERT INTO goal_scope (goal_id, from_day, mode) VALUES (?1, ?2, 'none')",
+                params![g.id, day],
+            );
+        }
         for (mode, targets) in [("include", &r.scope.include), ("exclude", &r.scope.exclude)] {
             for t in targets {
                 self.execute(
@@ -608,6 +629,23 @@ impl WriteTx<'_> {
             }
             self.write_scope(g, r)?;
         }
+        self.bump_goal(g, now)
+    }
+
+    /// Narrows a goal's scope from `r.from_day` after a project left its
+    /// horizon: the targets kept were already counted, so no new-target or
+    /// rule check applies (two goals may briefly share a rule).
+    pub fn narrow_goal_scope(
+        &self,
+        g: &Goal,
+        r: &ScopeRow,
+        now: DateTime<Utc>,
+    ) -> Result<i64, Error> {
+        self.write_scope(g, r)?;
+        self.bump_goal(g, now)
+    }
+
+    fn bump_goal(&self, g: &Goal, now: DateTime<Utc>) -> Result<i64, Error> {
         let (version, op) = self.next_version("goals", &g.id, g.deleted_at)?;
         self.execute(
             "UPDATE goals SET updated_at=?2, version=?3, kind=?4 WHERE id=?1",

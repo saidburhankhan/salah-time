@@ -101,6 +101,7 @@
         "item_id": null,
         "kind": null,
         "metric_id": null,
+        "needs_counts": false,
         "paused": false,
         "paused_project": null,
         "period": "week",
@@ -116,6 +117,7 @@
           "all_work": true,
           "exclude": [],
           "include": [],
+          "none": false,
           "shared": false
         },
         "scope_label": null,
@@ -154,17 +156,19 @@
             "color": "#4c8bf5",
             "id": "<id:1>",
             "name": "Study",
+            "position": 0,
             "via_goal_ids": [
               "<id:4>",
               "<id:5>",
-              "<id:6>"
+              "<id:6>",
+              "<id:7>"
             ]
           }
         ],
         "start_day": "2000-01-01",
         "starts_in": null,
         "updated_at": "2031-05-12T04:30:00Z",
-        "version": 1
+        "version": 2
       }
     ],
     "label": "☾ Dhuhr 2h 49m",

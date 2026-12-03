@@ -1,6 +1,6 @@
 //! Horizon and checkpoint review commands, through the same protocol
 //! methods as every client. A horizon contains its goals (`salah goal add
-//! --horizon`); its projects come from those goals.
+//! --horizon`) and keeps its own project list (`salah horizon project`).
 use crate::{
     local::Local,
     render,
@@ -33,6 +33,35 @@ pub enum HorizonCommand {
     /// projects and tasks stay)
     #[command(alias = "delete")]
     Remove(RemoveArgs),
+    /// Add a project to a horizon or remove one from it
+    #[command(subcommand)]
+    Project(ProjectCommand),
+}
+
+#[derive(Subcommand)]
+pub enum ProjectCommand {
+    /// Put a project on the horizon's list
+    Add(ProjectArgs),
+    /// Take a project off the horizon and out of its goals' Counts (without
+    /// --yes: show what it would change)
+    #[command(alias = "delete")]
+    Remove {
+        #[command(flatten)]
+        args: ProjectArgs,
+        /// Remove it: without this only the preview is printed
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Args)]
+pub struct ProjectArgs {
+    /// Horizon id, unique id prefix or exact name
+    horizon: String,
+    /// Project id, unique id prefix or exact name
+    project: String,
+    #[command(flatten)]
+    output: Output,
 }
 
 #[derive(Args)]
@@ -222,6 +251,29 @@ pub fn horizon(local: &mut Local<'_>, args: HorizonArgs) -> Result<(), String> {
                 .opt("expected_version", a.expected_version);
             let result = local.mutate("horizon.remove", params.done())?;
             print(&a.output, &result, render::mutation)
+        }
+        Some(HorizonCommand::Project(ProjectCommand::Add(a))) => {
+            let params = json!({
+                "horizon_id": horizon_id(local, &a.horizon)?,
+                "project_id": project_id(local, &a.project)?,
+            });
+            let result = local.mutate("horizon.project_add", params)?;
+            print(&a.output, &result, render::mutation)
+        }
+        Some(HorizonCommand::Project(ProjectCommand::Remove { args: a, yes })) => {
+            let params = json!({
+                "horizon_id": horizon_id(local, &a.horizon)?,
+                "project_id": project_id(local, &a.project)?,
+            });
+            if yes {
+                let result = local.mutate("horizon.project_remove", params)?;
+                print(&a.output, &result, render::mutation)
+            } else {
+                let mut params = params;
+                params["preview"] = json!(true);
+                let result = local.call("horizon.project_remove", params)?;
+                print(&a.output, &result, render::project_removal)
+            }
         }
     }
 }

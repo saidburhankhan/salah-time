@@ -236,7 +236,48 @@ A horizon is an object the user creates, like a project:
      under the chart shows that bucket's goals (minutes vs floor/standard/ceiling,
      state), its sessions (for a day) and its hour-of-day bars. Click again or Esc
      clears it. Double-click a day bar opens the Day range on that day.
-14. **Unchanged:** tiered goals, day colour rules, streak, session→project link,
+14. **Line charts, projects back on the horizon, a real horizon layout (user,
+   2026-12-03: "show them not in bars, dots connected with lines like the
+   Statistics Trends page"; "the horizon UI is still trash and no project edit or
+   attachment"). Supersedes the bar wording in items 8, 12A and 13 and the
+   "no attachment" part of item 9.**
+   - **Charts = the Statistics Trends line chart** (`statistics/LineChart.qml`,
+     as in ChartsView): dots joined by lines, one point per bucket (hour / day /
+     week / month per "Show by"). Dot colour = that bucket's state. Floor and
+     standard are reference lines (dashed; stepped where the per-bucket value
+     changes). Applies to hours, goal trends, hour of day, the Today day chart and
+     the selected-bucket panel. No bar charts anywhere in Reports or Today. Click a
+     dot = select the bucket (item 13 behaviour).
+   - **Projects belong to the horizon again, editable:**
+     - Bring back a simple `horizon_projects (horizon_id, project_id, position,
+       added_on)` in migration 012, back-filled from each horizon's goals' Counts.
+     - In the horizon's Edit: a **Projects** section with the horizon's projects as
+       chips (× to remove) and **+ Add project** (picker of all projects). Removing a
+       project that a goal counts asks to confirm and removes it from those goals'
+       Counts; a goal left with nothing is flagged, not silently made all-work.
+     - Goals inside the horizon pick their Counts **from the horizon's projects**
+       (default: all of them; can narrow to some projects, epics or routines).
+       Picking a project outside the horizon in a goal adds it to the horizon.
+     - CLI: `salah horizon project add|remove <horizon> <project>`.
+   - **Horizons page layout (master / detail, follow docs/design.md):**
+     - Left column: list of horizons — name, Day N / length (or ∞), today's colour
+       dot; ended ones folded at the bottom; "+ New horizon" at the top.
+     - Right: the selected horizon —
+       1. Header: name, outcome line, a thin progress bar of Day N / length, next
+          checkpoint; **Edit** top-right (neutral); **Review checkpoint** filled
+          accent only when due.
+       2. **Projects**: chips (colour dot + name).
+       3. **Goals**: one row each — "Counts: …", period, minutes vs floor /
+          standard / ceiling meter, state colour; row click = its trend.
+       4. A small line chart of the last 14 days (hours, with floor/standard lines);
+          "Open report →" link to the Reports page for this horizon.
+     - Edit mode replaces the right side with one form: name, start, length or
+       open-ended, checkpoint interval, outcome; Projects editor; Goals list with add /
+       edit; at the bottom Save (primary) and Cancel on the right, End (neutral) and
+       Delete (red text) on the left, each with a confirm.
+   - Before/after screenshots of Horizons (view and edit), a goal form, and the
+     Reports Week and Month pages on a copy of the live DB.
+15. **Unchanged:** tiered goals, day colour rules, streak, session→project link,
    settle days, outcome-test flag, goal Counts / Except lists.
 
 ## Done when

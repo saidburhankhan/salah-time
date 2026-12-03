@@ -70,6 +70,12 @@ const METHODS: &[(&str, Kind, Handler)] = &[
     ("horizon.edit", Kind::Write, horizon::edit),
     ("horizon.end", Kind::Write, horizon::end),
     ("horizon.remove", Kind::Write, horizon::remove),
+    ("horizon.project_add", Kind::Write, horizon::project_add),
+    (
+        "horizon.project_remove",
+        Kind::Write,
+        horizon::project_remove,
+    ),
     ("horizon.colours", Kind::Read, horizon::colours),
     ("report.day", Kind::Read, horizon::report_day),
     ("report.week", Kind::Read, horizon::report_week),

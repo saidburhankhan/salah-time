@@ -44,8 +44,11 @@ pub struct NewGoal {
     /// The horizon that contains the goal: live and not ended.
     pub horizon_id: String,
     pub kind: Option<Kind>,
-    /// Projects, epics and routines the goal counts (none: all work).
-    pub include: Vec<Target>,
+    /// Projects, epics and routines the goal counts. `Some(vec![])` is all
+    /// work; `None` (without `all_work`) counts the horizon's projects.
+    pub include: Option<Vec<Target>>,
+    /// Count all work (minus `exclude`).
+    pub all_work: bool,
     /// Targets left out. `None` on an all-work goal is prefilled with the
     /// projects excluded from all work; `Some(vec![])` is truly all work.
     pub exclude: Option<Vec<Target>>,
@@ -377,6 +380,7 @@ fn goal_view(store: &Store, g: Goal, mut row: HistoryRow) -> Result<GoalView, Er
         ceiling: row.ceiling,
         scope_label,
         scope: view,
+        needs_counts: g.current_scope().none,
         goal: g,
         progress: row.progress,
     })
@@ -557,10 +561,12 @@ pub fn history(
 }
 
 /// A new goal and, for a routine's day-minutes goal, the routine whose own
-/// planned minutes it replaces.
+/// planned minutes it replaces; the horizon when the goal's Counts added
+/// projects to it.
 pub struct Added {
     pub goal: GoalView,
     pub routine: Option<Item>,
+    pub horizon: Option<salah_domain::horizon::Horizon>,
 }
 
 pub fn add(
@@ -576,15 +582,39 @@ pub fn add(
         return Err(Error::validation("horizon_id", "the horizon has ended"));
     }
     let starts_on = new.period.bounds(today)?.0;
+    let include = match (new.include, new.all_work) {
+        (Some(list), true) if !list.is_empty() => {
+            return Err(Error::validation(
+                "all_work",
+                "give include or all_work, not both",
+            ));
+        }
+        (_, true) => Vec::new(),
+        (Some(list), false) => list,
+        // Counts default to every project of the horizon.
+        (None, false) => {
+            let listed: Vec<Target> = crate::horizon::horizon_projects(tx, &h, today)?
+                .into_iter()
+                .map(|p| Target::project(p.id))
+                .collect();
+            if listed.is_empty() {
+                return Err(Error::validation(
+                    "include",
+                    "the horizon has no projects: give include or all_work",
+                ));
+            }
+            listed
+        }
+    };
     let exclude = match new.exclude {
         Some(list) => list,
-        None if new.include.is_empty() => tx.default_goal_excludes()?,
+        None if include.is_empty() => tx.default_goal_excludes()?,
         None => Vec::new(),
     };
-    let scope = Scope::new(new.include, exclude)?;
+    let scope = Scope::new(include, exclude)?;
     let g = Goal {
         id: ids.new_id(),
-        horizon_id: h.id,
+        horizon_id: h.id.clone(),
         kind: new.kind,
         period: new.period,
         metric_id: new.metric_id,
@@ -607,6 +637,8 @@ pub fn add(
         },
     };
     tx.insert_goal(&g)?;
+    // A Counts entry outside the horizon brings its project onto it.
+    let horizon = crate::horizon::adopt_projects(tx, &h.id, &scope.include, now, today)?;
     let mut routine = None;
     if let Some(id) = scope.routine()
         && g.period == Period::Day
@@ -626,6 +658,7 @@ pub fn add(
     Ok(Added {
         goal: view(tx, g, today)?,
         routine,
+        horizon,
     })
 }
 
@@ -656,6 +689,12 @@ pub struct GoalEdit {
 /// current period's first day (replacing that period's rows), so past periods
 /// keep their tiers and scope. A scope that newly counts exactly one routine
 /// does not take over its planned minutes (only `goal.add` does).
+/// An edited goal and its horizon when new Counts brought projects onto it.
+pub struct Edited {
+    pub goal: GoalView,
+    pub horizon: Option<salah_domain::horizon::Horizon>,
+}
+
 pub fn edit(
     tx: &WriteTx<'_>,
     id: &str,
@@ -663,7 +702,7 @@ pub fn edit(
     expected: Option<i64>,
     now: DateTime<Utc>,
     today: NaiveDate,
-) -> Result<GoalView, Error> {
+) -> Result<Edited, Error> {
     let mut g = active(tx, id, today, expected)?;
     if changes.tiers.is_none()
         && changes.include.is_none()
@@ -682,6 +721,12 @@ pub fn edit(
     let tier = changes.tiers.map(|t| t.from(start));
     let scope = if changes.include.is_some() || changes.exclude.is_some() {
         let current = g.current_scope();
+        if current.none && changes.include.is_none() {
+            return Err(Error::validation(
+                "include",
+                "the goal's Counts are empty: give include (an empty list is all work)",
+            ));
+        }
         let include = changes.include.unwrap_or(current.include);
         let exclude = changes.exclude.unwrap_or(current.exclude);
         Some(ScopeRow {
@@ -692,8 +737,15 @@ pub fn edit(
         None
     };
     tx.edit_goal(&g, tier.as_ref(), scope.as_ref(), now)?;
+    let horizon = match &scope {
+        Some(r) => crate::horizon::adopt_projects(tx, &g.horizon_id, &r.scope.include, now, today)?,
+        None => None,
+    };
     let g = tx.goal(id)?.ok_or_else(|| not_found("goal", id))?;
-    view(tx, g, today)
+    Ok(Edited {
+        goal: view(tx, g, today)?,
+        horizon,
+    })
 }
 
 fn close(

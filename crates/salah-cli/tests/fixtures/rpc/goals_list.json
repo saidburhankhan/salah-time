@@ -16,6 +16,7 @@
       "item_id": null,
       "kind": null,
       "metric_id": null,
+      "needs_counts": false,
       "paused": false,
       "paused_project": null,
       "period": "day",
@@ -31,6 +32,7 @@
         "all_work": true,
         "exclude": [],
         "include": [],
+        "none": false,
         "shared": false
       },
       "scope_label": null,
@@ -53,6 +55,7 @@
       "item_id": null,
       "kind": null,
       "metric_id": null,
+      "needs_counts": false,
       "paused": false,
       "paused_project": null,
       "period": "day",
@@ -75,6 +78,7 @@
             "project_id": "<id:4>"
           }
         ],
+        "none": false,
         "shared": false
       },
       "scope_label": "Study",
@@ -97,6 +101,7 @@
       "item_id": null,
       "kind": null,
       "metric_id": null,
+      "needs_counts": false,
       "paused": false,
       "paused_project": null,
       "period": "week",
@@ -119,6 +124,7 @@
             "project_id": "<id:4>"
           }
         ],
+        "none": false,
         "shared": false
       },
       "scope_label": "Book",
@@ -141,6 +147,7 @@
       "item_id": "<id:8>",
       "kind": null,
       "metric_id": null,
+      "needs_counts": false,
       "paused": false,
       "paused_project": null,
       "period": "day",
@@ -163,6 +170,7 @@
             "project_id": "<id:4>"
           }
         ],
+        "none": false,
         "shared": false
       },
       "scope_label": "Read",
@@ -185,6 +193,7 @@
       "item_id": null,
       "kind": null,
       "metric_id": "focus",
+      "needs_counts": false,
       "paused": false,
       "paused_project": null,
       "period": "week",
@@ -200,6 +209,7 @@
         "all_work": true,
         "exclude": [],
         "include": [],
+        "none": false,
         "shared": false
       },
       "scope_label": null,
@@ -222,6 +232,7 @@
       "item_id": null,
       "kind": null,
       "metric_id": "distractions",
+      "needs_counts": false,
       "paused": false,
       "paused_project": null,
       "period": "week",
@@ -244,6 +255,7 @@
             "project_id": "<id:4>"
           }
         ],
+        "none": false,
         "shared": false
       },
       "scope_label": "Study",

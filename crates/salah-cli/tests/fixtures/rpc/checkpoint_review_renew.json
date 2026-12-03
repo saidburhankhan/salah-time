@@ -64,6 +64,7 @@
           "item_id": null,
           "kind": "growth",
           "metric_id": null,
+          "needs_counts": false,
           "paused": false,
           "paused_project": null,
           "period": "day",
@@ -86,6 +87,7 @@
                 "project_id": "<id:5>"
               }
             ],
+            "none": false,
             "shared": false
           },
           "scope_label": "Health",
@@ -108,6 +110,7 @@
           "item_id": null,
           "kind": "growth",
           "metric_id": null,
+          "needs_counts": false,
           "paused": false,
           "paused_project": null,
           "period": "day",
@@ -130,6 +133,7 @@
                 "project_id": "<id:4>"
               }
             ],
+            "none": false,
             "shared": false
           },
           "scope_label": "Career",
@@ -152,6 +156,7 @@
           "item_id": null,
           "kind": "growth",
           "metric_id": null,
+          "needs_counts": false,
           "paused": false,
           "paused_project": null,
           "period": "day",
@@ -174,6 +179,7 @@
                 "project_id": "<id:4>"
               }
             ],
+            "none": false,
             "shared": false
           },
           "scope_label": "Career",
@@ -197,7 +203,7 @@
           "position": 1,
           "start_day": "2027-01-15",
           "updated_at": "2027-02-24T07:00:00Z",
-          "version": 2
+          "version": 4
         },
         {
           "block_days": 100,

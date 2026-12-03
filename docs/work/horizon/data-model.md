@@ -94,21 +94,55 @@ CREATE TABLE horizons (
   resurrect them. `horizon.remove` soft-deletes the horizon with its goals and
   checkpoint reviews; sessions, projects and tasks are never touched.
 
-## 3. A horizon's goals and projects (v11)
+## 3. A horizon's goals and projects (v11, projects stored again in v12)
 
 Until v10 projects were attached to horizons (`horizon_projects`, one span per
 project and horizon, with a kind). Migration `011_goals_in_horizons.sql` (v10 → v11,
 `multi-horizon-fix.md` item 9) replaces that: **a horizon contains its goals**.
+Migration `012_horizon_projects.sql` (v11 → v12, item 14.2) brings back a simple,
+editable project list per horizon (no spans, no kind):
+
+```sql
+CREATE TABLE horizon_projects (                      -- v12
+    horizon_id  TEXT NOT NULL REFERENCES horizons (id),
+    project_id  TEXT NOT NULL REFERENCES projects (id),
+    position    INTEGER NOT NULL,
+    added_on    TEXT NOT NULL,                       -- the day it joined
+    PRIMARY KEY (horizon_id, project_id)
+);
+```
 
 - Every goal has exactly one horizon (`goals.horizon_id`, §4) and an optional kind
   (`growth` / `maintenance` / `process` / `limit`). `goal.add` requires `horizon_id`;
   a goal is never moved to another horizon.
-- **A horizon's projects are derived, never stored**: the projects its goals count
-  (include rows; an epic's project; a routine's project), in force today or on the
-  horizon's last day once it has ended. An all-work goal adds every live, non-archived
-  project except those it excludes. Read-only, by name, each with the goals that bring
-  it (`projects: [{id, name, color, via_goal_ids}]`).
-- `horizon_projects` and the project join / edit / leave / remove methods are gone.
+- **A horizon's projects are stored** (v12) and edited with `horizon.project_add` /
+  `horizon.project_remove` (CLI `salah horizon project add|remove H P [--yes]`).
+  `HorizonView.projects: [{id, name, color, position, via_goal_ids}]` lists the live
+  ones in position order; `via_goal_ids` are its goals (not ended before today, or the
+  horizon's last day once ended) that count the project: through an include entry (the
+  project, its epic, its routine) or as all work outside their exclude list.
+- **Goals pick Counts from the horizon's projects.** `goal.add` without `include` and
+  without `all_work` counts every project on the horizon (refused when it has none);
+  an include entry whose project is not on the horizon (in `goal.add` or `goal.edit`)
+  appends that project. Moving a routine or epic to another project changes nothing
+  on the list.
+- **Removing a project** takes it out of the include lists of the horizon's active
+  goals from the current period's first day (a new scope set, like a scope edit; past
+  periods keep theirs). A goal left with no include entry gets an empty set
+  (`goal_scope` mode `none`, v12): it counts nothing and is flagged `needs_counts`
+  until `goal.edit` gives it `include`; it is never made all work, ended or deleted.
+  All-work goals are unchanged. `preview: true` lists the goals it would change and
+  those left empty.
+- **Renew** copies the project list to the successor in the same order.
+- The v11 project join / edit / leave / remove methods stay gone.
+- **Migration 012 back-fill** (the list v11 showed): each horizon gets the projects
+  its live goals not ended before the migration day (or before the horizon's last day
+  once it has ended) count with their latest scope set: include entries bring the project,
+  an epic's project or a routine's project; an all-work goal brings every live,
+  non-archived project outside its exclude list. Deleted projects are skipped. Order
+  by name, `added_on` = the horizon's `start_day`. Only `horizon_projects` is written:
+  goal scopes are not rewritten (an all-work goal stays all work), and sessions,
+  goals and tiers are unchanged. `goal_scope` is rebuilt to accept mode `none`.
 - **Checkpoints (one rule for every length)**, in horizon days, from the horizon's
   length `L` and interval `I = checkpoint_every`:
   - every multiple of `I` below `L` (all multiples when open-ended), plus `L` itself;
@@ -187,12 +221,12 @@ CREATE TABLE goal_tiers (
 CREATE TABLE goal_scope (                            -- v10
     goal_id     TEXT NOT NULL REFERENCES goals (id),
     from_day    TEXT NOT NULL,                       -- first day of a period
-    mode        TEXT NOT NULL CHECK (mode IN ('include', 'exclude', 'all')),
+    mode        TEXT NOT NULL CHECK (mode IN ('include', 'exclude', 'all', 'none')),  -- 'none': v12
     project_id  TEXT REFERENCES projects (id),
     epic_id     TEXT REFERENCES epics (id),
     item_id     TEXT REFERENCES items (id),          -- a routine only (core)
     CHECK ((project_id IS NOT NULL) + (epic_id IS NOT NULL) + (item_id IS NOT NULL)
-           = (mode <> 'all'))
+           = (mode IN ('include', 'exclude')))
 );
 CREATE UNIQUE INDEX goal_scope_target ON goal_scope (goal_id, from_day, mode,
     COALESCE(project_id, ''), COALESCE(epic_id, ''), COALESCE(item_id, ''));
@@ -203,15 +237,18 @@ CREATE UNIQUE INDEX goal_scope_target ON goal_scope (goal_id, from_day, mode,
   `from_day` ≤ its first day (like tiers). A goal with no rows counts all work
   throughout. Each `include`/`exclude` row names exactly one project, epic or routine.
   `mode = 'all'` (no target, alone in its set) marks a change back to all work with
-  nothing excluded; it is written only when an earlier set exists. A set equal to the
+  nothing excluded; it is written only when an earlier set exists. `mode = 'none'` (v12,
+  no target, alone in its set) is empty Counts: nothing counts. A set equal to the
   one in force before it writes no rows.
 - **Counting.** A session counts when its stored project, epic or routine matches ANY
   include row (all work without include rows) and NO exclude row; each session counts
   once. A removed epic matches nothing. Work without a project counts only toward
   goals without include rows. Metric goals read the same sessions.
-- **New goals.** `goal.add` writes the set at `starts_on`. Without include rows and
-  without an explicit exclude list, the exclude list is prefilled with the live
-  projects whose `in_all_work = 0`; an explicit empty list is truly all work.
+- **New goals.** `goal.add` writes the set at `starts_on`. Without `include` and
+  `all_work` the include list is the horizon's projects (§3). An all-work goal
+  (`all_work`, or an explicit empty `include`) without an explicit exclude list has it
+  prefilled with the live projects whose `in_all_work = 0`; an explicit empty list is
+  truly all work.
 - **Edits.** `goal.edit` with `include`/`exclude` (full replacement lists; an omitted
   list keeps the current one) writes the set from the current period's first day,
   replacing that period's set. New targets must be live; kept targets may since have
@@ -282,6 +319,10 @@ each goal gets `horizon_id`:
 decision moves to every goal of that review's horizon that counts the attachment's
 project (decisions with no such goal are dropped). `horizon_projects` is dropped.
 Sessions, tiers, scope rows, goal values and horizons are unchanged.
+
+Migration from v11 (`012_horizon_projects.sql`, foreign keys off): creates and
+back-fills `horizon_projects` (§3) and rebuilds `goal_scope` with mode `none`; every
+existing row is copied unchanged.
 
 ## 5. ~~Excused days~~ (removed 2026-12-03)
 
@@ -369,7 +410,7 @@ horizon rows.
 | Day N, block, checkpoints, due | per horizon, from `horizons` and its live reviews |
 | Goal state per period | tiers in force × value from sessions |
 | Day colour | worst state over the active day goals of every horizon running that day (each goal once, only on days its own horizon runs); `over` = green with a flag; no goals → no colour |
-| A horizon's projects | the projects its goals count (§3), read-only |
+| A horizon's projects | stored since v12 (§3); `via_goal_ids` computed from its goals |
 | Streak | consecutive closed non-red days back from yesterday while some horizon runs; today adds 1 once it is not red |
 | All-work totals (and the prefill of a new all-work goal's exclude list) | sessions of projects with `in_all_work = 1`, plus sessions without a project |
 | Reports | Day / Week / Month (global, goals grouped by horizon) and Block / Horizon (one horizon's goals) read the same session rows as `stats.table` |

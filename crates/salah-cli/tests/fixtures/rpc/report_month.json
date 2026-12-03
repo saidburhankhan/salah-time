@@ -42,6 +42,7 @@
             "item_id": null,
             "kind": "growth",
             "metric_id": null,
+            "needs_counts": false,
             "paused": false,
             "paused_project": null,
             "period": "month",
@@ -64,6 +65,7 @@
                   "project_id": "<id:2>"
                 }
               ],
+              "none": false,
               "shared": false
             },
             "scope_label": "Quran",
@@ -86,6 +88,7 @@
             "item_id": null,
             "kind": null,
             "metric_id": null,
+            "needs_counts": false,
             "paused": false,
             "paused_project": null,
             "period": "month",
@@ -108,6 +111,7 @@
                 }
               ],
               "include": [],
+              "none": false,
               "shared": false
             },
             "scope_label": null,

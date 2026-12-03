@@ -40,6 +40,7 @@
         "item_id": null,
         "kind": "growth",
         "metric_id": null,
+        "needs_counts": false,
         "paused": false,
         "paused_project": null,
         "period": "day",
@@ -199,6 +200,7 @@
               "project_id": "<id:2>"
             }
           ],
+          "none": false,
           "shared": false
         },
         "scope_label": "Quran",
@@ -229,6 +231,7 @@
         "item_id": null,
         "kind": "limit",
         "metric_id": null,
+        "needs_counts": false,
         "paused": false,
         "paused_project": null,
         "period": "day",
@@ -388,6 +391,7 @@
               "project_id": "<id:4>"
             }
           ],
+          "none": false,
           "shared": false
         },
         "scope_label": "KillingTime",
@@ -418,6 +422,7 @@
         "item_id": null,
         "kind": "growth",
         "metric_id": null,
+        "needs_counts": false,
         "paused": false,
         "paused_project": null,
         "period": "month",
@@ -460,6 +465,7 @@
               "project_id": "<id:2>"
             }
           ],
+          "none": false,
           "shared": false
         },
         "scope_label": "Quran",
@@ -490,6 +496,7 @@
         "item_id": null,
         "kind": null,
         "metric_id": null,
+        "needs_counts": false,
         "paused": false,
         "paused_project": null,
         "period": "month",
@@ -532,6 +539,7 @@
             }
           ],
           "include": [],
+          "none": false,
           "shared": false
         },
         "scope_label": null,
@@ -566,17 +574,10 @@
       "position": 0,
       "projects": [
         {
-          "color": "#aa3333",
-          "id": "<id:4>",
-          "name": "KillingTime",
-          "via_goal_ids": [
-            "<id:10>"
-          ]
-        },
-        {
           "color": "#4c8bf5",
           "id": "<id:2>",
           "name": "Quran",
+          "position": 0,
           "via_goal_ids": [
             "<id:9>",
             "<id:7>",
@@ -584,18 +585,19 @@
           ]
         },
         {
-          "color": "#888888",
-          "id": "<id:3>",
-          "name": "Work",
+          "color": "#aa3333",
+          "id": "<id:4>",
+          "name": "KillingTime",
+          "position": 1,
           "via_goal_ids": [
-            "<id:8>"
+            "<id:10>"
           ]
         }
       ],
       "start_day": "2031-03-01",
       "starts_in": null,
       "updated_at": "2031-03-01T07:00:00Z",
-      "version": 1
+      "version": 3
     },
     "tests": [
       {

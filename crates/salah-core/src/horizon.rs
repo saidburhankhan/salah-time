@@ -1,7 +1,7 @@
 //! Horizons (many, each with its own Day N, length, checkpoints and blocks)
 //! that contain their goals, and the day colour and streak read from the day
-//! goals of every horizon running that day. A horizon's projects are derived
-//! from its goals' include lists.
+//! goals of every horizon running that day. A horizon keeps its own project
+//! list; its goals pick their Counts from it.
 use crate::{
     Store, WriteTx,
     guard::{ensure_version, label, not_found},
@@ -9,7 +9,7 @@ use crate::{
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use salah_domain::{
     error::Error,
-    goal::{GoalView, Period, State, TargetKind},
+    goal::{Goal, GoalView, Period, Scope, ScopeRow, State, TargetKind},
     horizon::{
         self, Colour, DEFAULT_BLOCK_DAYS, DEFAULT_CHECKPOINT_EVERY, Horizon, HorizonDecision,
         NAME_MAX, OUTCOME_MAX, day_colour,
@@ -48,79 +48,83 @@ pub struct NextCheckpoint {
     pub is_final: bool,
 }
 
-/// A project a horizon covers, derived from its goals: the projects their
-/// include lists name (an epic's or routine's project), and for an all-work
-/// goal every live project outside its Except list. `via_goal_ids` lists the
-/// goals that bring it in.
+/// A project on a horizon's stored list (`horizon_projects`), in position
+/// order. `via_goal_ids` lists the horizon's goals (not ended before the
+/// day read) that count it: through an include entry (the project, its epic
+/// or its routine) or as all work outside their Except list.
 #[derive(Clone, Debug, Serialize)]
-pub struct DerivedProject {
+pub struct HorizonProject {
     pub id: String,
     pub name: String,
     pub color: String,
+    pub position: i64,
     pub via_goal_ids: Vec<String>,
 }
 
-/// The projects of a horizon, read from its goals not ended before `at`
-/// (today, or the horizon's last day once it has ended), with their scope
-/// in force then; by name.
-pub fn derived_projects(
+/// The projects a goal's scope in force on `at` counts among `listed`.
+fn counted_projects(
+    store: &Store,
+    g: &Goal,
+    at: NaiveDate,
+    listed: &[String],
+) -> Result<Vec<String>, Error> {
+    let scope = g.scope_at(g.period.bounds(at.max(g.starts_on))?.0);
+    if scope.all_work() {
+        return Ok(listed
+            .iter()
+            .filter(|id| {
+                !scope
+                    .exclude
+                    .iter()
+                    .any(|t| t.kind == TargetKind::Project && &t.id == *id)
+            })
+            .cloned()
+            .collect());
+    }
+    let mut ids = Vec::new();
+    for t in &scope.include {
+        if let Some(p) = store.goal_scope_project(t)?
+            && !ids.contains(&p)
+        {
+            ids.push(p);
+        }
+    }
+    Ok(ids)
+}
+
+/// The horizon's stored projects (live ones), each with the goals not ended
+/// before `at` (today, or the horizon's last day once it has ended) that
+/// count it with their scope in force then.
+pub fn horizon_projects(
     store: &Store,
     h: &Horizon,
     today: NaiveDate,
-) -> Result<Vec<DerivedProject>, Error> {
+) -> Result<Vec<HorizonProject>, Error> {
     let at = h.ended_on.map_or(today, |end| end.min(today));
-    let projects: Vec<_> = store
-        .projects()?
-        .into_iter()
-        .filter(|p| p.deleted_at.is_none())
-        .collect();
-    let mut out: Vec<DerivedProject> = Vec::new();
+    let mut out = Vec::new();
+    for (id, position, _) in store.horizon_project_ids(&h.id)? {
+        let Some(p) = store.project(&id)?.filter(|p| p.deleted_at.is_none()) else {
+            continue;
+        };
+        out.push(HorizonProject {
+            id: p.id,
+            name: p.name,
+            color: p.color,
+            position,
+            via_goal_ids: Vec::new(),
+        });
+    }
+    let listed: Vec<String> = out.iter().map(|p| p.id.clone()).collect();
     for g in store.horizon_goals(&h.id, true)? {
         if g.ends_on.is_some_and(|end| end < at) {
             continue;
         }
-        let scope = g.scope_at(g.period.bounds(at.max(g.starts_on))?.0);
-        let ids: Vec<String> = if scope.all_work() {
-            projects
-                .iter()
-                .filter(|p| {
-                    !p.archived
-                        && !scope
-                            .exclude
-                            .iter()
-                            .any(|t| t.kind == TargetKind::Project && t.id == p.id)
-                })
-                .map(|p| p.id.clone())
-                .collect()
-        } else {
-            let mut ids = Vec::new();
-            for t in &scope.include {
-                if let Some(p) = store.goal_scope_project(t)?
-                    && !ids.contains(&p)
-                {
-                    ids.push(p);
-                }
-            }
-            ids
-        };
-        for id in ids {
-            match out.iter_mut().find(|d| d.id == id) {
-                Some(d) => d.via_goal_ids.push(g.id.clone()),
-                None => {
-                    let Some(p) = projects.iter().find(|p| p.id == id) else {
-                        continue;
-                    };
-                    out.push(DerivedProject {
-                        id: p.id.clone(),
-                        name: p.name.clone(),
-                        color: p.color.clone(),
-                        via_goal_ids: vec![g.id.clone()],
-                    });
-                }
+        for id in counted_projects(store, &g, at, &listed)? {
+            if let Some(p) = out.iter_mut().find(|p| p.id == id) {
+                p.via_goal_ids.push(g.id.clone());
             }
         }
     }
-    out.sort_by(|a, b| (a.name.to_lowercase(), &a.id).cmp(&(b.name.to_lowercase(), &b.id)));
     Ok(out)
 }
 
@@ -144,8 +148,8 @@ pub struct HorizonView {
     pub checkpoints_due: usize,
     /// Live goals, ended ones included: `horizon.remove` deletes them all.
     pub goal_count: i64,
-    /// Read-only: derived from the goals.
-    pub projects: Vec<DerivedProject>,
+    /// The stored project list, in position order.
+    pub projects: Vec<HorizonProject>,
 }
 
 /// The checkpoints of a horizon due on `today` given the checkpoints its live
@@ -205,7 +209,7 @@ pub fn horizon_view(store: &Store, h: Horizon, today: NaiveDate) -> Result<Horiz
         next_checkpoint: next_checkpoint(&h, today)?,
         checkpoints_due: due_for(store, &h, today)?.len(),
         goal_count: store.horizon_goal_count(&h.id)?,
-        projects: derived_projects(store, &h, today)?,
+        projects: horizon_projects(store, &h, today)?,
         horizon: h,
     })
 }
@@ -842,4 +846,206 @@ pub fn remove(
         written.removed.push(r.id);
     }
     Ok(written)
+}
+
+/// Adds the projects of `targets` (a project, an epic's or a routine's
+/// project) that are not on the horizon yet, at the end of its list, and
+/// returns the horizon re-versioned when any was added.
+pub(crate) fn adopt_projects(
+    tx: &WriteTx<'_>,
+    horizon_id: &str,
+    targets: &[salah_domain::goal::Target],
+    now: DateTime<Utc>,
+    today: NaiveDate,
+) -> Result<Option<Horizon>, Error> {
+    let listed: Vec<String> = tx
+        .horizon_project_ids(horizon_id)?
+        .into_iter()
+        .map(|(p, _, _)| p)
+        .collect();
+    let mut new: Vec<(String, String)> = Vec::new();
+    for t in targets {
+        if let Some(p) = tx.goal_scope_project(t)?
+            && !listed.contains(&p)
+            && !new.iter().any(|(id, _)| *id == p)
+            && let Some(project) = tx.project(&p)?
+        {
+            new.push((project.name.to_lowercase(), p));
+        }
+    }
+    // Several new projects join by name.
+    new.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    let mut added = false;
+    for (_, p) in new {
+        added |= tx.add_horizon_project(horizon_id, &p, today)?;
+    }
+    if !added {
+        return Ok(None);
+    }
+    let mut h = find(tx, horizon_id)?;
+    h.updated_at = now;
+    tx.put_horizon(&mut h)?;
+    Ok(Some(h))
+}
+
+/// The live, non-deleted project `id`.
+fn live_project(store: &Store, id: &str) -> Result<ProjectRef, Error> {
+    let p = store
+        .project(id)?
+        .filter(|p| p.deleted_at.is_none())
+        .ok_or_else(|| not_found("project", id))?;
+    Ok(ProjectRef {
+        id: p.id,
+        name: p.name,
+        color: p.color,
+    })
+}
+
+/// `horizon.project_add`: puts a live project at the end of the horizon's
+/// list. Goals are not changed.
+pub fn project_add(
+    tx: &WriteTx<'_>,
+    horizon_id: &str,
+    project_id: &str,
+    now: DateTime<Utc>,
+    today: NaiveDate,
+) -> Result<Written, Error> {
+    let mut h = find(tx, horizon_id)?;
+    live_project(tx, project_id)?;
+    if !tx.add_horizon_project(&h.id, project_id, today)? {
+        return Err(Error::validation(
+            "project_id",
+            "the project is already on this horizon",
+        ));
+    }
+    h.updated_at = now;
+    tx.put_horizon(&mut h)?;
+    Ok(Written {
+        horizons: vec![h],
+        ..Written::default()
+    })
+}
+
+/// The horizon's active goals whose include list names `project_id` (the
+/// project, one of its epics or routines), each with its Counts after the
+/// project leaves them. All-work goals are left alone.
+fn narrowed(store: &Store, h: &Horizon, project_id: &str) -> Result<Vec<(Goal, Scope)>, Error> {
+    let mut out = Vec::new();
+    for g in store.horizon_goals(&h.id, false)? {
+        let current = g.current_scope();
+        let mut include = Vec::new();
+        let mut hit = false;
+        for t in &current.include {
+            if store.goal_scope_project(t)?.as_deref() == Some(project_id) {
+                hit = true;
+            } else {
+                include.push(t.clone());
+            }
+        }
+        if !hit {
+            continue;
+        }
+        let scope = if include.is_empty() {
+            Scope::nothing()
+        } else {
+            Scope::new(include, current.exclude.clone())?
+        };
+        out.push((g, scope));
+    }
+    Ok(out)
+}
+
+/// What removing a project from a horizon would do: the goals that count it
+/// (they lose it from their Counts) and those left with empty Counts.
+#[derive(Clone, Debug, Serialize)]
+pub struct ProjectRemoval {
+    pub horizon_id: String,
+    pub project: ProjectRef,
+    /// Active goals of the horizon that count the project, viewed today.
+    pub goals: Vec<GoalView>,
+    /// The ids of those goals left with empty Counts (flagged
+    /// `needs_counts`, never deleted or made all work).
+    pub left_empty: Vec<String>,
+}
+
+fn on_horizon(store: &Store, h: &Horizon, project_id: &str) -> Result<ProjectRef, Error> {
+    let project = live_project(store, project_id)?;
+    if !store
+        .horizon_project_ids(&h.id)?
+        .iter()
+        .any(|(p, _, _)| p == project_id)
+    {
+        return Err(Error::validation(
+            "project_id",
+            "the project is not on this horizon",
+        ));
+    }
+    Ok(project)
+}
+
+/// `horizon.project_remove` with `preview`.
+pub fn project_remove_preview(
+    store: &Store,
+    horizon_id: &str,
+    project_id: &str,
+    today: NaiveDate,
+) -> Result<ProjectRemoval, Error> {
+    store.read_snapshot(|store| {
+        let h = find(store, horizon_id)?;
+        let project = on_horizon(store, &h, project_id)?;
+        let mut removal = ProjectRemoval {
+            horizon_id: h.id.clone(),
+            project,
+            goals: Vec::new(),
+            left_empty: Vec::new(),
+        };
+        for (g, scope) in narrowed(store, &h, project_id)? {
+            if scope.none {
+                removal.left_empty.push(g.id.clone());
+            }
+            removal.goals.push(crate::goals::view(store, g, today)?);
+        }
+        Ok(removal)
+    })
+}
+
+/// `horizon.project_remove`: takes the project off the horizon and out of
+/// the Counts of its goals from the current period on (past periods keep
+/// theirs, like a scope edit). A goal left with nothing counts nothing and
+/// is flagged `needs_counts`. Goals and sessions are never deleted.
+pub fn project_remove(
+    tx: &WriteTx<'_>,
+    horizon_id: &str,
+    project_id: &str,
+    now: DateTime<Utc>,
+    today: NaiveDate,
+) -> Result<Written, Error> {
+    let mut h = find(tx, horizon_id)?;
+    on_horizon(tx, &h, project_id)?;
+    let mut written = Written::default();
+    for (g, scope) in narrowed(tx, &h, project_id)? {
+        let from_day = g.period.bounds(today)?.0.max(g.starts_on);
+        tx.narrow_goal_scope(&g, &ScopeRow { from_day, scope }, now)?;
+        let g = tx.goal(&g.id)?.ok_or_else(|| not_found("goal", &g.id))?;
+        written.goals.push(crate::goals::view(tx, g, today)?);
+    }
+    tx.remove_horizon_project(&h.id, project_id)?;
+    h.updated_at = now;
+    tx.put_horizon(&mut h)?;
+    written.horizons.push(h);
+    Ok(written)
+}
+
+/// Copies a horizon's project list (in order) to another horizon, as a
+/// renewal does.
+pub(crate) fn copy_projects(
+    tx: &WriteTx<'_>,
+    from: &str,
+    to: &str,
+    added_on: NaiveDate,
+) -> Result<(), Error> {
+    for (project, _, _) in tx.horizon_project_ids(from)? {
+        tx.add_horizon_project(to, &project, added_on)?;
+    }
+    Ok(())
 }

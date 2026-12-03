@@ -146,15 +146,20 @@ pub struct Add {
     epic: Option<String>,
     #[arg(long, group = "scope", value_name = "ID")]
     item: Option<String>,
-    /// Count this project, epic or routine (repeatable; none: all work)
+    /// Count this project, epic or routine (repeatable; none and no
+    /// `--all-work`: every project of the horizon). A project not on the
+    /// horizon is added to it.
     #[arg(long, value_name = "KIND:NAME", conflicts_with = "scope")]
     include: Vec<String>,
+    /// Count all work (minus `--exclude`)
+    #[arg(long, conflicts_with_all = ["scope", "include"])]
+    all_work: bool,
     /// Leave this project, epic or routine out (repeatable). An all-work goal
     /// without `--exclude` leaves out the projects excluded from all work.
     #[arg(long, value_name = "KIND:NAME")]
     exclude: Vec<String>,
-    /// Count truly all work: no prefilled exclusions
-    #[arg(long, conflicts_with = "exclude")]
+    /// Count truly all work: no prefilled exclusions (implies `--all-work`)
+    #[arg(long, conflicts_with_all = ["exclude", "scope", "include"])]
     no_exclude: bool,
     #[command(flatten)]
     output: Output,
@@ -298,6 +303,9 @@ pub fn goal(local: &mut Local<'_>, command: GoalCommand) -> Result<(), String> {
                 .opt("direction", a.direction);
             if !include.is_empty() {
                 params = params.set("include", include);
+            }
+            if a.all_work || a.no_exclude {
+                params = params.set("all_work", true);
             }
             if !exclude.is_empty() || a.no_exclude {
                 params = params.set("exclude", exclude);

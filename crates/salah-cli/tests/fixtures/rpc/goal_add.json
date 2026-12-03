@@ -21,6 +21,7 @@
           "item_id": null,
           "kind": null,
           "metric_id": null,
+          "needs_counts": false,
           "paused": false,
           "paused_project": null,
           "period": "day",
@@ -36,6 +37,7 @@
             "all_work": true,
             "exclude": [],
             "include": [],
+            "none": false,
             "shared": false
           },
           "scope_label": null,

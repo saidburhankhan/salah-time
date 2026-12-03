@@ -21,6 +21,7 @@
           "item_id": null,
           "kind": "growth",
           "metric_id": null,
+          "needs_counts": false,
           "paused": false,
           "paused_project": null,
           "period": "day",
@@ -43,6 +44,7 @@
                 "project_id": "<id:3>"
               }
             ],
+            "none": false,
             "shared": false
           },
           "scope_label": "Quran",
@@ -66,7 +68,7 @@
           "position": 0,
           "start_day": "2031-05-01",
           "updated_at": "2031-05-14T04:30:00Z",
-          "version": 3
+          "version": 4
         }
       ],
       "items": [],

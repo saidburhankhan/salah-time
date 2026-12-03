@@ -154,6 +154,7 @@
             "item_id": null,
             "kind": "growth",
             "metric_id": null,
+            "needs_counts": false,
             "paused": false,
             "paused_project": null,
             "period": "day",
@@ -176,6 +177,7 @@
                   "project_id": "<id:5>"
                 }
               ],
+              "none": false,
               "shared": false
             },
             "scope_label": "Quran",
@@ -198,6 +200,7 @@
             "item_id": "<id:7>",
             "kind": null,
             "metric_id": null,
+            "needs_counts": false,
             "paused": false,
             "paused_project": null,
             "period": "day",
@@ -220,6 +223,7 @@
                   "project_id": "<id:5>"
                 }
               ],
+              "none": false,
               "shared": false
             },
             "scope_label": "Quran after Fajr",
@@ -242,6 +246,7 @@
             "item_id": null,
             "kind": "limit",
             "metric_id": null,
+            "needs_counts": false,
             "paused": false,
             "paused_project": null,
             "period": "day",
@@ -264,6 +269,7 @@
                   "project_id": "<id:9>"
                 }
               ],
+              "none": false,
               "shared": false
             },
             "scope_label": "KillingTime",
@@ -286,6 +292,7 @@
             "item_id": null,
             "kind": null,
             "metric_id": null,
+            "needs_counts": false,
             "paused": false,
             "paused_project": null,
             "period": "day",
@@ -308,6 +315,7 @@
                 }
               ],
               "include": [],
+              "none": false,
               "shared": false
             },
             "scope_label": null,
@@ -553,6 +561,7 @@
             "item_id": null,
             "kind": null,
             "metric_id": null,
+            "needs_counts": false,
             "paused": false,
             "paused_project": null,
             "period": "day",
@@ -575,6 +584,7 @@
                   "project_id": "<id:12>"
                 }
               ],
+              "none": false,
               "shared": false
             },
             "scope_label": "Work",

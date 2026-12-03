@@ -179,6 +179,8 @@ fn mutations_are_exactly_the_writing_methods() {
         || *m == "goal.end"
         || *m == "review.save"
         || *m == "horizon.end"
+        || *m == "horizon.project_add"
+        || *m == "horizon.project_remove"
         || *m == "checkpoint.review"
         || m.starts_with("session.")
         || m.starts_with("prayer.")

@@ -61,6 +61,10 @@ pub(super) const STEPS: &[Step] = &[
         sql: include_str!("migrations/011_goals_in_horizons.sql"),
         foreign_keys_off: true,
     },
+    Step {
+        sql: include_str!("migrations/012_horizon_projects.sql"),
+        foreign_keys_off: true,
+    },
 ];
 
 /// v8 allows goals only on routines and one active goal per rule. A v7 goal the new
@@ -79,6 +83,43 @@ const GOALS_ONE_PER_RULE: &str = "CREATE UNIQUE INDEX goals_one_per_rule ON goal
     COALESCE(project_id, ''), COALESCE(epic_id, ''), COALESCE(item_id, ''),
     period, COALESCE(metric_id, ''))
     WHERE ends_on IS NULL AND deleted_at IS NULL";
+
+/// v12 back-fills each horizon's projects from the goals it showed them for in
+/// v11: its live goals not ended before ?1 (the migration day, or the horizon's
+/// last day once ended), each with its latest scope set. An include entry
+/// brings its project (an epic's, a routine's); an all-work goal brings every
+/// live, non-archived project outside its exclude list. Deleted projects are
+/// skipped. By name, joined on the horizon's start day. Goal scopes are not
+/// touched: an all-work goal stays all work.
+const BACKFILL_HORIZON_PROJECTS: &str = "WITH counted AS (
+        SELECT g.id AS goal_id, g.horizon_id FROM goals g JOIN horizons h ON h.id = g.horizon_id
+        WHERE g.deleted_at IS NULL
+          AND (g.ends_on IS NULL OR g.ends_on >= MIN(COALESCE(h.ended_on, ?1), ?1))),
+    latest AS (
+        SELECT s.goal_id, s.mode, s.project_id, s.epic_id, s.item_id
+        FROM goal_scope s JOIN counted c ON c.goal_id = s.goal_id
+        WHERE s.from_day = (SELECT MAX(t.from_day) FROM goal_scope t WHERE t.goal_id = s.goal_id)),
+    brought AS (
+        SELECT c.horizon_id,
+               COALESCE(l.project_id,
+                        (SELECT e.project_id FROM epics e WHERE e.id = l.epic_id),
+                        (SELECT i.project_id FROM items i WHERE i.id = l.item_id)) AS project_id
+        FROM latest l JOIN counted c ON c.goal_id = l.goal_id WHERE l.mode = 'include'
+        UNION
+        SELECT c.horizon_id, p.id
+        FROM counted c JOIN projects p ON p.deleted_at IS NULL AND p.archived = 0
+        WHERE NOT EXISTS (SELECT 1 FROM latest l WHERE l.goal_id = c.goal_id
+                          AND l.mode IN ('include', 'none'))
+          AND NOT EXISTS (SELECT 1 FROM latest l WHERE l.goal_id = c.goal_id
+                          AND l.mode = 'exclude' AND l.project_id = p.id))
+    INSERT INTO horizon_projects (horizon_id, project_id, position, added_on)
+    SELECT b.horizon_id, b.project_id,
+           ROW_NUMBER() OVER (PARTITION BY b.horizon_id ORDER BY lower(p.name), p.id) - 1,
+           h.start_day
+    FROM brought b
+    JOIN projects p ON p.id = b.project_id AND p.deleted_at IS NULL
+    JOIN horizons h ON h.id = b.horizon_id
+    ORDER BY b.horizon_id, lower(p.name), p.id";
 
 #[cfg(test)]
 pub(super) fn apply(conn: &mut Connection, path: Option<&Path>) -> Result<(), Error> {
@@ -189,6 +230,10 @@ impl Step {
                 "INSERT INTO project_pauses(project_id,from_day) SELECT id,?1 FROM projects WHERE archived",
                 [crate::codec::day(day()?)],
             ).map_err(storage_error)?;
+        }
+        if next == 12 {
+            tx.execute(BACKFILL_HORIZON_PROJECTS, [crate::codec::day(day()?)])
+                .map_err(storage_error)?;
         }
         if next == 8 {
             tx.execute(END_REJECTED_V7_GOALS, [crate::codec::day(day()?)])

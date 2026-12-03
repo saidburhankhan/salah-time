@@ -27,6 +27,7 @@
             "color": "#4c8bf5",
             "id": "<id:2>",
             "name": "Quran",
+            "position": 0,
             "via_goal_ids": [
               "<id:3>"
             ]
@@ -35,7 +36,7 @@
         "start_day": "2031-04-01",
         "starts_in": null,
         "updated_at": "2031-05-01T07:00:00Z",
-        "version": 2
+        "version": 3
       },
       "over": false,
       "streak": 0,
@@ -79,6 +80,7 @@
             "color": "#4c8bf5",
             "id": "<id:2>",
             "name": "Quran",
+            "position": 0,
             "via_goal_ids": [
               "<id:5>",
               "<id:6>"
@@ -87,8 +89,8 @@
         ],
         "start_day": "2031-05-01",
         "starts_in": null,
-        "updated_at": "2031-04-01T07:00:00Z",
-        "version": 1
+        "updated_at": "2031-05-01T07:00:00Z",
+        "version": 2
       },
       "over": false,
       "streak": 3,
@@ -132,6 +134,7 @@
             "color": "#4c8bf5",
             "id": "<id:8>",
             "name": "Health",
+            "position": 0,
             "via_goal_ids": [
               "<id:9>"
             ]
@@ -139,8 +142,8 @@
         ],
         "start_day": "2031-05-05",
         "starts_in": null,
-        "updated_at": "2031-04-01T07:00:00Z",
-        "version": 1
+        "updated_at": "2031-05-01T07:00:00Z",
+        "version": 2
       },
       "over": false,
       "streak": 1,

@@ -82,6 +82,10 @@ struct Add {
     epic_id: Option<String>,
     item_id: Option<String>,
     include: Option<Vec<TargetParam>>,
+    /// Count all work (minus `exclude`); without it and without `include`
+    /// the goal counts every project of its horizon.
+    #[serde(default)]
+    all_work: bool,
     exclude: Option<Vec<TargetParam>>,
     metric_id: Option<String>,
     period: salah_domain::goal::Period,
@@ -147,13 +151,14 @@ pub(crate) fn add(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcErr
             )
             .into());
         }
-        (Some(t), None) => vec![t],
-        (None, list) => list.unwrap_or_default(),
+        (Some(t), None) => Some(vec![t]),
+        (None, list) => list,
     };
     let new = NewGoal {
         horizon_id: p.horizon_id,
         kind: p.kind,
         include,
+        all_work: p.all_work,
         exclude: targets(p.exclude, "exclude")?,
         metric_id: p.metric_id,
         period: p.period,
@@ -174,6 +179,7 @@ pub(crate) fn add(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcErr
                 .transpose()?
                 .into_iter()
                 .collect(),
+            horizons: added.horizon.into_iter().collect(),
             ..Changed::default()
         })
     })
@@ -200,15 +206,10 @@ pub(crate) fn edit(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcEr
         exclude: targets(p.exclude, "exclude")?,
     };
     mutate(ctx.store, call.method, &p.op_id, |tx| {
+        let edited = goals::edit(tx, &p.id, changes.clone(), p.expected_version, now, today)?;
         Ok(Changed {
-            goals: vec![goals::edit(
-                tx,
-                &p.id,
-                changes.clone(),
-                p.expected_version,
-                now,
-                today,
-            )?],
+            goals: vec![edited.goal],
+            horizons: edited.horizon.into_iter().collect(),
             ..Changed::default()
         })
     })

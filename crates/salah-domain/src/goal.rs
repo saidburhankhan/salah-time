@@ -93,11 +93,14 @@ impl Target {
 
 /// The sessions a goal counts: those matching any include target (each
 /// session once), or all work without includes; minus those matching an
-/// exclude target. Both lists are sorted and free of duplicates.
+/// exclude target. Both lists are sorted and free of duplicates. `none`
+/// marks empty Counts (both lists empty): the goal counts nothing until it is
+/// given Counts again, after a project removal emptied its include list.
 #[derive(Clone, Default, Debug, PartialEq, Eq, Hash)]
 pub struct Scope {
     pub include: Vec<Target>,
     pub exclude: Vec<Target>,
+    pub none: bool,
 }
 
 impl Scope {
@@ -113,12 +116,26 @@ impl Scope {
                 "a project, epic or routine cannot be both counted and excluded",
             ));
         }
-        Ok(Self { include, exclude })
+        Ok(Self {
+            include,
+            exclude,
+            none: false,
+        })
     }
 
-    /// No include rows: the goal counts all work (minus its excludes).
+    /// Empty Counts: the goal counts nothing and needs Counts.
+    pub fn nothing() -> Self {
+        Self {
+            include: Vec::new(),
+            exclude: Vec::new(),
+            none: true,
+        }
+    }
+
+    /// No include rows (and not emptied): the goal counts all work (minus
+    /// its excludes).
     pub fn all_work(&self) -> bool {
-        self.include.is_empty()
+        self.include.is_empty() && !self.none
     }
 
     /// The one include target of a single-scope goal.
@@ -172,6 +189,8 @@ pub struct ScopeView {
     pub include: Vec<TargetView>,
     pub exclude: Vec<TargetView>,
     pub all_work: bool,
+    /// Empty Counts: the scope counts nothing.
+    pub none: bool,
     /// The include entries lie in more than one project: report and
     /// checkpoint lists show the goal under each of them.
     pub shared: bool,
@@ -370,6 +389,9 @@ pub struct GoalView {
     pub scope_label: Option<String>,
     /// The scope in force for the viewed period.
     pub scope: ScopeView,
+    /// The goal's current Counts are empty (a project removal emptied them):
+    /// it counts nothing until it is given Counts again.
+    pub needs_counts: bool,
     pub progress: Progress,
 }
 

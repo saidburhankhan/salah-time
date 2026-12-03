@@ -192,9 +192,55 @@ impl Store {
             .one(sql, [&target.id], |r| r.get::<_, Option<String>>(0))?
             .flatten())
     }
+
+    /// The projects stored on a horizon, `(project_id, position, added_on)`
+    /// in position order (soft-deleted projects included; readers filter).
+    pub fn horizon_project_ids(
+        &self,
+        horizon_id: &str,
+    ) -> Result<Vec<(String, i64, NaiveDate)>, Error> {
+        self.all(
+            "SELECT project_id, position, added_on FROM horizon_projects WHERE horizon_id=?1
+             ORDER BY position, project_id",
+            [horizon_id],
+            |r| Ok((r.get(0)?, r.get(1)?, codec::get_day(r, "added_on")?)),
+        )
+    }
 }
 
 impl WriteTx<'_> {
+    /// Adds a project at the end of a horizon's list; false when it is
+    /// already there.
+    pub fn add_horizon_project(
+        &self,
+        horizon_id: &str,
+        project_id: &str,
+        added_on: NaiveDate,
+    ) -> Result<bool, Error> {
+        if self
+            .horizon_project_ids(horizon_id)?
+            .iter()
+            .any(|(p, _, _)| p == project_id)
+        {
+            return Ok(false);
+        }
+        self.execute(
+            "INSERT INTO horizon_projects (horizon_id, project_id, position, added_on)
+             VALUES (?1, ?2, (SELECT COALESCE(MAX(position) + 1, 0) FROM horizon_projects
+                              WHERE horizon_id=?1), ?3)",
+            params![horizon_id, project_id, codec::day(added_on)],
+        )?;
+        Ok(true)
+    }
+
+    /// Takes a project off a horizon's list.
+    pub fn remove_horizon_project(&self, horizon_id: &str, project_id: &str) -> Result<(), Error> {
+        self.execute(
+            "DELETE FROM horizon_projects WHERE horizon_id=?1 AND project_id=?2",
+            params![horizon_id, project_id],
+        )
+    }
+
     /// Inserts or updates a checkpoint review with its decisions and sets its
     /// version.
     pub fn put_checkpoint_review(&self, r: &mut CheckpointReview) -> Result<(), Error> {

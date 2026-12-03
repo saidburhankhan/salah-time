@@ -778,6 +778,7 @@ fn goal_scopes_are_added_edited_and_listed_by_label() {
             "week",
             "--target",
             "600",
+            "--all-work",
             "--exclude",
             "Work",
             "--exclude",
@@ -845,6 +846,7 @@ fn goals_are_added_listed_edited_ended_and_removed() {
             "day",
             "--target",
             "60",
+            "--all-work",
             "--json",
         ],
     );
@@ -905,6 +907,7 @@ fn goals_are_added_listed_edited_ended_and_removed() {
             "week",
             "--target",
             "5",
+            "--all-work",
             "--json",
         ],
     );

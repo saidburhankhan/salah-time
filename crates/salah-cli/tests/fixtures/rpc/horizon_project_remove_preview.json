@@ -1,0 +1,115 @@
+{
+  "id": 23,
+  "jsonrpc": "2.0",
+  "result": {
+    "goals": [
+      {
+        "ceiling": null,
+        "created_at": "2031-05-14T04:30:00Z",
+        "deleted_at": null,
+        "direction": "at_least",
+        "ends_on": null,
+        "epic_id": null,
+        "floor": null,
+        "horizon_id": "<id:1>",
+        "horizon_name": "Spiritual",
+        "id": "<id:2>",
+        "item_id": null,
+        "kind": null,
+        "metric_id": null,
+        "needs_counts": false,
+        "paused": false,
+        "paused_project": null,
+        "period": "day",
+        "position": 0,
+        "progress": {
+          "from": "2031-05-14",
+          "state": "red",
+          "to": "2031-05-14",
+          "value": 40.0
+        },
+        "project_id": null,
+        "scope": {
+          "all_work": false,
+          "exclude": [],
+          "include": [
+            {
+              "id": "<id:3>",
+              "kind": "project",
+              "label": "Literature",
+              "project_id": "<id:3>"
+            },
+            {
+              "id": "<id:4>",
+              "kind": "project",
+              "label": "Quran",
+              "project_id": "<id:4>"
+            }
+          ],
+          "none": false,
+          "shared": true
+        },
+        "scope_label": "Literature + Quran",
+        "starts_on": "2031-05-14",
+        "target": 60.0,
+        "updated_at": "2031-05-14T04:30:00Z",
+        "version": 1
+      },
+      {
+        "ceiling": null,
+        "created_at": "2031-05-14T04:30:00Z",
+        "deleted_at": null,
+        "direction": "at_least",
+        "ends_on": null,
+        "epic_id": "<id:5>",
+        "floor": null,
+        "horizon_id": "<id:1>",
+        "horizon_name": "Spiritual",
+        "id": "<id:6>",
+        "item_id": null,
+        "kind": null,
+        "metric_id": null,
+        "needs_counts": false,
+        "paused": false,
+        "paused_project": null,
+        "period": "month",
+        "position": 2,
+        "progress": {
+          "from": "2031-05-01",
+          "state": "red",
+          "to": "2031-05-31",
+          "value": 0.0
+        },
+        "project_id": null,
+        "scope": {
+          "all_work": false,
+          "exclude": [],
+          "include": [
+            {
+              "id": "<id:5>",
+              "kind": "epic",
+              "label": "Novels",
+              "project_id": "<id:3>"
+            }
+          ],
+          "none": false,
+          "shared": false
+        },
+        "scope_label": "Novels",
+        "starts_on": "2031-05-01",
+        "target": 600.0,
+        "updated_at": "2031-05-14T04:30:00Z",
+        "version": 1
+      }
+    ],
+    "horizon_id": "<id:1>",
+    "left_empty": [
+      "<id:6>"
+    ],
+    "project": {
+      "color": "#4c8bf5",
+      "id": "<id:3>",
+      "name": "Literature"
+    }
+  }
+}

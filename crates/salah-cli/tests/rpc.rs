@@ -146,14 +146,24 @@ impl Session {
 
     /// Sends one request and returns the whole response object. A `goal.add`
     /// without `horizon_id` goes to the harness's default open-ended horizon
-    /// "Goals" (Day 1 = 2000-01-01), created once by a fixed `op_id`.
+    /// "Goals" (Day 1 = 2000-01-01), created once by a fixed `op_id`. A
+    /// `goal.add` naming no Counts at all (no include, shorthand or
+    /// `all_work`) is sent as `all_work: true`, as these tests meant before
+    /// Counts defaulted to the horizon's projects.
     fn request(&mut self, method: &str, mut params: Value) -> Value {
         if method == "goal.add"
             && let Some(map) = params.as_object_mut()
-            && !map.contains_key("horizon_id")
         {
-            let horizon = self.default_horizon();
-            params["horizon_id"] = json!(horizon);
+            if !["include", "project_id", "epic_id", "item_id", "all_work"]
+                .iter()
+                .any(|k| map.contains_key(*k))
+            {
+                map.insert("all_work".into(), json!(true));
+            }
+            if !map.contains_key("horizon_id") {
+                let horizon = self.default_horizon();
+                params["horizon_id"] = json!(horizon);
+            }
         }
         self.send(method, params)
     }
@@ -661,3 +671,6 @@ mod horizon_review;
 
 #[path = "rpc/goal_scopes.rs"]
 mod goal_scopes;
+
+#[path = "rpc/horizon_projects.rs"]
+mod horizon_projects;

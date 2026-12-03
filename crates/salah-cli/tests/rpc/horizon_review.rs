@@ -284,6 +284,19 @@ fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
     assert_eq!(decided[0]["goal_id"], career_goal.as_str());
     assert_eq!(decided[0]["target"], 90.0);
     let next = good(&mut rpc, "horizon.get", json!({"id":successor}));
+    // The successor starts with the same project list, in the same order,
+    // even for a project whose goal was ended rather than copied.
+    let names = |h: &Value| -> Vec<String> {
+        h["horizon"]["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let old = good(&mut rpc, "horizon.get", json!({"id":career_h}));
+    assert_eq!(names(&next), names(&old));
+    assert_eq!(names(&next), ["Career", "Health"]);
     let copies: Vec<_> = next["goals"]
         .as_array()
         .unwrap()

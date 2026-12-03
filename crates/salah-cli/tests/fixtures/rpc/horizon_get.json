@@ -44,6 +44,7 @@
         "item_id": null,
         "kind": "growth",
         "metric_id": null,
+        "needs_counts": false,
         "paused": false,
         "paused_project": null,
         "period": "day",
@@ -66,6 +67,7 @@
               "project_id": "<id:3>"
             }
           ],
+          "none": false,
           "shared": false
         },
         "scope_label": "Quran",
@@ -103,6 +105,7 @@
           "color": "#4c8bf5",
           "id": "<id:3>",
           "name": "Quran",
+          "position": 0,
           "via_goal_ids": [
             "<id:2>"
           ]
@@ -111,7 +114,7 @@
       "start_day": "2031-05-01",
       "starts_in": null,
       "updated_at": "2031-05-14T04:30:00Z",
-      "version": 2
+      "version": 3
     }
   }
 }

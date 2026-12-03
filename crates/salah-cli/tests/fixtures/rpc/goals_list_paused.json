@@ -16,6 +16,7 @@
       "item_id": null,
       "kind": null,
       "metric_id": null,
+      "needs_counts": false,
       "paused": true,
       "paused_project": {
         "id": "<id:1>",
@@ -41,6 +42,7 @@
             "project_id": "<id:1>"
           }
         ],
+        "none": false,
         "shared": false
       },
       "scope_label": "Study",
@@ -63,6 +65,7 @@
       "item_id": null,
       "kind": null,
       "metric_id": null,
+      "needs_counts": false,
       "paused": true,
       "paused_project": {
         "id": "<id:1>",
@@ -88,6 +91,7 @@
             "project_id": "<id:1>"
           }
         ],
+        "none": false,
         "shared": false
       },
       "scope_label": "Course",
@@ -110,6 +114,7 @@
       "item_id": "<id:3>",
       "kind": null,
       "metric_id": null,
+      "needs_counts": false,
       "paused": true,
       "paused_project": {
         "id": "<id:1>",
@@ -135,6 +140,7 @@
             "project_id": "<id:1>"
           }
         ],
+        "none": false,
         "shared": false
       },
       "scope_label": "Daily",
@@ -157,6 +163,7 @@
       "item_id": null,
       "kind": null,
       "metric_id": null,
+      "needs_counts": false,
       "paused": false,
       "paused_project": null,
       "period": "week",
@@ -172,6 +179,7 @@
         "all_work": true,
         "exclude": [],
         "include": [],
+        "none": false,
         "shared": false
       },
       "scope_label": null,
