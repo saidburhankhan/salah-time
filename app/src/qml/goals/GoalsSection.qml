@@ -17,24 +17,18 @@ ColumnLayout {
     property string scopeKind: "project"
     property string scopeId: ""
     property var taskMetrics: null
-    // Goals that count this scope among their include entries (shared goals
-    // too); a row without scope lists falls back to its single scope id.
+    // Goals that count this scope among their include entries (shared goals too).
     readonly property string entryKind: scopeKind === "item" ? "routine" : scopeKind
     readonly property var rows: (backend.goals || []).filter(function(goal) {
-        if (scopeId === "")
-            return false
-        if (goal.scope)
-            return GoalText.scopeList(goal.scope, "include").some(function(entry) {
-                return String(entry.kind) === entryKind && String(entry.id) === scopeId
-            })
-        var owner = scopeKind === "item" ? goal.item_id : scopeKind === "epic" ? goal.epic_id : goal.project_id
-        return String(owner || "") === scopeId
+        return scopeId !== "" && GoalText.scopeList(goal.scope, "include").some(function(entry) {
+            return String(entry.kind) === entryKind && String(entry.id) === scopeId
+        })
     })
     // A goal counting more than this scope names what it counts.
     function rowScopeText(goal) {
         var include = GoalText.scopeList(goal.scope, "include")
         var alone = include.length === 1 && GoalText.scopeList(goal.scope, "exclude").length === 0
-        return !goal.scope || alone ? "" : GoalText.scopeText(goal)
+        return alone ? "" : String(goal.counts_text || "")
     }
     spacing: 8
 

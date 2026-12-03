@@ -100,11 +100,12 @@ class Backend : public QObject {
     // green, over, none}, streak}; loaded by loadHorizonCards().
     Q_PROPERTY(QVariantList horizonCards READ horizonCards NOTIFY horizonCardsChanged)
     // report.series of the open horizon report (loadHorizonSeries), with
-    // the request under "_request": {horizon_id, from, to, interval}.
+    // the request under "_request": {horizon_id, range, anchor, from, to,
+    // show_by} ("" for a param not sent).
     Q_PROPERTY(QVariantMap horizonSeries READ horizonSeries NOTIFY horizonSeriesChanged)
     // report.series of the report page's selected bar (loadHorizonBucket:
     // its days by day, with its hours and, for one day, its sessions), with
-    // "_request" as above; empty when nothing is selected.
+    // "_request" {horizon_id, from, to, interval}; empty when nothing is selected.
     Q_PROPERTY(QVariantMap horizonBucket READ horizonBucket NOTIFY horizonBucketChanged)
     // The Horizons page's 14-day hours chart: report.series by day of the
     // selected horizon (loadHorizonRecent), with "_request" as above.
@@ -349,8 +350,11 @@ public:
     // loadHorizonReport takes a kind ("day") and its period (YYYY-MM-DD, or
     // "" for today); loadHorizonReports reloads it at its period.
     // loadHorizonCards reads report.horizons with the ended ones;
-    // loadHorizonSeries reads report.series for one horizon, from..to
-    // (YYYY-MM-DD) by "day", "week" or "month", at most 36600 days (anything malformed sends nothing).
+    // loadHorizonSeries reads report.series for one horizon's range kind
+    // ("day", "week", "month", "block", "all", "custom"), with an anchor day
+    // (not for all / custom), a custom from and to (both or neither) and a
+    // show_by ("hour", "day", "week", "month"); "" leaves a param out and the
+    // server resolves the rest (anything malformed sends nothing).
     // saveCheckpointReview sends one
     // checkpoint.review for a horizon's due checkpoint: {horizon_id,
     // checkpoint, decisions: [{goal_id, decision, note?, floor?, target?,
@@ -361,8 +365,9 @@ public:
     Q_INVOKABLE void loadHorizonReports();
     Q_INVOKABLE void loadHorizonReport(const QString &kind, const QString &period = {});
     Q_INVOKABLE void loadHorizonCards();
-    Q_INVOKABLE void loadHorizonSeries(const QString &horizonId, const QString &from, const QString &to,
-                                       const QString &interval);
+    Q_INVOKABLE void loadHorizonSeries(const QString &horizonId, const QString &range, const QString &anchor = {},
+                                       const QString &from = {}, const QString &to = {},
+                                       const QString &showBy = {});
     Q_INVOKABLE void loadHorizonBucket(const QString &horizonId, const QString &from, const QString &to);
     Q_INVOKABLE void clearHorizonBucket();
     Q_INVOKABLE void loadCheckpointPending();

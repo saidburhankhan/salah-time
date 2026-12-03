@@ -64,6 +64,8 @@ Pane {
             objectName: "horizonEditForm_" + editor.horizonId
             win: editor.win
             horizon: editor.horizon
+            // While the goal form is open its Add goal is the one primary.
+            savePrimary: !editor.adding
             onDone: editor.done()
             headerActions: [
                 AppButton {
@@ -252,7 +254,7 @@ Pane {
         GoalRow {
             win: editor.win
             goal: entry.modelData
-            scopeText: GoalText.countsText(entry.modelData)
+            scopeText: String(entry.modelData.counts_text || "")
             horizonProjects: editor.projectIds
             historyEnabled: true
             historyOpen: backend.goalHistoryId === String(entry.modelData.id)

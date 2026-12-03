@@ -117,26 +117,36 @@ void Backend::loadHorizonCards() {
     });
 }
 
-void Backend::loadHorizonSeries(const QString &horizonId, const QString &from, const QString &to,
-                                const QString &interval) {
-    const QDate first = QDate::fromString(from.trimmed(), Qt::ISODate);
-    const QDate last = QDate::fromString(to.trimmed(), Qt::ISODate);
-    // report.series takes up to a century (a long horizon's All) by day,
-    // week or month.
-    if (horizonId.isEmpty() || !first.isValid() || !last.isValid() || last < first || first.daysTo(last) >= 36600
-        || (interval != QLatin1String("day") && interval != QLatin1String("week") && interval != QLatin1String("month")))
+void Backend::loadHorizonSeries(const QString &horizonId, const QString &range, const QString &anchor,
+                                const QString &from, const QString &to, const QString &showBy) {
+    static const QStringList ranges{QStringLiteral("day"),   QStringLiteral("week"), QStringLiteral("month"),
+                                    QStringLiteral("block"), QStringLiteral("all"),  QStringLiteral("custom")};
+    static const QStringList showBys{QStringLiteral("hour"), QStringLiteral("day"), QStringLiteral("week"),
+                                     QStringLiteral("month")};
+    const auto day = [](const QString &text) { return QDate::fromString(text.trimmed(), Qt::ISODate); };
+    const bool custom = range == QLatin1String("custom");
+    const bool anchored = !custom && range != QLatin1String("all");
+    // The server resolves and clips the range; this only refuses what it
+    // would reject as malformed.
+    if (horizonId.isEmpty() || !ranges.contains(range) || (!showBy.isEmpty() && !showBys.contains(showBy))
+        || (!anchor.isEmpty() && (!anchored || !day(anchor).isValid()))
+        || ((!from.isEmpty() || !to.isEmpty()) && (!custom || !day(from).isValid() || !day(to).isValid())))
         return;
-    m_seriesParams = QJsonObject{{QStringLiteral("horizon_id"), horizonId},
-                                 {QStringLiteral("from"), first.toString(Qt::ISODate)},
-                                 {QStringLiteral("to"), last.toString(Qt::ISODate)},
-                                 {QStringLiteral("interval"), interval}};
-    const QJsonObject params = m_seriesParams;
+    QJsonObject params{{QStringLiteral("horizon_id"), horizonId}, {QStringLiteral("range"), range}};
+    if (!anchor.isEmpty()) params.insert(QStringLiteral("anchor"), day(anchor).toString(Qt::ISODate));
+    if (!from.isEmpty()) params.insert(QStringLiteral("from"), day(from).toString(Qt::ISODate));
+    if (!to.isEmpty()) params.insert(QStringLiteral("to"), day(to).toString(Qt::ISODate));
+    if (!showBy.isEmpty()) params.insert(QStringLiteral("show_by"), showBy);
+    m_seriesParams = QJsonObject{{QStringLiteral("horizon_id"), horizonId}, {QStringLiteral("range"), range},
+                                 {QStringLiteral("anchor"), anchor}, {QStringLiteral("from"), from},
+                                 {QStringLiteral("to"), to}, {QStringLiteral("show_by"), showBy}};
+    const QVariantMap asked = m_seriesParams.toVariantMap();
     const quint64 request = ++m_seriesRequest;
-    m_client.rpcRead(QStringLiteral("report.series"), params, [this, request, params](const CoreClient::Result &result) {
+    m_client.rpcRead(QStringLiteral("report.series"), params, [this, request, asked](const CoreClient::Result &result) {
         if (request != m_seriesRequest) return;
         if (const auto *data = std::get_if<Dto::Json>(&result.value); result.ok && data) {
             m_horizonSeries = data->json.toVariantMap();
-            m_horizonSeries.insert(QStringLiteral("_request"), params.toVariantMap());
+            m_horizonSeries.insert(QStringLiteral("_request"), asked);
         } else {
             m_horizonSeries.clear();
             if (!result.ok && result.error.rpcCode != -32601 && !m_client.offline()) fail(result.error.message);
@@ -213,9 +223,11 @@ void Backend::refreshHorizonReports(const QStringList &scopes) {
     if (m_cardsLoaded) loadHorizonCards();
     if (!m_seriesParams.isEmpty())
         loadHorizonSeries(m_seriesParams.value(QStringLiteral("horizon_id")).toString(),
+                          m_seriesParams.value(QStringLiteral("range")).toString(),
+                          m_seriesParams.value(QStringLiteral("anchor")).toString(),
                           m_seriesParams.value(QStringLiteral("from")).toString(),
                           m_seriesParams.value(QStringLiteral("to")).toString(),
-                          m_seriesParams.value(QStringLiteral("interval")).toString());
+                          m_seriesParams.value(QStringLiteral("show_by")).toString());
     if (!m_bucketParams.isEmpty())
         loadHorizonBucket(m_bucketParams.value(QStringLiteral("horizon_id")).toString(),
                           m_bucketParams.value(QStringLiteral("from")).toString(),

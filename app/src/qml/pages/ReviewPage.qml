@@ -456,7 +456,7 @@ ScrollView {
                                     spacing: 12
                                     Label {
                                         Layout.fillWidth: true
-                                        text: GoalText.scopeText(weekGoal.modelData) + "  ·  "
+                                        text: String(weekGoal.modelData.counts_text || "") + "  ·  "
                                             + GoalText.metricName(page.win, weekGoal.modelData) + "  ·  "
                                             + GoalText.periodText(weekGoal.modelData, qsTr("Day"), qsTr("Week"), qsTr("Month"))
                                         textFormat: Text.PlainText
@@ -525,7 +525,7 @@ ScrollView {
                             Label {
                                 Layout.fillWidth: true
                                 text: (met.modelData.horizon_name ? String(met.modelData.horizon_name) + "  ·  " : "")
-                                    + GoalText.scopeText(met.modelData) + "  ·  " + GoalText.metricName(page.win, met.modelData)
+                                    + String(met.modelData.counts_text || "") + "  ·  " + GoalText.metricName(page.win, met.modelData)
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 color: page.win.text

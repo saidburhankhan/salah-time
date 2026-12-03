@@ -11,24 +11,20 @@ const logic = {}
 const filename = path.join(__dirname, "..", "GoalLogic.js")
 vm.runInNewContext(fs.readFileSync(filename, "utf8").replace(/^\.pragma library\s*/, ""), logic, { filename })
 
-const strings = { allWork: "All work", task: "Task", epic: "Epic", project: "Project",
-  none: "—", sumOverflow: "Total too large", minuteUnit: "min" }
+const strings = { none: "—", sumOverflow: "Total too large", minuteUnit: "min" }
 function fixture(name) {
   const dir = path.join(__dirname, "../../../crates/salah-cli/tests/fixtures/rpc")
   return JSON.parse(fs.readFileSync(path.join(dir, name + ".json"), "utf8")).result
 }
 const status = fixture("status_goals")
 const ctx = {
-  projects: [{ id: "<id:3>", name: "Study" }],
-  epics: [{ id: "<id:4>", name: "Thesis" }],
-  items: status.planner.items,
   metrics: [{ id: "focus", name: "Focus", unit: "" }, { id: "distractions", name: "Distractions", unit: "times" }, { id: "pages", name: "Pages", unit: "pages" }],
   strings
 }
 
 function goal(extra) {
   return Object.assign({ id: "g", period: "day", direction: "at_least", target: 60, metric_id: null,
-    project_id: null, epic_id: null, item_id: null, progress: { value: 30, state: "red" } }, extra)
+    counts_text: "All work", progress: { value: 30, state: "red" } }, extra)
 }
 
 test("fixture: today's goals first, then week, at most 3 with +N", () => {
@@ -38,8 +34,8 @@ test("fixture: today's goals first, then week, at most 3 with +N", () => {
   assert.equal(out.chips.map(c => c.period).join(),"day,day,day")
   assert.equal(out.chips[0].label, "All work")
   assert.equal(out.chips[0].amount, "62 / 60 min")
-  assert.equal(out.chips[1].label, "Study")
-  assert.equal(out.chips[2].label, "Read")
+  assert.equal(out.chips[1].label, "Counts: Study")
+  assert.equal(out.chips[2].label, "Counts: Read")
   assert.ok(out.chips.every(c => c.state === "green" && c.tint === "#6c9a64" && c.fraction === 1))
 })
 
@@ -47,12 +43,12 @@ test("fixture: week goals, metric names, at_most unmet", () => {
   const out = logic.goalChips(status.goals, ctx, 10)
   assert.equal(out.more, 0)
   const byId = Object.fromEntries(out.chips.map(c => [c.id, c]))
-  assert.equal(byId["<id:6>"].label, "Book")
+  assert.equal(byId["<id:6>"].label, "Counts: Book")
   assert.equal(byId["<id:9>"].label, "All work · Focus")
   assert.equal(byId["<id:9>"].amount, "4.4 / 4")
   assert.equal(byId["<id:9>"].fraction, 1)
   const most = byId["<id:10>"]
-  assert.equal(most.label, "Study · Distractions")
+  assert.equal(most.label, "Counts: Study · Distractions")
   assert.equal(most.amount, "4 / ≤ 3 times")
   assert.equal(most.state, "red")
   assert.equal(most.tint, "#b5574a")
@@ -97,10 +93,9 @@ test("a sum overflow gives a distinct message and keeps the target visible", () 
   assert.equal(out.chips[1].amount, "— / ≤ 3 times")
 })
 
-test("unmet progress fraction and unknown scope", () => {
-  const out = logic.goalChips([goal({ project_id: "gone" })], ctx)
+test("unmet progress fraction", () => {
+  const out = logic.goalChips([goal({})], ctx)
   assert.equal(out.chips[0].fraction, 0.5)
-  assert.equal(out.chips[0].label, "Project")
 })
 
 test("array-like input from QML is accepted", () => {
@@ -121,76 +116,25 @@ test("each state maps to its tint; paused, none and unknown states stay neutral"
   assert.deepEqual(Array.from(chips, c => c.tint), ["#b5574a", "#c49a45", "#6c9a64", "#6a8fb3", "", "", "", ""])
 })
 
-test("an unresolved scope falls back to a generic label", () => {
-  const empty = Object.assign({}, ctx, { items: [], epics: [], projects: [] })
-  const labels = logic.goalChips([goal({ item_id: "x" }), goal({ epic_id: "y" }), goal({ project_id: "z" })], empty)
-    .chips.map(chip => String(chip.label))
-  assert.deepEqual([...labels], ["Task", "Epic", "Project"])
-})
-
-test("fixture scope labels win over stale project, epic and task names", () => {
-  const stale = {
-    ...ctx,
-    projects: [{ id: "<id:3>", name: "Old project" }],
-    epics: [{ id: "<id:4>", name: "Old epic" }],
-    items: [{ id: "<id:7>", title: "Old task" }]
-  }
-  const { chips } = logic.goalChips(status.goals, stale, 10)
-  assert.deepEqual(Array.from(chips, chip => chip.label),
-    ["All work", "Study", "Read", "Book", "All work · Focus", "Study · Distractions"])
-})
-
 test("metric goals find the catalogue row by metrics.list id (custom metric name and unit)", () => {
   const chip = logic.goalChips([goal({ metric_id: "pages", target: 20, progress: { value: 12, state: "red" } })], ctx).chips[0]
   assert.equal(chip.label, "All work · Pages")
   assert.equal(chip.amount, "12 / 20 pages")
 })
 
-test("scope lists name the chip: includes joined with +, all work with exceptions", () => {
-  const entry = (kind, id, label) => ({ kind, id, label, project_id: id })
-  const shared = goal({ scope_label: "Literature + Quran", scope: { all_work: false, shared: true,
-    include: [entry("project", "q", "Quran"), entry("project", "l", "Literature")], exclude: [] } })
-  const except = goal({ scope_label: null, scope: { all_work: true, shared: false, include: [],
-    exclude: [entry("project", "w", "Work"), entry("project", "k", "KillingTime")] } })
-  const mixed = goal({ scope: { all_work: false, shared: false, include: [entry("project", "c", "Career")],
-    exclude: [entry("epic", "x", "Side quest")] } })
-  const plain = goal({ scope: { all_work: true, shared: false, include: [], exclude: [] } })
-  const labels = logic.goalChips([shared, except, mixed, plain], { ...ctx, strings: { ...strings, except: "except %1" } }, 10)
-    .chips.map(chip => chip.label)
-  assert.deepEqual([...labels], ["Quran + Literature", "All work except Work, KillingTime",
-    "Career except Side quest", "All work"])
-})
-
-test("a scope without its except string still reads, and a missing scope falls back to scope_label", () => {
-  const scoped = goal({ scope: { include: [], exclude: [{ kind: "project", id: "w", label: "Work" }] } })
-  assert.equal(logic.goalChips([scoped], ctx).chips[0].label, "All work except Work")
-  assert.equal(logic.goalChips([goal({ scope_label: "Quran + Literature" })], ctx).chips[0].label, "Quran + Literature")
-})
-
-test("the chip tooltip tells what each goal counts", () => {
-  const entry = (kind, id, label) => ({ kind, id, label, project_id: id })
-  const quran = goal({ scope: { include: [entry("project", "q", "Quran")], exclude: [] } })
-  const except = goal({ scope: { include: [], exclude: [entry("project", "w", "Work"), entry("project", "k", "KillingTime")] } })
-  const plain = goal({ scope: { include: [], exclude: [] } })
-  const legacy = goal({ scope_label: "Quran + Literature" })
-  const all = { ...ctx, strings: { ...strings, except: "except %1", counts: "Counts: %1" } }
-  const counts = logic.goalChips([quran, except, plain, legacy], all, 10).chips.map(chip => chip.counts)
-  assert.deepEqual([...counts], ["Counts: Quran", "All work except Work, KillingTime", "All work",
-    "Counts: Quran + Literature"])
-  // A metric goal's tooltip names its scope, not the metric.
-  const metric = goal({ metric_id: "pages", scope: { include: [entry("project", "q", "Quran")], exclude: [] } })
-  const chip = logic.goalChips([metric], all).chips[0]
-  assert.equal(chip.label, "Quran · Pages")
-  assert.equal(chip.counts, "Counts: Quran")
-  // Without the translated string the English default still reads.
-  assert.equal(logic.goalChips([quran], ctx).chips[0].counts, "Counts: Quran")
-})
-
-test("a goal with empty Counts counts nothing, never all work", () => {
-  const ctx = { strings: Object.assign({ counts: "Counts: %1", noCounts: "nothing yet (choose its Counts)" }, strings) }
-  const goal = { needs_counts: true, scope: { include: [], exclude: [], all_work: false, none: true, shared: false } }
-  assert.equal(logic.scopeLabel(goal, ctx), "nothing yet (choose its Counts)")
-  assert.equal(logic.countsText(goal, ctx), "Counts: nothing yet (choose its Counts)")
-  const all = { scope: { include: [], exclude: [], all_work: true, none: false, shared: false } }
-  assert.equal(logic.scopeLabel(all, ctx), "All work")
+test("the chip and its tooltip show the server's Counts text", () => {
+  const { chips } = logic.goalChips(status.goals, ctx, 10)
+  assert.deepEqual(Array.from(chips, chip => chip.counts),
+    ["All work", "Counts: Study", "Counts: Read", "Counts: Book", "All work", "Counts: Study"])
+  const except = goal({ counts_text: "All work except Work, KillingTime" })
+  assert.equal(logic.goalChips([except], ctx).chips[0].label, "All work except Work, KillingTime")
+  const empty = goal({ counts_text: "Nothing yet (choose its Counts)", needs_counts: true })
+  assert.equal(logic.goalChips([empty], ctx).chips[0].counts, "Nothing yet (choose its Counts)")
+  // A metric goal's tooltip names what it counts, not the metric.
+  const metric = logic.goalChips([goal({ metric_id: "pages", counts_text: "Counts: Quran" })], ctx).chips[0]
+  assert.equal(metric.label, "Counts: Quran · Pages")
+  assert.equal(metric.counts, "Counts: Quran")
+  // No Counts text: a metric goal reads as its metric, a minutes goal as nothing.
+  assert.equal(logic.goalChips([goal({ metric_id: "pages", counts_text: undefined })], ctx).chips[0].label, "Pages")
+  assert.equal(logic.goalChips([goal({ counts_text: null })], ctx).chips[0].label, "")
 })

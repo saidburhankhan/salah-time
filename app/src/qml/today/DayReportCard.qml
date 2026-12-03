@@ -104,7 +104,7 @@ ReportSection {
                         Label {
                             objectName: "todayDayGoalCounts"
                             Layout.fillWidth: true
-                            text: ReportText.scopeCountsText(goalRow.modelData)
+                            text: String(goalRow.modelData.counts_text || "")
                                 + (goalRow.modelData.kind ? "  ·  " + ReportText.kindText(goalRow.modelData.kind) : "")
                             textFormat: Text.PlainText
                             elide: Text.ElideRight

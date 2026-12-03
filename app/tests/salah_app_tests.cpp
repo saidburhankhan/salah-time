@@ -6832,6 +6832,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         scope["none"] = true;
         goal["scope"] = scope;
         goal["needs_counts"] = true;
+        goal["counts_text"] = "Nothing yet (choose its Counts)";
         return goal;
     }
     // A GoalView in Career season: what it counts, its id and when it ended.
@@ -6843,10 +6844,12 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         goal["horizon_name"] = "Career season";
         goal["kind"] = QJsonValue::Null;
         goal["ends_on"] = endsOn;
-        goal["project_id"] = QJsonValue::Null;
-        goal["scope_label"] = QJsonValue::Null;
         goal["scope"] = QJsonObject{{"include", include}, {"exclude", QJsonArray{}}, {"all_work", include.isEmpty()},
                                     {"shared", include.size() > 1}};
+        // The server's Counts text for that scope.
+        QStringList labels;
+        for (const QJsonValue &entry : include) labels << entry.toObject().value("label").toString();
+        goal["counts_text"] = labels.isEmpty() ? QString("All work") : "Counts: " + labels.join(" + ");
         return goal;
     }
     static QStringList shownTexts(QQuickWindow *window) {
@@ -7072,7 +7075,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QVERIFY(firstShown(window, "horizonGoalNeedsCounts_cg3"));   // empty Counts are flagged
         QVERIFY(!firstShown(window, "horizonGoalNeedsCounts_cg1"));
         QCOMPARE(findChildShown(firstShown(window, "goalMeter_cg3"), "goalMeterTitle")->property("text").toString(),
-                 QString("Counts: nothing yet: choose its Counts"));
+                 QString("Nothing yet (choose its Counts)"));
         QVERIFY(QMetaObject::invokeMethod(root.data(), "showPage", Q_ARG(QVariant, QVariant("today"))));
         QVERIFY(QMetaObject::invokeMethod(root.data(), "showPage", Q_ARG(QVariant, QVariant("horizons"))));
         QTRY_VERIFY(firstShown(window, "horizonDetail_h2"));
@@ -7255,9 +7258,10 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QCOMPARE(requestCount(daemon, "horizon.project_remove"), 3);
         QCOMPARE(firstShown(window, "horizonProjectRemoveDialog_h2Confirm")->property("role").toString(), QString("destructive"));
         QVERIFY(hasVisualText(window, "Take Study off Career season?"));
-        QVERIFY(std::any_of(shownTexts(window).cbegin(), shownTexts(window).cend(), [](const QString &text) {
-            return text.startsWith("1 goal counts it: “Quran + Study” (day).")
-                && text.contains("“Quran + Study” (day) is left with no Counts: it counts nothing until you choose its Counts.");
+        const QStringList removeTexts = shownTexts(window);
+        QVERIFY(std::any_of(removeTexts.cbegin(), removeTexts.cend(), [](const QString &text) {
+            return text.startsWith("1 goal counts it: “Counts: Quran + Study” (day).")
+                && text.contains("“Counts: Quran + Study” (day) is left with no Counts: it counts nothing until you choose its Counts.");
         }));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonProjectRemoveDialog_h2Cancel"), "clicked"));
         QTRY_VERIFY(!firstShown(window, "horizonProjectRemoveDialog_h2Confirm"));
@@ -7276,6 +7280,11 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QTRY_VERIFY(firstShown(window, "horizonGoalForm_h2"));
         QObject *goalForm = firstShown(window, "horizonGoalForm_h2");
         QCOMPARE(goalForm->property("horizonId").toString(), QString("h2"));
+        // One accent button in the nested form: Add goal is the primary,
+        // Save horizon goes neutral until the goal form closes.
+        QCOMPARE(shownWithRole(firstShown(window, "horizonEditor_h2"), "primary"), 1);
+        QCOMPARE(findChildShown(goalForm, "goalAddButton")->property("role").toString(), QString("primary"));
+        QCOMPARE(findChildShown(firstShown(window, "horizonEditor_h2"), "horizonFormSave")->property("role").toString(), QString("neutral"));
         QTRY_VERIFY(findChildShown(goalForm, "goalScopeOption_include_quran"));
         QVERIFY(findChildShown(goalForm, "goalScopeOption_include_quran")->property("selected").toBool());
         QVERIFY(findChildShown(goalForm, "goalScopeOption_include_study")->property("selected").toBool());
@@ -7301,6 +7310,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QVERIFY(!params.contains("all_work"));
         QCOMPARE(params.value("exclude").toArray(), QJsonArray{});
         QTRY_VERIFY(!firstShown(window, "horizonGoalForm_h2"));   // accepted: the form closes
+        QCOMPARE(findChildShown(firstShown(window, "horizonEditor_h2"), "horizonFormSave")->property("role").toString(), QString("primary"));
         // Edit a goal's kind alone: no tier is sent.
         QVERIFY(QMetaObject::invokeMethod(findChildShown(firstShown(window, "goalRow_cg1"), "goalEditButton"), "clicked"));
         QTRY_VERIFY(findChildShown(firstShown(window, "goalRow_cg1"), "goalRowKind_limit"));
@@ -7414,7 +7424,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
             dayReport["horizons"] = horizons;
         }
         const QJsonArray cards = rpcFixture("report_horizons").value("result").toArray();
-        const QJsonObject series = rpcFixture("report_series").value("result").toObject();
+        const QJsonObject series = rpcFixture("report_series_range").value("result").toObject();
         // A range with nothing in it: every section says so in one line.
         QJsonObject emptySeries = series;
         for (const char *key : {"goals", "days", "tests", "checkpoints"}) emptySeries[key] = QJsonArray{};
@@ -7440,6 +7450,89 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
             QJsonObject{{"id", "s-log"}, {"start", QJsonValue::Null}, {"minutes", 120}, {"note", QJsonValue::Null},
                         {"project", QJsonObject{{"id", "q"}, {"name", "Quran"}, {"color", "#4c8bf5"}}},
                         {"item", QJsonValue::Null}, {"epic_name", QJsonValue::Null}}};
+        // The fake server resolves a range as the real one would for this
+        // horizon (Day 1 2031-05-01, today 2031-05-14, 100-day blocks): the
+        // app only draws what it sends back.
+        const auto span = [](const QString &from, const QString &to) -> QJsonValue {
+            return from.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(QJsonObject{{"from", from}, {"to", to}});
+        };
+        const auto seriesFor = [&](const QJsonObject &asked) -> QJsonObject {
+            const QString kind = asked.value("range").toString();
+            const QString anchor = asked.value("anchor").toString();
+            const QString showBy = asked.value("show_by").toString();
+            if (!asked.contains("range")) {   // a selected bar's raw day read
+                return asked.value("from") == asked.value("to") ? daySeries : series;
+            }
+            QJsonObject out = series;
+            QJsonObject range{{"kind", kind}, {"show_by", showBy}};
+            if (kind == "day") {
+                const QString day = anchor.isEmpty() ? "2031-05-14" : anchor;
+                out = daySeries;
+                range = QJsonObject{{"kind", kind}, {"from", day}, {"to", day}, {"label", "Day " + day},
+                                    {"prev", day == "2031-05-01" ? QJsonValue(QJsonValue::Null) : span("2031-05-13", "2031-05-13")},
+                                    {"next", day == "2031-05-14" ? QJsonValue(QJsonValue::Null) : span("2031-05-14", "2031-05-14")},
+                                    {"show_by", "hour"}, {"allowed_show_by", QJsonArray{"hour"}}};
+            } else if (kind == "week") {
+                if (anchor == "2031-05-05") {
+                    out = emptySeries;
+                    range = QJsonObject{{"kind", kind}, {"from", "2031-05-05"}, {"to", "2031-05-11"}, {"label", "5–11 May 2031"},
+                                        {"prev", span("2031-05-01", "2031-05-04")}, {"next", span("2031-05-12", "2031-05-18")},
+                                        {"show_by", "day"}, {"allowed_show_by", QJsonArray{"day"}}};
+                } else {
+                    range = series.value("range").toObject();
+                }
+            } else if (kind == "month") {
+                const QString by = showBy.isEmpty() ? "day" : showBy;
+                range = QJsonObject{{"kind", kind}, {"from", "2031-05-01"}, {"to", "2031-05-31"}, {"label", "May 2031"},
+                                    {"prev", QJsonValue::Null}, {"next", QJsonValue::Null},
+                                    {"show_by", by}, {"allowed_show_by", QJsonArray{"day", "week"}}};
+                if (by == "week") {
+                    // The server's week buckets: labels and partial marks as sent.
+                    QJsonArray weeks;
+                    for (const auto &[from, to, label, partial] : std::vector<std::tuple<QString, QString, QString, bool>>{
+                             {"2031-05-01", "2031-05-04", "1–4 May", true}, {"2031-05-05", "2031-05-11", "5–11 May", false},
+                             {"2031-05-12", "2031-05-18", "12–18 May", false}, {"2031-05-19", "2031-05-25", "19–25 May", false},
+                             {"2031-05-26", "2031-05-31", "26–31 May", true}}) {
+                        const bool future = from > "2031-05-14";
+                        weeks.append(QJsonObject{{"from", from}, {"to", to}, {"label", label}, {"partial", partial},
+                                                 {"minutes", future ? QJsonValue(QJsonValue::Null) : QJsonValue(70)},
+                                                 {"colour", future ? QJsonValue(QJsonValue::Null) : QJsonValue("yellow")},
+                                                 {"over", false}, {"floor", 105}, {"target", 420}});
+                    }
+                    out["periods"] = weeks;
+                    out["interval"] = "week";
+                    // The day goal summed per week, its state from the server.
+                    QJsonArray buckets = out.value("goal_buckets").toArray();
+                    QJsonObject dayBuckets = buckets.at(0).toObject();
+                    dayBuckets["points"] = QJsonArray{
+                        QJsonObject{{"from", "2031-05-12"}, {"to", "2031-05-18"}, {"value", 210}, {"target", 420},
+                                    {"floor", 105}, {"ceiling", 1050}, {"state", "yellow"}},
+                        QJsonObject{{"from", "2031-05-19"}, {"to", "2031-05-25"}, {"value", QJsonValue::Null},
+                                    {"target", 420}, {"floor", 105}, {"ceiling", 1050}, {"state", QJsonValue::Null}}};
+                    dayBuckets["label"] = "Counts: Quran (as sent)";
+                    buckets[0] = dayBuckets;
+                    out["goal_buckets"] = buckets;
+                }
+            } else if (kind == "block") {
+                const QString by = showBy.isEmpty() ? "week" : showBy;
+                range = QJsonObject{{"kind", kind}, {"from", "2031-05-01"}, {"to", "2031-08-08"}, {"label", "Block 1: 1 May–8 Aug 2031"},
+                                    {"prev", QJsonValue::Null}, {"next", QJsonValue::Null},
+                                    {"show_by", by}, {"allowed_show_by", QJsonArray{"day", "week", "month"}}};
+            } else if (kind == "all") {
+                range = QJsonObject{{"kind", kind}, {"from", "2031-05-01"}, {"to", "2031-05-14"}, {"label", "1–14 May 2031"},
+                                    {"prev", QJsonValue::Null}, {"next", QJsonValue::Null},
+                                    {"show_by", "day"}, {"allowed_show_by", QJsonArray{"day", "week", "month"}}};
+            } else if (kind == "custom") {
+                const QString from = asked.value("from").toString("2031-05-01");
+                const QString to = asked.value("to").toString("2031-05-14");
+                range = QJsonObject{{"kind", kind}, {"from", from}, {"to", to}, {"label", from + " to " + to},
+                                    {"prev", from == "2031-05-01" ? QJsonValue(QJsonValue::Null) : span("2031-05-01", "2031-05-04")},
+                                    {"next", to == "2031-05-14" ? QJsonValue(QJsonValue::Null) : span("2031-05-11", "2031-05-14")},
+                                    {"show_by", "day"}, {"allowed_show_by", QJsonArray{"day", "week", "month"}}};
+            }
+            out["range"] = range;
+            return out;
+        };
         const QJsonArray reviews = rpcFixture("checkpoint_reviews").value("result").toArray();
         const QJsonObject saved = rpcFixture("checkpoint_review").value("result").toObject();
         const auto tracking = trackingHandler(state);
@@ -7451,10 +7544,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
                 if (asked.contains("day")) day["day"] = asked.value("day");
                 server->respond(socket, request, day);
             } else if (method == "report.horizons") server->respond(socket, request, cards);
-            else if (method == "report.series") {
-                if (asked.value("from") == asked.value("to")) server->respond(socket, request, daySeries);
-                else server->respond(socket, request, asked.value("from").toString() == "2031-05-05" ? emptySeries : series);
-            }
+            else if (method == "report.series") server->respond(socket, request, seriesFor(asked));
             else if (method == "checkpoint.pending") server->respond(socket, request, pending);
             else if (method == "checkpoint.reviews") server->respond(socket, request, reviews);
             else if (method == "checkpoint.review" || method == "checkpoint.edit" || method == "checkpoint.remove")
@@ -7487,21 +7577,26 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         // One horizon's series; anything malformed sends nothing.
         const QString quranId = cards.at(1).toObject().value("horizon").toObject().value("id").toString();
         const QString oldId = cards.at(0).toObject().value("horizon").toObject().value("id").toString();
-        backend.loadHorizonSeries(quranId, "2031-05-12", "2031-05-18", "day");
+        backend.loadHorizonSeries(quranId, "week");
         QTRY_COMPARE(backend.horizonSeries().value("minutes").toInt(), 210);
         QCOMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                 (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-12"}, {"to", "2031-05-18"}, {"interval", "day"}}));
-        // By month, and longer than two years (a long horizon's All).
-        backend.loadHorizonSeries(quranId, "2031-05-12", "2031-05-18", "month");
-        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject().value("interval").toString(), QString("month"));
-        backend.loadHorizonSeries(quranId, "2031-01-01", "2033-01-01", "month");
-        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject().value("to").toString(), QString("2033-01-01"));
+                 (QJsonObject{{"horizon_id", quranId}, {"range", "week"}}));
+        QCOMPARE(backend.horizonSeries().value("_request").toMap().value("range").toString(), QString("week"));
+        // An anchor and a Show by; a custom from and to.
+        backend.loadHorizonSeries(quranId, "month", "2031-05-12", "", "", "week");
+        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "month"}, {"anchor", "2031-05-12"}, {"show_by", "week"}}));
+        backend.loadHorizonSeries(quranId, "custom", "", "2031-01-01", "2033-01-01");
+        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "custom"}, {"from", "2031-01-01"}, {"to", "2033-01-01"}}));
         const int seriesCount = requestCount(daemon, "report.series");
-        backend.loadHorizonSeries(quranId, "2031-05-12", "2031-05-18", "year");
-        backend.loadHorizonSeries(quranId, "2031-05-18", "2031-05-12", "day");
-        backend.loadHorizonSeries(quranId, "2031-5-12", "2031-05-18", "week");
-        backend.loadHorizonSeries(quranId, "1900-01-01", "2031-01-01", "month");
-        backend.loadHorizonSeries("", "2031-05-12", "2031-05-18", "day");
+        backend.loadHorizonSeries(quranId, "year");
+        backend.loadHorizonSeries(quranId, "week", "2031-5-12");
+        backend.loadHorizonSeries(quranId, "all", "2031-05-12");
+        backend.loadHorizonSeries(quranId, "week", "", "2031-05-12", "2031-05-18");
+        backend.loadHorizonSeries(quranId, "custom", "", "2031-05-12", "");
+        backend.loadHorizonSeries(quranId, "week", "", "", "", "year");
+        backend.loadHorizonSeries("", "week");
         QCOMPARE(requestCount(daemon, "report.series"), seriesCount);
 
         backend.loadCheckpointPending();
@@ -7688,18 +7783,14 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
             QCOMPARE(current->property("role").toString(), QString("neutral"));
         QCOMPARE(shownWithRole(firstShown(window, "horizonReportView"), "primary"), 0);
         QObject *view = firstShown(window, "horizonReportView");
-        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject().value("horizon_id").toString(), quranId);
-        // (the backend checks above last asked by month)
-        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject().value("interval").toString(), QString("day"));
-        QJsonObject sent = lastRequest(daemon, "report.series").value("params").toObject();
-        QDate from = QDate::fromString(sent.value("from").toString(), Qt::ISODate);
-        QCOMPARE(from.dayOfWeek(), 1);
-        QCOMPARE(QDate::fromString(sent.value("to").toString(), Qt::ISODate), from.addDays(6));
-        // The fixture's week: every section with data.
-        view->setProperty("anchor", "2031-05-12");
+        // The page sends the range kind only; the server resolves the week.
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-12"}, {"to", "2031-05-18"}, {"interval", "day"}}));
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "week"}}));
         QTRY_VERIFY(firstShown(window, "horizonHoursChart"));
+        // Its label, previous / next (null: disabled) and Show by come from the answer.
+        QCOMPARE(firstShown(window, "horizonReportPeriod")->property("text").toString(), QString("12–18 May 2031"));
+        QVERIFY(firstShown(window, "horizonReportPrev")->property("enabled").toBool());
+        QVERIFY(!firstShown(window, "horizonReportNext")->property("enabled").toBool());
         QVERIFY(firstShown(window, "horizonStrip"));
         QVERIFY(firstShown(window, "horizonHourChart"));
         // Line charts only (item 14): no bar chart anywhere in the report.
@@ -7724,6 +7815,14 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
                 if (p.value("floor").isDouble()) QCOMPARE(floors.at(i).toDouble(), p.value("floor").toDouble());
             }
             QVERIFY(std::any_of(periodRows.cbegin(), periodRows.cend(), [](const QJsonValue &p) { return !p.toObject().value("colour").toString().isEmpty(); }));
+            // Bars carry the server's labels; a future bar (null minutes) has no dot value.
+            const QVariantList points = hoursChart->property("series").toMap().value("points").toList();
+            QVERIFY(points.at(3).toMap().value("value").isNull());
+            QVERIFY(!points.at(0).toMap().value("value").isNull());
+            QVariant label;
+            QVERIFY(QMetaObject::invokeMethod(view, "barLabel", Q_RETURN_ARG(QVariant, label),
+                                              Q_ARG(QVariant, view->property("periods").toList().at(0))));
+            QCOMPARE(label.toString(), QString("Mon 12 May"));
         }
         // Goal trends: the day goal's three days as a line; the week goal's
         // one period as a lone dot with its value and labelled standard.
@@ -7736,9 +7835,16 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QVERIFY(single->property("summaryText").toString().startsWith("1 period so far"));
         QCOMPARE(single->property("series").toMap().value("points").toList().size(), 1);
         QCOMPARE(single->property("targets").toList().first().toDouble(), 280.0);
-        QCOMPARE(firstShown(window, "horizonTrend_" + dayGoalId)->property("dotColours").toStringList().size(),
-                 firstShown(window, "horizonTrend_" + dayGoalId)->property("series").toMap().value("points").toList().size());
-        // Every goal row says what it counts (trends here, Today's rows above).
+        {
+            // The day goal's points and their states are the server's goal_buckets.
+            QObject *dayTrend = firstShown(window, "horizonTrend_" + dayGoalId);
+            const QJsonArray points = series.value("goal_buckets").toArray().at(0).toObject().value("points").toArray();
+            const QStringList dots = dayTrend->property("dotColours").toStringList();
+            QCOMPARE(dots.size(), points.size());
+            QCOMPARE(QColor(dots.at(0)), stateTint("yellow"));
+            QCOMPARE(QColor(dots.at(1)), stateTint("over"));
+        }
+        // Every goal row says what it counts: the server's Counts text.
         const QVariantMap trend = firstShown(window, "horizonTrend_" + dayGoalId)->property("series").toMap();
         QVERIFY2(trend.value("name").toString().startsWith("Counts: Quran"), qPrintable(trend.value("name").toString()));
         QVERIFY(single->property("series").toMap().value("name").toString().startsWith("Counts: Quran"));
@@ -7786,100 +7892,99 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         QTRY_VERIFY(firstShown(window, "horizonBucketDetails"));
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!firstShown(window, "horizonBucketDetails"));
-        // Week bars are labelled by their Monday-first range, partial ones marked.
-        view->setProperty("groupBy", "week");   // not allowed on Week: stays Day
-        QCOMPARE(view->property("showBy").toString(), QString("day"));
+        // Month by week: the server's bucket labels, "*" on partial ones,
+        // the Show by choices it allows, and the day goal summed per week
+        // with the server's state.
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonRange_month"), "clicked"));
-        QVERIFY(firstShown(window, "horizonShowBy_week")->property("enabled").toBool());
+        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "month"}}));
+        QTRY_COMPARE(firstShown(window, "horizonReportPeriod")->property("text").toString(), QString("May 2031"));
+        QTRY_VERIFY(firstShown(window, "horizonShowBy_week")->property("enabled").toBool());
         QVERIFY(!firstShown(window, "horizonShowBy_month")->property("enabled").toBool());
         QVERIFY(!firstShown(window, "horizonShowBy_hour")->property("enabled").toBool());
+        QVERIFY(!firstShown(window, "horizonReportPrev")->property("enabled").toBool());   // null prev
+        QVERIFY(!firstShown(window, "horizonReportNext")->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonShowBy_week"), "clicked"));
-        view->setProperty("anchor", "2031-05-01");
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-01"}, {"to", "2031-05-31"}, {"interval", "week"}}));
-        // (The fake daemon answers with the fixture's 7 bars: the short form.)
-        const int periods = view->property("periods").toList().size();
-        QVERIFY(periods > 0);
-        for (const auto &[from, to, label] : std::vector<std::tuple<QString, QString, QString>>{
-                 {"2031-05-01", "2031-05-04", periods > 6 ? "1 May–4*" : "1 May–4 May*"},
-                 {"2031-05-05", "2031-05-11", periods > 6 ? "5 May–11" : "5 May–11 May"},
-                 {"2031-04-28", "2031-05-04", "28 Apr–4 May"}}) {
-            QVariant text;
-            const QVariant bar = QVariantMap{{"day", from}, {"to", to}};
-            QVERIFY(QMetaObject::invokeMethod(view, "barLabel", Q_RETURN_ARG(QVariant, text), Q_ARG(QVariant, bar)));
-            QCOMPARE(text.toString(), label);
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "month"}, {"show_by", "week"}}));
+        QTRY_VERIFY(firstShown(window, "horizonShowBy_week")->property("selected").toBool());
+        {
+            QObject *hoursChart = firstShown(window, "horizonHoursChart");
+            QTRY_COMPARE(hoursChart->property("series").toMap().value("points").toList().size(), 5);
+            QStringList labels;
+            for (const QVariant &bar : view->property("periods").toList()) {
+                QVariant label;
+                QVERIFY(QMetaObject::invokeMethod(view, "barLabel", Q_RETURN_ARG(QVariant, label), Q_ARG(QVariant, bar)));
+                labels << label.toString();
+            }
+            QCOMPARE(labels, (QStringList{"1–4 May*", "5–11 May", "12–18 May", "19–25 May", "26–31 May*"}));
+            QObject *dayTrend = firstShown(window, "horizonTrend_" + dayGoalId);
+            const QVariantList points = dayTrend->property("series").toMap().value("points").toList();
+            QCOMPARE(points.size(), 2);
+            QCOMPARE(points.at(0).toMap().value("value").toDouble(), 210.0);
+            QVERIFY(points.at(1).toMap().value("value").isNull());
+            QCOMPARE(dayTrend->property("targets").toList().first().toDouble(), 420.0);
+            QVERIFY(dayTrend->property("series").toMap().value("name").toString().startsWith("Counts: Quran (as sent)"));
+            QCOMPARE(QColor(dayTrend->property("dotColours").toStringList().first()), stateTint("yellow"));
         }
         // Double-clicking a day bar opens that Day.
-        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonShowBy_day"), "clicked"));
-        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject().value("interval").toString(), QString("day"));
-        view->setProperty("anchor", "2031-05-12");
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonRange_week"), "clicked"));
-        view->setProperty("anchor", "2031-05-12");
+        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "week"}}));
         QTRY_VERIFY(firstShown(window, "horizonHoursChart"));
-        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject().value("to").toString(), QString("2031-05-18"));
         QTRY_VERIFY(view->property("series").isValid() && !view->property("series").isNull());
         clickBar(2, true);
         QTRY_COMPARE(view->property("range").toString(), QString("day"));
         QCOMPARE(view->property("anchor").toString(), QString("2031-05-14"));
-        QVERIFY(firstShown(window, "horizonShowBy_hour")->property("selected").toBool());
+        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "day"}, {"anchor", "2031-05-14"}}));
+        QTRY_VERIFY(firstShown(window, "horizonShowBy_hour")->property("selected").toBool());
         QVERIFY(!firstShown(window, "horizonShowBy_day")->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonRange_week"), "clicked"));
-        view->setProperty("anchor", "2031-05-12");
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-12"}, {"to", "2031-05-18"}, {"interval", "day"}}));
-        QVERIFY(firstShown(window, "horizonReviewsEmpty"));   // no review of this horizon yet
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "week"}}));
+        QTRY_VERIFY(firstShown(window, "horizonReviewsEmpty"));   // no review of this horizon yet
         QCOMPARE(firstShown(window, "horizonReportPeriod")->property("text").toString().isEmpty(), false);
-        // Previous: the week before, where nothing was counted.
+        // Previous: the server's prev.from as the anchor (the week before,
+        // where nothing was counted).
+        QTRY_VERIFY(firstShown(window, "horizonReportPrev")->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonReportPrev"), "clicked"));
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-05"}, {"to", "2031-05-11"}, {"interval", "day"}}));
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "week"}, {"anchor", "2031-05-05"}}));
+        QTRY_COMPARE(firstShown(window, "horizonReportPeriod")->property("text").toString(), QString("5–11 May 2031"));
         for (const char *empty : {"horizonHoursEmpty", "horizonTrendEmpty", "horizonStripEmpty", "horizonHourEmpty",
                                   "horizonCheckpointEmpty", "horizonReviewsEmpty"})
             QTRY_VERIFY2(firstShown(window, empty), empty);
         QVERIFY(!firstShown(window, "horizonHoursChart"));
         QVERIFY(!firstShown(window, "horizonHourChart"));
-        // Month: the calendar month by day.
-        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonRange_month"), "clicked"));
-        view->setProperty("anchor", "2031-05-01");
-        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-01"}, {"to", "2031-05-31"}, {"interval", "day"}}));
-        // Block: the horizon's 100-day block by week; no block before 1.
+        // Block: the server's block, its label, no stepping (null prev / next);
+        // Show by Day, Week or Month (default Week).
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonRange_block"), "clicked"));
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-01"}, {"to", "2031-08-08"}, {"interval", "week"}}));
-        QVERIFY(!firstShown(window, "horizonReportPrev")->property("enabled").toBool());   // block 1
-        QVERIFY(!firstShown(window, "horizonReportNext")->property("enabled").toBool());   // today is in it
-        QVERIFY(firstShown(window, "horizonReportPeriod")->property("text").toString().startsWith("Block 1"));
-        // Show by on Block: Day, Week or Month (default Week).
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "block"}}));
+        QTRY_VERIFY(firstShown(window, "horizonReportPeriod")->property("text").toString().startsWith("Block 1"));
+        QVERIFY(!firstShown(window, "horizonReportPrev")->property("enabled").toBool());
+        QVERIFY(!firstShown(window, "horizonReportNext")->property("enabled").toBool());
         QVERIFY(firstShown(window, "horizonShowBy_week")->property("selected").toBool());
         QVERIFY(!firstShown(window, "horizonShowBy_hour")->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonShowBy_month"), "clicked"));
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-01"}, {"to", "2031-08-08"}, {"interval", "month"}}));
-        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonShowBy_day"), "clicked"));
-        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-01"}, {"to", "2031-08-08"}, {"interval", "day"}}));
-        // All: Day 1 through today; no stepping.
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "block"}, {"show_by", "month"}}));
+        // All: no stepping.
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonRange_all"), "clicked"));
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-01"}, {"to", "2031-05-14"}, {"interval", "day"}}));
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "all"}}));
         QVERIFY(!firstShown(window, "horizonReportPrev"));
         QVERIFY(!firstShown(window, "horizonReportNext"));
-        // Bars: per day up to 62 days, per week up to 366, else per month.
-        for (const auto &[days, interval] : std::vector<std::pair<int, QString>>{
-                 {1, "day"}, {60, "day"}, {62, "day"}, {63, "week"}, {366, "week"}, {367, "month"}, {1000, "month"}}) {
-            QVariant chosen;
-            QVERIFY(QMetaObject::invokeMethod(view, "granularity", Q_RETURN_ARG(QVariant, chosen), Q_ARG(QVariant, days)));
-            QCOMPARE(chosen.toString(), interval);
-        }
-        // Day: today; previous / next by a day, never past today.
+        // Day: the server's default day; previous / next from its answer.
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonRange_day"), "clicked"));
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-14"}, {"to", "2031-05-14"}, {"interval", "day"}}));
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "day"}}));
+        QTRY_VERIFY(firstShown(window, "horizonShowBy_hour")->property("selected").toBool());
         QVERIFY(!firstShown(window, "horizonReportNext")->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonReportPrev"), "clicked"));
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-13"}, {"to", "2031-05-13"}, {"interval", "day"}}));
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "day"}, {"anchor", "2031-05-13"}}));
         // The Day view: that day's sessions (time, task / project, minutes,
         // note), each goal's meter, the hour of day as a line; no bar chart.
         QTRY_VERIFY(firstShown(window, "horizonSessionsList"));
@@ -7899,37 +8004,31 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         }
         QVERIFY(firstShown(window, "horizonHourChart"));
         QVERIFY(firstShown(window, "horizonStrip"));
+        QTRY_VERIFY(firstShown(window, "horizonReportNext")->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonReportNext"), "clicked"));
-        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject().value("from").toString(), QString("2031-05-14"));
-        // Custom: the last 30 days clipped to Day 1, then any from / to,
-        // clipped to the horizon's start and today.
+        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject().value("anchor").toString(), QString("2031-05-14"));
+        // Custom: the server's default first, then any from / to (it clips
+        // them); previous / next send the server's from and to back.
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonRange_custom"), "clicked"));
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-01"}, {"to", "2031-05-14"}, {"interval", "day"}}));
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "custom"}}));
         QVERIFY(firstShown(window, "horizonCustomRange"));
-        firstShown(window, "horizonCustomFrom")->setProperty("text", "2031-04-01");
-        firstShown(window, "horizonCustomTo")->setProperty("text", "2031-06-30");
-        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonCustomApply"), "clicked"));
-        QCOMPARE(view->property("customFrom").toString(), QString("2031-05-01"));
-        QCOMPARE(view->property("customTo").toString(), QString("2031-05-14"));
+        QTRY_COMPARE(firstShown(window, "horizonCustomFrom")->property("text").toString(), QString("2031-05-01"));
         firstShown(window, "horizonCustomFrom")->setProperty("text", "2031-05-06");
         firstShown(window, "horizonCustomTo")->setProperty("text", "2031-05-03");   // reversed: swapped
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonCustomApply"), "clicked"));
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-03"}, {"to", "2031-05-06"}, {"interval", "day"}}));
-        // Previous / next move by its own 4 days, kept inside the horizon.
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "custom"}, {"from", "2031-05-03"}, {"to", "2031-05-06"}}));
+        QTRY_VERIFY(firstShown(window, "horizonReportNext")->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonReportNext"), "clicked"));
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-07"}, {"to", "2031-05-10"}, {"interval", "day"}}));
-        QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonReportNext"), "clicked"));
-        QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-11"}, {"to", "2031-05-14"}, {"interval", "day"}}));
-        QVERIFY(!firstShown(window, "horizonReportNext")->property("enabled").toBool());
-        for (int i = 0; i < 2; ++i) QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonReportPrev"), "clicked"));
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "custom"}, {"from", "2031-05-11"}, {"to", "2031-05-14"}}));
+        QTRY_VERIFY(!firstShown(window, "horizonReportNext")->property("enabled").toBool());
+        QTRY_VERIFY(firstShown(window, "horizonReportPrev")->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonReportPrev"), "clicked"));
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-01"}, {"to", "2031-05-04"}, {"interval", "day"}}));
-        QVERIFY(!firstShown(window, "horizonReportPrev")->property("enabled").toBool());
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "custom"}, {"from", "2031-05-01"}, {"to", "2031-05-04"}}));
+        QTRY_VERIFY(!firstShown(window, "horizonReportPrev")->property("enabled").toBool());
         // Remembered per horizon while the app runs: back and in again
         // restores Custom; another horizon opens on its own (Week).
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonReportBack"), "clicked"));
@@ -7948,7 +8047,7 @@ printf '%s\n' "$request" | jq -c '{jsonrpc,id,result:{revision:1,op_id:.params.o
         view = firstShown(window, "horizonReportView");
         QCOMPARE(view->property("range").toString(), QString("custom"));
         QTRY_COMPARE(lastRequest(daemon, "report.series").value("params").toObject(),
-                     (QJsonObject{{"horizon_id", quranId}, {"from", "2031-05-01"}, {"to", "2031-05-04"}, {"interval", "day"}}));
+                     (QJsonObject{{"horizon_id", quranId}, {"range", "custom"}, {"from", "2031-05-01"}, {"to", "2031-05-04"}}));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "horizonReportBack"), "clicked"));
         QTRY_VERIFY(firstShown(window, "reportsCard_" + healthId));
         QVERIFY(QMetaObject::invokeMethod(firstShown(window, "reportsCard_" + healthId), "open"));
@@ -8432,6 +8531,7 @@ esac
         allWorkGoal["horizon_id"] = "h4";
         allWorkGoal["scope"] = QJsonObject{{"include", QJsonArray{}}, {"all_work", true}, {"shared", false},
             {"exclude", QJsonArray{QJsonObject{{"kind", "project"}, {"id", "fitness"}, {"label", "Fitness"}, {"project_id", "fitness"}}}}};
+        allWorkGoal["counts_text"] = "All work except Fitness";
         QJsonObject career = careerView();
         career["goal_count"] = 1;
         QJsonObject empty = careerView();

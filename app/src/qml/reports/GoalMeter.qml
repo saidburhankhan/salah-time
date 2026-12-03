@@ -32,7 +32,7 @@ ColumnLayout {
         Label {
             objectName: "goalMeterTitle"
             Layout.fillWidth: true
-            text: ReportText.scopeCountsText(meter.goal)
+            text: String(meter.goal.counts_text || "")
             textFormat: Text.PlainText
             elide: Text.ElideRight
             color: meter.win.text

@@ -33,7 +33,7 @@ ColumnLayout {
         backend.previewHorizonProjectRemoval(horizonId, String(project.id))
     }
     function goalName(goal) {
-        return "“" + GoalText.scopeText(goal) + "” (" + GoalText.periodText(goal, qsTr("day"), qsTr("week"), qsTr("month")) + ")"
+        return "“" + String(goal.counts_text || "") + "” (" + GoalText.periodText(goal, qsTr("day"), qsTr("week"), qsTr("month")) + ")"
     }
     function removalMessage(preview) {
         var goals = Array.prototype.slice.call(preview.goals || [])

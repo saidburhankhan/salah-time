@@ -302,7 +302,7 @@ ScrollView {
                 readonly property bool atMost: modelData.direction === "at_most"
                 objectName: "checkpointGoal_" + goalId
                 win: page.win
-                title: GoalText.scopeText(modelData)
+                title: String(modelData.counts_text || "")
                 detail: [GoalText.kindText(modelData.kind),
                          GoalText.periodText(modelData, qsTr("Day"), qsTr("Week"), qsTr("Month")),
                          GoalText.tierText(page.win, modelData)].filter(Boolean).join("  ·  ")

@@ -24,6 +24,9 @@ ColumnLayout {
     property alias sections: sectionsColumn.data
     // Small actions top right (the editor's reorder ↑ ↓).
     property alias headerActions: headerActionsRow.data
+    // Save is the form's one primary; a nested form with its own primary
+    // (the editor's goal form) makes it neutral meanwhile (docs/design.md).
+    property bool savePrimary: true
     // The horizon the fields were loaded from: a refreshed copy of the same
     // horizon (a project added, a goal saved) keeps what was typed.
     property string loadedId: ""
@@ -199,7 +202,7 @@ ColumnLayout {
         AppButton {
             objectName: "horizonFormSave"
             win: form.win
-            role: "primary"
+            role: form.savePrimary ? "primary" : "neutral"
             enabled: form.canSubmit
             text: form.saving ? qsTr("Saving…") : form.editing ? qsTr("Save horizon") : qsTr("Add horizon")
             onClicked: form.submit()

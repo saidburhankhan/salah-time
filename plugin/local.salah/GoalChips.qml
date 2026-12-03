@@ -13,18 +13,8 @@ Item {
   required property var host
   readonly property var goals: host.report && host.report.goals ? host.report.goals : []
   readonly property var summary: GoalLogic.goalChips(goals, {
-    projects: host.projects,
-    epics: host.epics,
-    items: host.planner && host.planner.items ? host.planner.items : [],
     metrics: host.metricCatalogue,
     strings: {
-      allWork: host.tr.t("goal.allWork"),
-      noCounts: host.tr.t("goal.noCounts"),
-      except: host.tr.t("goal.except"),
-      counts: host.tr.t("goal.counts"),
-      task: host.tr.t("goal.task"),
-      epic: host.tr.t("goal.epic"),
-      project: host.tr.t("goal.project"),
       none: host.tr.t("goal.none"),
       sumOverflow: host.tr.t("goal.sumOverflow"),
       minuteUnit: host.tr.t("goal.minuteUnit")

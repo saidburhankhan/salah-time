@@ -22,7 +22,7 @@ RowLayout {
     }
     Label {
         Layout.fillWidth: true
-        text: GoalText.scopeText(line.goal) + (GoalText.shared(line.goal) ? "  ·  " + qsTr("shared") : "")
+        text: String(line.goal.counts_text || "") + (GoalText.shared(line.goal) ? "  ·  " + qsTr("shared") : "")
             + "  ·  " + GoalText.tierText(line.win, line.goal)
         textFormat: Text.PlainText
         elide: Text.ElideRight
