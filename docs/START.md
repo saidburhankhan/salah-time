@@ -78,6 +78,20 @@ Example split for a substantial feature:
 | CLI/status | `crates/salah-cli/src/main.rs`, `crates/salah-core/src/config.rs`, `crates/salah-core/src/status.rs` | Contract, persistence, rollover |
 | UI/package | `plugin/`, `scripts/`, user docs | QML lifecycle, installation, presentation |
 
+Token budget rules (user, 2026-12-03). Long worker sessions reread their whole
+context on every step, so cost grows with length:
+
+1. One worker = one narrow slice with named files. Prefer several fresh, short
+   workers over one long one.
+2. Mechanical work (test fixups, fixtures, renames, screenshots) runs on a
+   cheaper model (Sonnet). Design and architecture decisions stay with the lead.
+3. Step cap: a worker that passes ~150 steps stops, commits nothing, stashes or
+   leaves its diff, and reports what is done and what is left. A fresh worker
+   continues from that report.
+4. The brief carries the facts the worker needs (contract, field names, file
+   paths, decisions), so workers don't reread the whole plan or history.
+5. The lead checks each diff and test result itself before reporting to the user.
+
 Do not assign the same file to multiple workers. If two slices require one
 shared interface, the orchestrator defines the interface first and gives each
 worker a different side. Workers communicate discoveries early; they do not

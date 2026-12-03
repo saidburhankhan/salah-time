@@ -37,7 +37,7 @@ was already gone; only "Quran" remains. Known: report.series returns floor/targe
 days after today, but protocol-v1 says null (docs drift; for review B).
 
 Queued after the item 14 install is reported (user request, 2026-12-03):
-A. Delegation rules in docs/START.md "Delegating to workers", applied from then on:
+A. DONE: delegation rules in docs/START.md "Delegating to workers", applied from then on:
    one narrow slice per worker with named files; mechanical work on Sonnet; a step cap
    of ~150 (stop, stash or commit, report, fresh worker continues); briefs carry the
    needed facts; the lead checks each diff and test result before reporting.
