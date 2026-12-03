@@ -219,13 +219,6 @@ struct ReportDay {
     day: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReportWeek {
-    #[serde(default)]
-    week: Option<String>,
-}
-
 fn day_or(
     field: &'static str,
     value: Option<&str>,
@@ -245,14 +238,6 @@ pub(crate) fn report_day(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value,
     to_value(reports::day(ctx.store, &config, date, today)?)
 }
 
-pub(crate) fn report_week(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
-    let p: ReportWeek = parse(call.params)?;
-    let config = ctx.config.load()?;
-    let today = day::current(&config, ctx.now())?;
-    let date = day_or("week", p.week.as_deref(), today)?;
-    to_value(reports::week(ctx.store, &config, date, today)?)
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Colours {
@@ -267,27 +252,6 @@ pub(crate) fn colours(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, Rp
     let from = parse_day("from", &p.from)?;
     let to = parse_day("to", &p.to)?;
     to_value(reports::colours(ctx.store, from, to, today)?)
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReportMonth {
-    #[serde(default)]
-    month: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReportBlock {
-    horizon_id: String,
-    #[serde(default)]
-    block: Option<i64>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReportHorizon {
-    horizon_id: String,
 }
 
 #[derive(Deserialize)]
@@ -311,39 +275,6 @@ struct ReviewEdit {
     expected_version: Option<i64>,
     #[serde(flatten)]
     changes: ReviewChanges,
-}
-
-pub(crate) fn report_month(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
-    let p: ReportMonth = parse(call.params)?;
-    let config = ctx.config.load()?;
-    let today = day::current(&config, ctx.now())?;
-    let month = p
-        .month
-        .as_deref()
-        .map(reports::parse_month)
-        .transpose()?
-        .unwrap_or(today);
-    to_value(reports::month(ctx.store, &config, month, today)?)
-}
-
-pub(crate) fn report_block(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
-    let p: ReportBlock = parse(call.params)?;
-    let config = ctx.config.load()?;
-    let today = day::current(&config, ctx.now())?;
-    to_value(reports::block(
-        ctx.store,
-        &config,
-        &p.horizon_id,
-        p.block,
-        today,
-    )?)
-}
-
-pub(crate) fn report_horizon(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
-    let p: ReportHorizon = parse(call.params)?;
-    let config = ctx.config.load()?;
-    let today = day::current(&config, ctx.now())?;
-    to_value(reports::horizon(ctx.store, &config, &p.horizon_id, today)?)
 }
 
 #[derive(Deserialize)]

@@ -302,8 +302,12 @@ fn horizon_crud_goals_and_status_match_fixtures() {
         super::sqlite(&h, "SELECT COUNT(*) FROM sessions WHERE deleted_at IS NULL").trim(),
         "1"
     );
-    // Attachments, the single horizon and excuses are gone.
+    // Attachments, the single horizon, excuses and the CLI-only reports are gone.
     for method in [
+        "report.week",
+        "report.month",
+        "report.block",
+        "report.horizon",
         "project.join",
         "project.membership_edit",
         "project.leave",

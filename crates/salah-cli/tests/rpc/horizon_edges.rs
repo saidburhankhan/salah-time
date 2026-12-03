@@ -114,14 +114,14 @@ fn a_horizon_without_goals_answers_every_read() {
         assert_eq!(horizon["minutes"], 0);
     }
 
-    let report = good(&mut rpc, "report.horizon", json!({"horizon_id":open}));
-    let adherence = &report["adherence"][0];
-    assert_eq!(adherence["scored"], 0);
-    assert!(adherence["green_percent"].is_null());
-    assert!(adherence["red_percent"].is_null());
-    let block = good(&mut rpc, "report.block", json!({"horizon_id":open}));
-    assert_eq!(block["adherence"]["scored"], 0);
-    assert_eq!(block["goals"], json!([]));
+    let all = good(
+        &mut rpc,
+        "report.series",
+        json!({"horizon_id":open,"range":"all"}),
+    );
+    assert_eq!(all["goals"], json!([]));
+    let days = all["days"].as_array().unwrap();
+    assert!(!days.is_empty() && days.iter().all(|d| d["colour"].is_null()));
 
     let status = good(&mut rpc, "status.get", json!({}));
     assert_eq!(status["goals"], json!([]));
@@ -285,9 +285,7 @@ fn open_ended_horizons_renew_edit_and_report() {
         "the span of an open horizon ends today"
     );
     assert!(all["range"]["prev"].is_null() && all["range"]["next"].is_null());
-    let report = good(&mut rpc, "report.horizon", json!({"horizon_id":open}));
-    assert_eq!(report["adherence"].as_array().unwrap().len(), 2);
-    assert_eq!(report["horizon"]["next_checkpoint"]["final"], false);
+    assert_eq!(all["horizon"]["next_checkpoint"]["final"], false);
 
     // Editing between open-ended and fixed recomputes checkpoints and keeps reviews.
     let edit = |rpc: &mut Session, op: &str, length: Value| {

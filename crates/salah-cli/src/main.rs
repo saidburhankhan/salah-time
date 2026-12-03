@@ -119,7 +119,7 @@ enum Command {
         #[command(subcommand)]
         command: reviews::ReviewCommand,
     },
-    /// Reports: a day, week or month per horizon and its goals; a block or a whole horizon
+    /// Reports: each horizon's day and cards; one horizon's week, month, block, all or custom range
     Report {
         #[command(subcommand)]
         command: reports::ReportCommand,

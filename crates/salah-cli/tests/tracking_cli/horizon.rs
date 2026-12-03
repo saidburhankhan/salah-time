@@ -481,15 +481,28 @@ fn day_colours_follow_horizon_goals_only_and_red_breaks_the_streak() {
         text.contains("Later  starts in 42 days · no colour"),
         "{text}"
     );
-    let week = f.json_at(&at, &["report", "week", "2031-05-20", "--json"]);
-    assert_eq!(week["week"], "2031-05-19");
+    // Main is the only running horizon, so --horizon may be left out.
+    let week = f.json_at(&at, &["report", "week", "--anchor", "2031-05-20", "--json"]);
     assert_eq!(
-        week["available"], false,
-        "Day 7: the first week is not over"
+        (
+            &week["horizon"]["name"],
+            &week["range"]["from"],
+            &week["range"]["label"]
+        ),
+        (
+            &json!("Main"),
+            &json!("2031-05-19"),
+            &json!("19–25 May 2031")
+        )
     );
-    assert_eq!(week["colours"]["red"], 1);
+    assert_eq!(week["days"][1]["colour"], "red");
     let text = String::from_utf8(f.run_at(&at, &["report", "week"]).stdout).unwrap();
-    assert!(text.starts_with("Week 2031-05-19 – 2031-05-25"), "{text}");
+    assert!(text.starts_with("Main  19–25 May 2031  by day"), "{text}");
+    assert!(text.contains("  Tue 20 May  130 min  red"), "{text}");
+    let hours = f.json_at(&at, &["report", "day", "--json"]);
+    assert_eq!(hours["day"], "2031-05-21");
+    let cards = String::from_utf8(f.run_at(&at, &["report", "horizons"]).stdout).unwrap();
+    assert!(cards.contains("streak"), "{cards}");
     let gone = f.run_at(&at, &["day", "excuse", "--reason", "sick"]);
     assert!(!gone.status.success(), "excuses are removed");
 }
@@ -638,25 +651,67 @@ fn checkpoints_are_reviewed_and_long_reports_read_through_the_cli() {
         false
     );
 
-    let month = f.json_at(&now, &["report", "month", "2031-05", "--json"]);
-    assert_eq!(month["month"], "2031-05");
-    let block = f.json_at(
+    // Sprint and Health 20 both run: the series reports need --horizon.
+    let none = f.run_at(&now, &["report", "month"]);
+    assert!(!none.status.success());
+    assert!(
+        stderr(&none).contains("more than one horizon runs; pass --horizon (Sprint, Health 20)"),
+        "{}",
+        stderr(&none)
+    );
+    let month = f.json_at(
         &now,
-        &["report", "block", "1", "--horizon", "Health 20", "--json"],
+        &["report", "month", "--horizon", "Health 20", "--json"],
     );
     assert_eq!(
-        (&block["to"], &block["available"]),
-        (&json!("2031-05-07"), &json!(true))
+        (&month["range"]["kind"], &month["range"]["label"]),
+        (&json!("month"), &json!("May 2031"))
     );
-    let horizon = f.json_at(
+    let block = f.json_at(
         &now,
-        &["report", "horizon", "--horizon", "Health 20", "--json"],
+        &[
+            "report",
+            "block",
+            "--horizon",
+            "Health 20",
+            "--anchor",
+            "2031-05-03",
+            "--by",
+            "day",
+            "--json",
+        ],
     );
-    assert_eq!(horizon["horizon"]["day"], 10);
+    assert_eq!(
+        (&block["range"]["to"], &block["range"]["show_by"]),
+        (&json!("2031-05-07"), &json!("day"))
+    );
+    let custom = f.json_at(
+        &now,
+        &[
+            "report",
+            "custom",
+            "--horizon",
+            "Health 20",
+            "--from",
+            "2031-05-02",
+            "--to",
+            "2031-05-04",
+            "--json",
+        ],
+    );
+    assert_eq!(custom["periods"].as_array().unwrap().len(), 3);
+    let all = f.json_at(&now, &["report", "all", "--horizon", "Health 20", "--json"]);
+    assert_eq!(all["horizon"]["day"], 10);
+    let wrong = f.run_at(
+        &now,
+        &["report", "week", "--horizon", "Health 20", "--by", "month"],
+    );
+    assert!(!wrong.status.success(), "the server checks show_by");
     for args in [
-        &["report", "month"][..],
+        &["report", "month", "--horizon", "Health 20"][..],
         &["report", "block", "--horizon", "Health 20"],
-        &["report", "horizon", "--horizon", "Health 20"],
+        &["report", "all", "--horizon", "Health 20"],
+        &["report", "horizons", "--ended"],
         &["horizon", "show", "Health 20"],
         &["checkpoint", "reviews"],
     ] {

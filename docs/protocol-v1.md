@@ -98,10 +98,6 @@ store-wide counter, never a precondition.
 | `status.get` | — | `Status`: prayer projection, `planner` (today's rows), `running: SessionView\|null`, `prompt: [PromptMetric]`, `goals: [GoalView]` (as `goals.list` for the current tracking day), `reminders: [DueReminder]`, `horizons: [HorizonView]` (every live horizon not ended, in position order), `next_checkpoint: {horizon_id, horizon_name, checkpoint, date, days_left, final}\|null` (the nearest over those horizons), `checkpoints_due` (the sum of their `checkpoints_due`), `day_colour: "red"\|"yellow"\|"green"\|null`, `day_over`, `streak` | config, source, storage | — | — |
 | `day.get` | `date?` | `DayPlan`: prayers, blocks with `capacity_minutes`/`planned_minutes`/`actual_minutes`/`unplanned_minutes` and rows, `open`, `fulfilment`, `horizon: DaySummary\|null` (null without any live horizon) | validation, source, storage | — | — |
 | `report.day` | `day?` (default today) | `DayReport` (below) | validation, storage | — | — |
-| `report.week` | `week?` (any day of the week, default today) | `WeekReport` (below) | validation, storage | — | — |
-| `report.month` | `month?` (`YYYY-MM`, default this month) | `MonthReport` (below) | validation, storage | — | — |
-| `report.block` | `horizon_id`, `block?` (k ≥ 1, default today's block of that horizon, or 1 before its Day 1) | `BlockReport` (below) | validation, not_found, storage | — | — |
-| `report.horizon` | `horizon_id` | `HorizonReport` (below) | validation, not_found, storage | — | — |
 | `report.horizons` | `include_ended?` (default false) | `[HorizonCard]` (below), position order: the Reports page's cards | storage | — | — |
 | `report.series` | `horizon_id`, then either `from`, `to` (at most 36600 days, so a long horizon's All fits), `interval?` (`day` default, `week`, `month`), or `range` (`day`, `week`, `month`, `block`, `all`, `custom`), `anchor?` (a day; not with `all` or `custom`), `from` and `to` (both, with `custom` only), `show_by?` (`hour`, `day`, `week`, `month`; one the range allows) | `HorizonSeries` (below): one horizon's charts over the range | validation (reversed or too long range, unknown interval, range or show_by; `anchor`/`show_by` without `range`; `interval` with `range`; `from`/`to` with a range other than `custom` or only one of them; a show_by the range does not allow; `from` without `range` when `from` or `to` is missing), not_found, storage | — | — |
 | `checkpoint.pending` | `horizon_id?` (omitted: every horizon not ended) | `CheckpointPending` (below): everything the review page shows, one entry per horizon with a checkpoint due | not_found, storage | — | — |
@@ -144,7 +140,7 @@ store-wide counter, never a precondition.
 | `horizon.remove` | `op_id`, `id`, `expected_version?` | mutation result (`changed.deleted`: the horizon, its goals and its checkpoint reviews; sessions, projects and tasks stay; `HorizonView.goal_count` lets clients confirm first) | not_found, conflict, storage | yes | yes |
 | `horizon.project_add` | `op_id`, `horizon_id`, `project_id` (a live project) | mutation result (`changed.horizons`: the horizon, version bumped) | validation (already on the horizon), not_found, storage | yes | no |
 | `horizon.project_remove` | `op_id` (not with `preview`), `horizon_id`, `project_id` (on the horizon), `preview?` (default false) | with `preview`: `ProjectRemoval` (below), nothing changes; otherwise a mutation result (`changed.horizons`: the horizon; `changed.goals`: the goals whose Counts lost the project) | validation (not on the horizon, `op_id` missing), not_found, storage | yes | no |
-| `horizon.colours` | `from`, `to` (at most 400 days) | `[{date, colour, over}]` (as `report.week.days`): each running day of the range through today, oldest first | validation, storage | — | — |
+| `horizon.colours` | `from`, `to` (at most 400 days) | `[{date, colour, over}]` (as `report.series.days`): each running day of the range through today, oldest first | validation, storage | — | — |
 | `project.pause_preview` | `id` | `{goals, routines, open_tasks}` | not_found, storage | — | — |
 | `project.edit` | `op_id`, `id`, `expected_version?`, any add field (`note: null` clears), `archived?`, `in_all_work?` | mutation result | validation, not_found, conflict, storage | yes | yes |
 | `tags.list` | — | `[Tag]` | storage | — | — |
@@ -585,12 +581,16 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
 - **Reports** (slices 1.2 and 1.4; reshaped for schema v11) read the same session rows
   as `stats.table`: `all_work_minutes` is the range's minutes without projects
   excluded from all work (`stats.get.totals.all_work_minutes`), and each goal's
-  `progress` reads the same sessions. Day, Week and Month are global and group goals
-  by horizon; Block and Horizon read one horizon's goals. `HorizonDay {id, name, day,
-  block, starts_in, length_days}` (as in `DaySummary`, at the report's day or range
-  end). CLI: `salah report day|week [YYYY-MM-DD]`, `salah report month [YYYY-MM]`,
-  `salah report block [N] --horizon H`, `salah report horizon --horizon H` (each
-  `--json`).
+  `progress` reads the same sessions. `report.day` is global and groups goals by
+  horizon; `report.horizons` lists one card per horizon and `report.series` reads one
+  horizon over a range. `HorizonDay {id, name, day, block, starts_in, length_days}` (as
+  in `DaySummary`, at the report's day). CLI: `salah report day [YYYY-MM-DD]`,
+  `salah report horizons [--ended]`, and `salah report week|month|block|all|custom
+  [--horizon H] [--anchor YYYY-MM-DD | --from YYYY-MM-DD --to YYYY-MM-DD]
+  [--by hour|day|week|month]` (`report.series` with that `range`, `anchor`, `from`,
+  `to` and `show_by`; `--horizon` defaults to the only horizon running today, else the
+  CLI names them and stops), each with `--json`; the CLI prints the server's labels,
+  states and Counts text.
   - `DayReport {day, available, horizon: DaySummary | null, horizons: [DayHorizon],
     all_work_minutes}`. `available`: some horizon runs that day. `horizons` lists the
     live horizons not ended before the day, in position order. `DayHorizon` =
@@ -600,42 +600,17 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
     `minutes` and `by_hour: [{hour, minutes}]` (24 rows; the sessions its goals count
     that day through today, as `report.series` for that one day; Today draws them as
     bars).
-  - `WeekReport {week (Monday), to (Sunday), available, days: [{date, colour, over}],
-    colours: ColourCounts, horizons: [PeriodHorizon], all_work_minutes}`. `available` is
-    true once the earliest horizon has completed its first week (today ≥ its Day 8);
-    the data is returned either way and clients hide the report until then. `days`
-    covers the week's running days through today (the global day colour).
-    `ColourCounts {red, yellow, green (over included), over, none}`. `PeriodHorizon` =
-    `HorizonDay` + `colours: ColourCounts` (that horizon's own day colour over its
-    running days of the range through today) + `goals: [GoalView]` (its week goals;
-    month goals in the Month report), for each live horizon running on some day of the
-    range.
-  - `MonthReport {month ("YYYY-MM"), from, to, available, colours: ColourCounts,
-    horizons: [PeriodHorizon], all_work: {minutes, previous_minutes (the whole previous
-    month), change_minutes}}`. `available` once today ≥ the earliest Day 1 plus one
-    calendar month.
-  - `Adherence` = `ColourCounts` + `scored` (red + yellow + green days) and
+  - `ColourCounts {red, yellow, green (over included), over, none}` counts day colours.
+    `Adherence` = `ColourCounts` + `scored` (red + yellow + green days) and
     `green_percent`, `yellow_percent`, `red_percent` (share of `scored`, one decimal; null
     when nothing scored). Days without a scoring goal are left out of the denominator and
     counted in `none`. `StateCounts {red, yellow, green, over, none, paused}` counts a
-    goal's scored periods.
-  - `BlockReport {horizon: HorizonView, block, from, to, available, adherence: Adherence
-    (the horizon's colour each running day: its own day goals), goals: [GoalPeriods],
-    tests: [OutcomeTest], all_work_minutes}`. Block k covers Days
-    `effective_block_days·(k−1)+1 … effective_block_days·k` of that horizon; `available`
-    once its block 1 has ended (today > its last day). When a horizon is shorter than
-    its block size, its Block report covers its whole length. `GoalPeriods` = `GoalView`
-    + `periods: [{from, to, value, state, floor, target, ceiling}]` (its periods in the
-    block through today) + `counts: StateCounts`. `tests` are the outcome tests on the
-    horizon's projects.
+    goal's scored periods. `GoalPeriods` = `GoalView` + `periods: [{from, to, value,
+    state, floor, target, ceiling}]` (its scored periods in the range through today) +
+    `counts: StateCounts`.
   - `OutcomeTest {day, session_id, item_id, title, project_id, minutes, values: [{metric_id,
     name, unit, value}]}`: a finished live session on a task marked `outcome_test`, stored
     on the project, oldest first. Lists cover the report's range.
-  - `HorizonReport {available (today ≥ its Day 1), horizon: HorizonView, checkpoints:
-    [CheckpointView], adherence: [{block, from, to} + Adherence] (the horizon's colours per
-    block through today or its end), goals: [HorizonGoal], tests: [OutcomeTest]}`.
-    `HorizonGoal` = `GoalView` + `blocks: [{block, from, to} + StateCounts]` +
-    `counts: StateCounts` (each over the goal's periods through today).
   - `HorizonCard {horizon: HorizonView, colour, over (its own day colour today, or on its
     last day once ended; null when it does not run then or nothing scores), week: {from
     (this Monday), to (Sunday)} + ColourCounts (its own colours over its running days of
@@ -711,12 +686,12 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
     over its periods there), with `value` and `state` null; a bucket holding today sums
     only its scored periods. Buckets without a period of the goal have no point.
     `days` lists the horizon's colour on each running day of the range through today;
-    `goals` is `report.block`'s list for the range (each goal of the horizon live in it
-    with its scored periods through today). `by_hour` has 24 rows of the counted timed
+    `goals` lists each goal of the horizon live in the range with its scored periods
+    through today. `by_hour` has 24 rows of the counted timed
     sessions' minutes by local start hour, as `insights.get.by_hour` (logged sessions
     without a start time have no hour). `tests` are the outcome tests on the horizon's
     projects in the range through today; `checkpoints` is the whole timeline
-    (`report.horizon`'s). `sessions` lists, for a single-day range only (else `[]`),
+    (every checkpoint of the horizon). `sessions` lists, for a single-day range only (else `[]`),
     the counted sessions of that day, timed ones by start and logs without a start
     last: `SeriesSession {id, started_at, ended_at, start ("HH:MM" local, null for a
     log), minutes, project: {id, name, color}|null, epic_name, item: {id,
@@ -726,8 +701,7 @@ every list — `items` (`ItemView`: the stored item plus `schedule_text` and
     the horizon; All: Day 1 through today or its end; Custom: any from / to clipped to
     those; Block, All and Custom by day up to 62 days, by week up to 366, else by
     month) plus `checkpoint.reviews`, and
-    Today reads `report.day` for the calendar's day. `report.week`, `report.month`,
-    `report.block` and `report.horizon` stay for the CLI (`salah report …`).
+    Today reads `report.day` for the calendar's day.
 - **Checkpoint review** (per horizon). One review per horizon checkpoint covers all that
   horizon's goals. `CheckpointReview {id, horizon_id, horizon_name, checkpoint, date (of
   the checkpoint), final, day (the day it was held), note, focus_project_id,

@@ -78,10 +78,6 @@ const METHODS: &[(&str, Kind, Handler)] = &[
     ),
     ("horizon.colours", Kind::Read, horizon::colours),
     ("report.day", Kind::Read, horizon::report_day),
-    ("report.week", Kind::Read, horizon::report_week),
-    ("report.month", Kind::Read, horizon::report_month),
-    ("report.block", Kind::Read, horizon::report_block),
-    ("report.horizon", Kind::Read, horizon::report_horizon),
     ("report.horizons", Kind::Read, horizon::report_horizons),
     ("report.series", Kind::Read, horizon::report_series),
     (

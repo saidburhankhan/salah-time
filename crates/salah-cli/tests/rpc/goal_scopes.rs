@@ -301,16 +301,20 @@ fn a_multi_project_goal_lives_in_one_horizon_and_colours_a_day_once() {
         .map(|p| p["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, ["Literature", "Quran", "Work"]);
-    let week = good(&mut rpc, "report.week", json!({"week":"2031-05-12"}));
-    assert_eq!(week["colours"]["yellow"], 1);
-    let report = good(
-        &mut rpc,
-        "report.horizon",
-        json!({"horizon_id":spiritual_h}),
-    );
-    assert_eq!(report["adherence"][0]["yellow"], 1, "{report}");
-    let other = good(&mut rpc, "report.horizon", json!({"horizon_id":reading_h}));
-    assert_eq!(other["adherence"][0]["yellow"], 0, "{other}");
+    let yellow = |rpc: &mut Session, id: &str, range: &str| {
+        let r = good(
+            rpc,
+            "report.series",
+            json!({"horizon_id":id,"range":range,"anchor":"2031-05-12"}),
+        );
+        let days = r["days"].as_array().unwrap().clone();
+        (days.iter().filter(|d| d["colour"] == "yellow").count(), r)
+    };
+    assert_eq!(yellow(&mut rpc, &spiritual_h, "week").0, 1);
+    let (n, report) = yellow(&mut rpc, &spiritual_h, "block");
+    assert_eq!(n, 1, "{report}");
+    let (n, other) = yellow(&mut rpc, &reading_h, "block");
+    assert_eq!(n, 0, "{other}");
     assert_eq!(other["goals"], json!([]));
     // Paused only when every included project is paused.
     good(

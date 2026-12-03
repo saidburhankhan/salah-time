@@ -125,17 +125,19 @@ fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
     assert_eq!(status["horizons"][0]["checkpoints_due"], 0);
     assert_eq!(status["horizons"][1]["checkpoints_due"], 2);
     // Each horizon colours its days with its own goals only.
-    let week = good(&mut rpc, "report.week", json!({"week":"2027-01-20"}));
-    let colours: Vec<_> = week["horizons"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|h| (h["id"].clone(), h["colours"]["red"].clone()))
+    let reds: Vec<_> = [&quran_h, &career_h]
+        .into_iter()
+        .map(|id| {
+            let week = good(
+                &mut rpc,
+                "report.series",
+                json!({"horizon_id":id,"range":"week","anchor":"2027-01-20"}),
+            );
+            let days = week["days"].as_array().unwrap().clone();
+            days.iter().filter(|d| d["colour"] == "red").count()
+        })
         .collect();
-    assert_eq!(
-        colours,
-        [(json!(quran_h), json!(7)), (json!(career_h), json!(7))]
-    );
+    assert_eq!(reds, [7, 7]);
     let day = good(&mut rpc, "report.day", json!({"day":"2027-01-20"}));
     let per_horizon: Vec<_> = day["horizons"]
         .as_array()
@@ -552,7 +554,7 @@ fn edits_after_a_review_keep_due_reads_consistent_and_end_closes_the_horizon() {
 }
 
 #[test]
-fn month_block_and_horizon_reports_match_fixtures_and_stats_table() {
+fn month_block_and_all_series_match_stats_table() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, "2031-03-01T12:00:00+05:00");
     let hz = added(
@@ -644,63 +646,58 @@ fn month_block_and_horizon_reports_match_fixtures_and_stats_table() {
         params["op_id"] = json!(op);
         good(&mut rpc, "session.log", params);
     }
-    let mut fixtures = Fixtures::with_ids(&[&hz, &quran, &work, &killing, &score, &test]);
+    let series = |rpc: &mut Session, params: Value| {
+        let mut params = params;
+        params["horizon_id"] = json!(hz);
+        good(rpc, "report.series", params)
+    };
 
-    let month = fixtures.check(
-        "report_month",
-        rpc.request("report.month", json!({"month":"2031-05"})),
-    );
+    let month = series(&mut rpc, json!({"range":"month","anchor":"2031-05-14"}));
     assert_eq!(
-        (&month["month"], &month["from"], &month["to"]),
-        (
-            &json!("2031-05"),
-            &json!("2031-05-01"),
-            &json!("2031-05-31")
-        )
+        (&month["range"]["from"], &month["range"]["to"]),
+        (&json!("2031-05-01"), &json!("2031-05-31"))
     );
-    assert_eq!(month["available"], true);
-    let horizons = month["horizons"].as_array().unwrap();
-    assert_eq!(horizons.len(), 1);
-    let goals = horizons[0]["goals"].as_array().unwrap();
-    assert_eq!(goals.len(), 2, "its month goals");
+    let goals = month["goals"].as_array().unwrap();
+    let monthly: Vec<_> = goals.iter().filter(|g| g["period"] == "month").collect();
+    assert_eq!(monthly.len(), 2, "its month goals");
     assert_eq!(
-        goals[0]["progress"]["value"],
+        monthly[0]["periods"][0]["value"],
         json!(table_minutes(&mut rpc, "2031-05-01", "2031-05-31", &quran).as_f64())
     );
-    assert_eq!(goals[0]["progress"]["value"], 110.0);
-    assert_eq!(goals[0]["progress"]["state"], "red");
-    assert_eq!(goals[0]["kind"], "growth");
-    assert_eq!(horizons[0]["colours"]["green"], 1, "05-12 reached 60");
+    assert_eq!(monthly[0]["periods"][0]["value"], 110.0);
+    assert_eq!(monthly[0]["periods"][0]["state"], "red");
     let stats = good(
         &mut rpc,
         "stats.get",
         json!({"from":"2031-05-01","to":"2031-05-31"}),
     );
     assert_eq!(
-        month["all_work"]["minutes"],
-        stats["totals"]["all_work_minutes"]
+        stats["totals"]["all_work_minutes"], 350,
+        "KillingTime is excluded"
     );
-    assert_eq!(month["all_work"]["minutes"], 350, "KillingTime is excluded");
-    assert_eq!(month["all_work"]["previous_minutes"], 90);
-    assert_eq!(goals[1]["progress"]["value"], 350.0);
+    assert_eq!(monthly[1]["periods"][0]["value"], 350.0);
+    let green = |r: &Value| {
+        r["days"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["colour"] == "green")
+            .count()
+    };
+    assert_eq!(green(&month), 1, "05-12 reached 60");
 
     // Block 3 of 30 days: 2031-04-30 .. 2031-05-29.
-    let block = fixtures.check(
-        "report_block",
-        rpc.request("report.block", json!({"horizon_id":hz})),
-    );
+    let block = series(&mut rpc, json!({"range":"block","anchor":"2031-05-14"}));
     assert_eq!(
         (
-            &block["block"],
-            &block["from"],
-            &block["to"],
-            &block["available"]
+            &block["range"]["from"],
+            &block["range"]["to"],
+            &block["range"]["label"]
         ),
         (
-            &json!(3),
             &json!("2031-04-30"),
             &json!("2031-05-29"),
-            &json!(true)
+            &json!("Block 3: 30 Apr–29 May 2031")
         )
     );
     let goals = block["goals"].as_array().unwrap();
@@ -716,85 +713,28 @@ fn month_block_and_horizon_reports_match_fixtures_and_stats_table() {
     let k = &goals[1]["counts"];
     assert_eq!((&k["yellow"], &k["green"]), (&json!(1), &json!(14)));
     // The horizon's own day colours: the worst of both goals each day.
-    let a = &block["adherence"];
+    assert_eq!(block["days"].as_array().unwrap().len(), 15);
+    assert_eq!(green(&block), 1);
+    let first = series(&mut rpc, json!({"range":"block","anchor":"2031-03-01"}));
     assert_eq!(
-        (&a["green"], &a["yellow"], &a["red"], &a["scored"]),
-        (&json!(1), &json!(2), &json!(12), &json!(15))
-    );
-    let first = good(&mut rpc, "report.block", json!({"horizon_id":hz,"block":1}));
-    assert_eq!(
-        (&first["from"], &first["to"]),
+        (&first["range"]["from"], &first["range"]["to"]),
         (&json!("2031-03-01"), &json!("2031-03-30"))
     );
-    bad(
-        &mut rpc,
-        "report.block",
-        json!({"horizon_id":hz,"block":0}),
-        "validation",
-        Some("block"),
-    );
-    bad(
-        &mut rpc,
-        "report.block",
-        json!({}),
-        "validation",
-        Some("params"),
-    );
-    bad(
-        &mut rpc,
-        "report.month",
-        json!({"month":"2031-5"}),
-        "validation",
-        Some("month"),
-    );
 
-    let horizon = fixtures.check(
-        "report_horizon",
-        rpc.request("report.horizon", json!({"horizon_id":hz})),
-    );
-    assert_eq!(horizon["available"], true);
+    let all = series(&mut rpc, json!({"range":"all"}));
     assert_eq!(
-        (
-            &horizon["horizon"]["day"],
-            &horizon["horizon"]["length_days"]
-        ),
+        (&all["horizon"]["day"], &all["horizon"]["length_days"]),
         (&json!(75), &json!(100))
     );
-    let q = &horizon["goals"][0];
-    let blocks: Vec<_> = q["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|b| b["block"].as_i64().unwrap())
-        .collect();
-    assert_eq!(blocks, [1, 2, 3]);
-    let checkpoints: Vec<_> = horizon["checkpoints"]
+    let checkpoints: Vec<_> = all["checkpoints"]
         .as_array()
         .unwrap()
         .iter()
         .map(|c| c["checkpoint"].as_i64().unwrap())
         .collect();
     assert_eq!(checkpoints, [30, 60, 90, 100]);
-    assert_eq!(horizon["tests"].as_array().unwrap().len(), 1);
-    assert_eq!(horizon["goals"].as_array().unwrap().len(), 4);
-    assert_eq!(horizon["adherence"].as_array().unwrap().len(), 3);
-
-    // A horizon in its first month offers neither report yet; Horizon from Day 1.
-    let early = Harness::new();
-    let mut fresh = Session::open(&early, NOW);
-    let fresh_h = add_horizon(&mut fresh, "h", "Fresh", "2031-05-01", None);
-    assert_eq!(
-        good(&mut fresh, "report.month", json!({}))["available"],
-        false
-    );
-    assert_eq!(
-        good(&mut fresh, "report.block", json!({"horizon_id":fresh_h}))["available"],
-        false
-    );
-    assert_eq!(
-        good(&mut fresh, "report.horizon", json!({"horizon_id":fresh_h}))["available"],
-        true
-    );
+    assert_eq!(all["tests"].as_array().unwrap().len(), 1);
+    assert_eq!(all["goals"].as_array().unwrap().len(), 4);
 }
 
 #[test]
@@ -805,51 +745,28 @@ fn a_horizon_shorter_than_its_block_has_one_block_of_its_length() {
     let long = add_horizon(&mut rpc, "h2", "Quran 1000", "2027-01-01", Some(1000));
     let open = add_horizon(&mut rpc, "h3", "Open", "2027-01-01", None);
     drop(rpc);
-    // Day 40 (2027-02-09): still block 1; the Block report is not yet available.
+    // Day 40 (2027-02-09): still block 1, which covers the whole 40 days.
     let mut rpc = Session::open(&h, "2027-02-09T12:00:00+05:00");
-    let block = |rpc: &mut Session, id: &str| good(rpc, "report.block", json!({"horizon_id":id}));
+    let block = |rpc: &mut Session, id: &str| {
+        good(
+            rpc,
+            "report.series",
+            json!({"horizon_id":id,"range":"block","anchor":"2027-01-01"}),
+        )
+    };
     let r = block(&mut rpc, &short);
     assert_eq!(
-        (&r["block"], &r["from"], &r["to"], &r["available"]),
-        (
-            &json!(1),
-            &json!("2027-01-01"),
-            &json!("2027-02-09"),
-            &json!(false)
-        )
+        (&r["range"]["from"], &r["range"]["to"]),
+        (&json!("2027-01-01"), &json!("2027-02-09"))
     );
     assert_eq!(r["horizon"]["block_days"], 100);
     assert_eq!(r["horizon"]["effective_block_days"], 40);
     assert_eq!(r["horizon"]["block"], 1);
-    let horizon = good(&mut rpc, "report.horizon", json!({"horizon_id":short}));
-    let blocks = horizon["adherence"].as_array().unwrap();
-    assert_eq!(blocks.len(), 1);
-    assert_eq!(
-        (&blocks[0]["from"], &blocks[0]["to"]),
-        (&json!("2027-01-01"), &json!("2027-02-09"))
-    );
-    drop(rpc);
-    // Day 41: the Block report of the 40-day horizon is available; the others unchanged.
-    let mut rpc = Session::open(&h, "2027-02-10T12:00:00+05:00");
-    let r = good(
-        &mut rpc,
-        "report.block",
-        json!({"horizon_id":short,"block":1}),
-    );
-    assert_eq!(
-        (&r["to"], &r["available"]),
-        (&json!("2027-02-09"), &json!(true))
-    );
     for id in [&long, &open] {
         let r = block(&mut rpc, id);
         assert_eq!(
-            (&r["block"], &r["from"], &r["to"], &r["available"]),
-            (
-                &json!(1),
-                &json!("2027-01-01"),
-                &json!("2027-04-10"),
-                &json!(false)
-            )
+            (&r["range"]["from"], &r["range"]["to"]),
+            (&json!("2027-01-01"), &json!("2027-04-10"))
         );
         assert_eq!(r["horizon"]["effective_block_days"], 100);
     }

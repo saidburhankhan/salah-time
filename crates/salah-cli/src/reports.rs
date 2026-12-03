@@ -332,54 +332,107 @@ pub fn notes(local: &mut Local<'_>, command: NotesCommand) -> Result<(), String>
 #[derive(Subcommand)]
 pub enum ReportCommand {
     /// Each horizon's day: its day goals against floor / standard / ceiling
-    Day(ReportArgs),
-    /// Each horizon's week: its day colours and week goals
-    Week(ReportArgs),
-    /// Each horizon's month: its day colours and month goals, all-work trend
-    Month(MonthArgs),
-    /// One block of a horizon: % green/yellow/red days, its goals, outcome tests
-    Block(BlockArgs),
-    /// One whole horizon: checkpoints, adherence per block, its goals and tests
-    Horizon(HorizonReportArgs),
+    Day(ReportDayArgs),
+    /// Every horizon's card: today's colour, this week's colours and the streak
+    Horizons {
+        /// Also list ended horizons
+        #[arg(long)]
+        ended: bool,
+        #[command(flatten)]
+        output: crate::tracking::Output,
+    },
+    /// One horizon's Monday-to-Sunday week
+    Week(SeriesArgs),
+    /// One horizon's calendar month
+    Month(SeriesArgs),
+    /// One block of a horizon
+    Block(SeriesArgs),
+    /// One horizon from Day 1 through today or its end
+    All(SeriesArgs),
+    /// One horizon over any --from / --to (default its last 30 days)
+    Custom(SeriesArgs),
 }
 
 #[derive(Args)]
-pub struct MonthArgs {
-    /// The month (default this month)
-    #[arg(value_name = "YYYY-MM")]
-    month: Option<String>,
-    #[command(flatten)]
-    output: crate::tracking::Output,
-}
-
-#[derive(Args)]
-pub struct HorizonReportArgs {
-    /// Horizon id, unique id prefix or exact name
-    #[arg(long, value_name = "HORIZON")]
-    horizon: String,
-    #[command(flatten)]
-    output: crate::tracking::Output,
-}
-
-#[derive(Args)]
-pub struct BlockArgs {
-    /// The block number (default the current block)
-    #[arg(value_name = "N")]
-    block: Option<i64>,
-    /// Horizon id, unique id prefix or exact name
-    #[arg(long, value_name = "HORIZON")]
-    horizon: String,
-    #[command(flatten)]
-    output: crate::tracking::Output,
-}
-
-#[derive(Args)]
-pub struct ReportArgs {
-    /// The day, or any day of the week (default today)
+pub struct ReportDayArgs {
+    /// The day (default today)
     #[arg(value_name = "YYYY-MM-DD")]
     date: Option<String>,
     #[command(flatten)]
     output: crate::tracking::Output,
+}
+
+/// The params of `report.series` with a `range`: the server resolves the days.
+#[derive(Args)]
+pub struct SeriesArgs {
+    /// Horizon id, unique id prefix or exact name (default the only running one)
+    #[arg(long, value_name = "HORIZON")]
+    horizon: Option<String>,
+    /// Any day of the range (default the horizon's last day so far)
+    #[arg(long, value_name = "YYYY-MM-DD", conflicts_with_all = ["from", "to"])]
+    anchor: Option<String>,
+    /// First day of a custom range
+    #[arg(long, value_name = "YYYY-MM-DD", requires = "to")]
+    from: Option<String>,
+    /// Last day of a custom range
+    #[arg(long, value_name = "YYYY-MM-DD", requires = "from")]
+    to: Option<String>,
+    /// hour, day, week or month: one the range allows
+    #[arg(long, value_name = "SIZE")]
+    by: Option<String>,
+    #[command(flatten)]
+    output: crate::tracking::Output,
+}
+
+/// The horizon named, or the only one running today.
+fn series_horizon(local: &mut Local<'_>, text: Option<&str>) -> Result<String, String> {
+    if let Some(text) = text {
+        return crate::horizon::horizon_id(local, text);
+    }
+    let list = local.call("horizon.list", json!({}))?;
+    let list = list.as_array().cloned().unwrap_or_default();
+    let running: Vec<_> = list.iter().filter(|h| !h["day"].is_null()).collect();
+    if let [h] = running.as_slice() {
+        return Ok(h["id"].as_str().unwrap_or_default().to_owned());
+    }
+    let names = |rows: &[&Value]| {
+        rows.iter()
+            .map(|h| h["name"].as_str().unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    Err(if running.is_empty() {
+        let all: Vec<_> = list.iter().collect();
+        if all.is_empty() {
+            "no horizons; add one with `salah horizon add NAME --start YYYY-MM-DD`".into()
+        } else {
+            format!("no horizon runs today; pass --horizon ({})", names(&all))
+        }
+    } else {
+        format!(
+            "more than one horizon runs; pass --horizon ({})",
+            names(&running)
+        )
+    })
+}
+
+fn series(local: &mut Local<'_>, range: &str, a: SeriesArgs) -> Result<(), String> {
+    let horizon = series_horizon(local, a.horizon.as_deref())?;
+    let mut params = Map::new();
+    params.insert("horizon_id".into(), horizon.into());
+    params.insert("range".into(), range.into());
+    for (key, value) in [
+        ("anchor", a.anchor),
+        ("from", a.from),
+        ("to", a.to),
+        ("show_by", a.by),
+    ] {
+        if let Some(value) = value {
+            params.insert(key.into(), value.into());
+        }
+    }
+    let result = local.call("report.series", Value::Object(params))?;
+    crate::tracking::print(&a.output, &result, crate::render::report_series)
 }
 
 pub fn report(local: &mut Local<'_>, command: ReportCommand) -> Result<(), String> {
@@ -392,30 +445,14 @@ pub fn report(local: &mut Local<'_>, command: ReportCommand) -> Result<(), Strin
             let result = local.call("report.day", Value::Object(params))?;
             crate::tracking::print(&a.output, &result, crate::render::report_day)
         }
-        ReportCommand::Week(a) => {
-            let mut params = Map::new();
-            if let Some(date) = a.date {
-                params.insert("week".into(), json!(date));
-            }
-            let result = local.call("report.week", Value::Object(params))?;
-            crate::tracking::print(&a.output, &result, crate::render::report_week)
+        ReportCommand::Horizons { ended, output } => {
+            let result = local.call("report.horizons", json!({"include_ended": ended}))?;
+            crate::tracking::print(&output, &result, crate::render::report_horizons)
         }
-        ReportCommand::Month(a) => {
-            let result = local.call("report.month", json!({"month": a.month}))?;
-            crate::tracking::print(&a.output, &result, crate::render::report_month)
-        }
-        ReportCommand::Block(a) => {
-            let horizon = crate::horizon::horizon_id(local, &a.horizon)?;
-            let result = local.call(
-                "report.block",
-                json!({"horizon_id": horizon, "block": a.block}),
-            )?;
-            crate::tracking::print(&a.output, &result, crate::render::report_block)
-        }
-        ReportCommand::Horizon(a) => {
-            let horizon = crate::horizon::horizon_id(local, &a.horizon)?;
-            let result = local.call("report.horizon", json!({"horizon_id": horizon}))?;
-            crate::tracking::print(&a.output, &result, crate::render::report_horizon)
-        }
+        ReportCommand::Week(a) => series(local, "week", a),
+        ReportCommand::Month(a) => series(local, "month", a),
+        ReportCommand::Block(a) => series(local, "block", a),
+        ReportCommand::All(a) => series(local, "all", a),
+        ReportCommand::Custom(a) => series(local, "custom", a),
     }
 }

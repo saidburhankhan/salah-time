@@ -1,11 +1,8 @@
-//! Horizon reports: Day, Week and Month list every horizon of the range with
-//! its own goals (a goal appears only in its own horizon); Block and Horizon
-//! (in `periods`) read one horizon and its goals. The all-work minutes come
-//! from `stats.table` over the same range, so they equal the Statistics
-//! figure for that range.
-mod periods;
+//! Horizon reports: `report.day` lists every horizon of the day with its own
+//! day goals; `report.horizons` and `report.series` (in `series`) read each
+//! horizon's cards and charts. The all-work minutes come from `stats.table`
+//! over the same range, so they equal the Statistics figure for that range.
 mod series;
-pub use periods::*;
 pub use series::*;
 
 use crate::{
@@ -22,7 +19,7 @@ use chrono::{Days, NaiveDate};
 use salah_domain::{
     error::Error,
     goal::{GoalView, Period, State},
-    horizon::{Colour, Horizon, day_colour},
+    horizon::{Colour, Horizon, OutcomeTest, day_colour},
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -39,21 +36,6 @@ pub(crate) fn horizon_day(h: &Horizon, day: NaiveDate) -> HorizonDay {
         starts_in: h.starts_in(day),
         length_days: h.length_days,
     }
-}
-
-/// Live horizons whose span meets `from..=to` (begun by `to`, not ended
-/// before `from`), in position order.
-pub(crate) fn horizons_between(
-    coverage: &Coverage,
-    from: NaiveDate,
-    to: NaiveDate,
-) -> Vec<&Horizon> {
-    coverage
-        .horizons()
-        .iter()
-        .filter(|h| h.deleted_at.is_none())
-        .filter(|h| h.start_day <= to && h.ended_on.is_none_or(|end| end >= from))
-        .collect()
 }
 
 /// The goals of `period` of one horizon live on `at`, viewed at `at`, in
@@ -132,41 +114,41 @@ impl ColourCounts {
     }
 }
 
+/// Day colours with each colour's share of the scored (red, yellow or green)
+/// days. Days without a scoring goal stay out of the denominator and are
+/// counted on their own.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Adherence {
+    #[serde(flatten)]
+    pub counts: ColourCounts,
+    /// Red + yellow + green days: the denominator of the percentages.
+    pub scored: u32,
+    pub green_percent: Option<f64>,
+    pub yellow_percent: Option<f64>,
+    pub red_percent: Option<f64>,
+}
+
+impl From<ColourCounts> for Adherence {
+    fn from(counts: ColourCounts) -> Self {
+        let scored = counts.red + counts.yellow + counts.green;
+        let percent =
+            |n: u32| (scored > 0).then(|| (f64::from(n) * 1000. / f64::from(scored)).round() / 10.);
+        Self {
+            scored,
+            green_percent: percent(counts.green),
+            yellow_percent: percent(counts.yellow),
+            red_percent: percent(counts.red),
+            counts,
+        }
+    }
+}
+
 /// The colour of one running day.
 #[derive(Clone, Debug, Serialize)]
 pub struct WeekDay {
     pub date: NaiveDate,
     pub colour: Option<Colour>,
     pub over: bool,
-}
-
-/// One horizon over a week or month: its own day colours over its running
-/// days so far and its goals of that period.
-#[derive(Clone, Debug, Serialize)]
-pub struct PeriodHorizon {
-    /// Day N etc. on the last day read (the period's last day, or today).
-    #[serde(flatten)]
-    pub horizon: HorizonDay,
-    pub colours: ColourCounts,
-    /// Its week (or month) goals with the period's tier, value and state.
-    pub goals: Vec<GoalView>,
-}
-
-/// `report.week`.
-#[derive(Clone, Debug, Serialize)]
-pub struct WeekReport {
-    /// The Monday.
-    pub week: NaiveDate,
-    pub to: NaiveDate,
-    /// The earliest horizon has completed its first week (today ≥ its Day
-    /// 8); the week report appears from then on.
-    pub available: bool,
-    /// The week's running days through today with their colours.
-    pub days: Vec<WeekDay>,
-    pub colours: ColourCounts,
-    /// Every live horizon whose span meets the week, in position order.
-    pub horizons: Vec<PeriodHorizon>,
-    pub all_work_minutes: i64,
 }
 
 /// The all-work minutes of `stats.table` over a range (projects excluded
@@ -276,15 +258,6 @@ impl DayColours {
             .collect()
     }
 
-    /// The day colours of every running day in `from..=to`.
-    pub(crate) fn overall(&self, from: NaiveDate, to: NaiveDate) -> ColourCounts {
-        let mut counts = ColourCounts::default();
-        for day in self.listed(from, to) {
-            counts.add(day.colour, day.over);
-        }
-        counts
-    }
-
     /// One horizon's colours over its running days in `from..=to`: the worst
     /// state over its own day goals.
     pub(crate) fn in_horizon(
@@ -365,85 +338,31 @@ pub fn day(
     })
 }
 
-/// The earliest Day 1 of a live horizon.
-pub(crate) fn first_day(coverage: &Coverage) -> Option<NaiveDate> {
-    coverage.horizons().iter().map(|h| h.start_day).min()
-}
-
-/// Each horizon meeting `from..=to` with its colours over `from..=seen` and
-/// its goals of `period` viewed at `at`.
-pub(crate) fn period_horizons(
+/// Outcome-test sessions in `from..=to` stored on the projects the
+/// horizon lists, by day.
+pub(crate) fn horizon_tests(
     store: &Store,
-    colouring: &DayColours,
-    period: Period,
+    h: &Horizon,
     from: NaiveDate,
     to: NaiveDate,
-    seen: NaiveDate,
-    at: NaiveDate,
-) -> Result<Vec<PeriodHorizon>, Error> {
-    horizons_between(&colouring.coverage, from, to)
-        .into_iter()
-        .map(|h| {
-            Ok(PeriodHorizon {
-                horizon: horizon_day(h, at),
-                colours: colouring.in_horizon(&h.id, from, seen),
-                goals: horizon_goals_at(store, &h.id, period, at)?,
-            })
-        })
-        .collect()
-}
-
-pub fn week(
-    store: &Store,
-    config: &Config,
-    week: NaiveDate,
     today: NaiveDate,
-) -> Result<WeekReport, Error> {
-    let (monday, sunday) = Period::Week.bounds(week)?;
-    let minutes = Minutes::load(
-        store,
-        config,
-        today,
-        Range {
-            from: monday,
-            to: sunday,
-        },
-    )?;
-    store.read_snapshot(|store| {
-        // Week goals are viewed on the last day so far.
-        let at = sunday.min(today).max(monday);
-        let last = sunday.min(today);
-        let colouring = DayColours::load(store, monday, last)?;
-        let Some(first) = first_day(&colouring.coverage) else {
-            return Ok(WeekReport {
-                week: monday,
-                to: sunday,
-                available: false,
-                days: vec![],
-                colours: ColourCounts::default(),
-                horizons: vec![],
-                all_work_minutes: minutes.all_work,
-            });
-        };
-        Ok(WeekReport {
-            week: monday,
-            to: sunday,
-            available: first
-                .checked_add_days(Days::new(7))
-                .is_some_and(|day8| today >= day8),
-            days: colouring.listed(monday, last),
-            colours: colouring.overall(monday, last),
-            horizons: period_horizons(store, &colouring, Period::Week, monday, sunday, last, at)?,
-            all_work_minutes: minutes.all_work,
-        })
-    })
+) -> Result<Vec<OutcomeTest>, Error> {
+    if from > to {
+        return Ok(vec![]);
+    }
+    let mut tests = Vec::new();
+    for p in horizon::horizon_projects(store, h, today)? {
+        tests.extend(store.outcome_tests(from, to, Some(&p.id))?);
+    }
+    tests.sort_by(|a, b| (a.day, &a.session_id).cmp(&(b.day, &b.session_id)));
+    Ok(tests)
 }
 
 /// The longest range `horizon.colours` reads.
 pub const MAX_COLOUR_DAYS: i64 = 400;
 
 /// `horizon.colours`: the colour of each running day in `from..=to` through
-/// today (the calendar's marks), the same colours `report.week` lists.
+/// today (the calendar's marks), the same colours `report.series` lists in `days`.
 pub fn colours(
     store: &Store,
     from: NaiveDate,

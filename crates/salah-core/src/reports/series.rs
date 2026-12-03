@@ -4,7 +4,7 @@
 //! horizon when it counts toward any of its goals (the union of their
 //! Counts / Except lists), once. A range may span a whole long horizon
 //! (up to [`MAX_SERIES_DAYS`]); sessions are read in `stats` windows.
-use super::{ColourCounts, WeekDay, periods::horizon_tests};
+use super::{ColourCounts, WeekDay, horizon_tests};
 use crate::{
     Store,
     config::Config,
@@ -197,7 +197,7 @@ pub struct Series {
     pub by_hour: Vec<HourMinutes>,
     /// Outcome tests on the horizon's projects in the range through today.
     pub tests: Vec<OutcomeTest>,
-    /// The horizon's whole checkpoint timeline (as `report.horizon`).
+    /// The horizon's whole checkpoint timeline (as `horizon.get`).
     pub checkpoints: Vec<CheckpointView>,
     /// A single-day range: the counted sessions of that day by start (logs
     /// without a start last); empty for a longer range.

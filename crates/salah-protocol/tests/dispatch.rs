@@ -188,11 +188,7 @@ fn mutations_are_exactly_the_writing_methods() {
     assert!(!Dispatcher::is_mutation("status.get"));
     assert!(!Dispatcher::is_mutation("horizon.get"));
     assert!(!Dispatcher::is_mutation("report.day"));
-    assert!(!Dispatcher::is_mutation("report.week"));
     for read in [
-        "report.month",
-        "report.block",
-        "report.horizon",
         "report.horizons",
         "report.series",
         "checkpoint.pending",

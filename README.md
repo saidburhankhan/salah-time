@@ -39,8 +39,8 @@ layer at a time.
   over. Editing the tiers applies from the current period and never rewrites the
   past. Each horizon keeps its own project list (`salah horizon project add|remove`);
   a new goal counts those projects unless told otherwise. The day colour and streak come
-  from the goals of the horizons running that day; Day / Week / Month / Block /
-  Horizon reports group goals by horizon.
+  from the goals of the horizons running that day; the day report groups goals by
+  horizon, and each horizon has its own week, month, block, all and custom reports.
 - **Resources** are notes, links and reminders attached to tasks and epics.
 
 ## Command line
@@ -71,7 +71,17 @@ salah insights --json
 salah goal list
 salah horizon show "Quran 1000"
 salah review show
+salah report day 2031-05-14
+salah report horizons
+salah report week --horizon "Quran 1000" --anchor 2031-05-14
+salah report block --horizon "Quran 1000" --by week
+salah report custom --from 2031-05-01 --to 2031-05-31 --by week
 ```
+
+`salah report week|month|block|all|custom` reads one horizon (`--horizon`, default
+the only one running today) over that range: `--anchor` picks any day of it, `custom`
+takes `--from` and `--to`, and `--by hour|day|week|month` sets the bucket size. The
+command prints the labels, colours and goal states the server computes.
 
 Every command has `--help`, and most accept `--json`. Ids may be shortened to
 a unique prefix. Other subcommands manage projects, epics, tags, metrics,

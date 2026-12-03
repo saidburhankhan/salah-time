@@ -135,8 +135,12 @@ fn horizon_colours_lists_each_day_from_day_one_through_today() {
             ("2031-05-14", json!("red"), json!(false)),
         ]
     );
-    // The same colours day.get and report.week read.
-    let week = good(&mut rpc, "report.week", json!({"week":"2031-05-14"}));
+    // The same colours day.get and report.series read.
+    let week = good(
+        &mut rpc,
+        "report.series",
+        json!({"horizon_id":hz,"range":"week","anchor":"2031-05-14"}),
+    );
     assert_eq!(
         week["days"].as_array().unwrap(),
         &days.as_array().unwrap()[2..]
@@ -177,7 +181,7 @@ pub(super) fn table_minutes(rpc: &mut Session, from: &str, to: &str, project: &s
 }
 
 #[test]
-fn day_and_week_reports_match_fixtures_and_stats_table() {
+fn day_report_and_week_series_match_fixtures_and_stats_table() {
     let h = Harness::new();
     let mut rpc = Session::open(&h, "2031-05-01T12:00:00+05:00");
     let mut fixtures = Fixtures::default();
@@ -353,26 +357,41 @@ fn day_and_week_reports_match_fixtures_and_stats_table() {
         .unwrap();
     assert_eq!(all_work["progress"]["value"], 175.0);
 
-    let week = fixtures.check(
-        "report_week",
-        rpc.request("report.week", json!({"week":"2031-05-14"})),
-    );
-    assert_eq!(week["week"], "2031-05-12");
-    assert_eq!(week["available"], true);
-    assert_eq!(week["days"].as_array().unwrap().len(), 3, "Monday to today");
-    let horizons = week["horizons"].as_array().unwrap();
-    assert_eq!(horizons.len(), 2, "Later begins after the week");
-    let q = &horizons[0]["goals"][0];
+    // Each horizon's week through report.series: its week goals and own day colours.
+    let week = |rpc: &mut Session, id: &str| {
+        good(
+            rpc,
+            "report.series",
+            json!({"horizon_id":id,"range":"week","anchor":"2031-05-14"}),
+        )
+    };
+    let weekly = |r: &Value| -> Vec<Value> {
+        r["goals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|g| g["period"] == "week")
+            .cloned()
+            .collect()
+    };
+    let main_week = week(&mut rpc, &hz);
+    assert_eq!(main_week["range"]["from"], "2031-05-12");
+    let days = main_week["days"].as_array().unwrap();
+    assert_eq!(days.len(), 3, "Monday to today");
+    assert_eq!(days.iter().filter(|d| d["colour"] == "yellow").count(), 1);
+    let q = &weekly(&main_week)[0]["periods"][0];
     assert_eq!(
-        q["progress"]["value"],
+        q["value"],
         json!(table_minutes(&mut rpc, "2031-05-12", "2031-05-18", &quran).as_f64())
     );
-    assert_eq!(q["progress"]["value"], 135.0);
-    assert_eq!(q["progress"]["state"], "red");
-    assert_eq!(horizons[1]["goals"][0]["progress"]["value"], 30.0);
-    assert_eq!(horizons[0]["colours"]["yellow"], 1);
+    assert_eq!(q["value"], 135.0);
+    assert_eq!(q["state"], "red");
+    let health_week = week(&mut rpc, &fit);
+    assert_eq!(weekly(&health_week)[0]["periods"][0]["value"], 30.0);
     // Health has no day goals: its days have no colour.
-    assert_eq!(horizons[1]["colours"]["none"], 3);
+    let days = health_week["days"].as_array().unwrap();
+    assert_eq!(days.len(), 3);
+    assert!(days.iter().all(|d| d["colour"].is_null()));
 
     let review = good(&mut rpc, "review.get", json!({"week":"2031-05-12"}));
     let goals = review["summary"]["goals"].as_array().unwrap();
@@ -380,12 +399,10 @@ fn day_and_week_reports_match_fixtures_and_stats_table() {
     assert!(goals.iter().all(|g| g["progress"]["state"].is_string()));
     assert!(goals.iter().all(|g| g["horizon_name"].is_string()));
 
-    // A horizon still in its first week: the week report is not offered yet.
+    // Before the horizon's Day 1 the day report is not available.
     let early = Harness::new();
     let mut fresh = Session::open(&early, NOW);
     add_horizon(&mut fresh, "h", "Horizon", "2031-05-10", None);
-    let week = good(&mut fresh, "report.week", json!({}));
-    assert_eq!(week["available"], false);
     let day = good(&mut fresh, "report.day", json!({"day":"2031-05-09"}));
     assert_eq!(day["available"], false);
     bad(
