@@ -33,12 +33,28 @@ function trimmed(value, digits) {
   return String(Math.round(value * scale) / scale)
 }
 
-// A server-provided `scope_label` wins; otherwise the loaded lists name the
-// scope, and an unresolved one (e.g. a task not on today's plan) falls back to
-// a generic "Task"/"Epic"/"Project" label so no chip is blank.
+function labels(entries) {
+  return list(entries).map(function(entry) { return text(entry && entry.label) })
+    .filter(function(label) { return label !== "" })
+}
+
+// The goal's `scope` names it: the included labels joined with " + ", or
+// all work, then "except …" for excluded entries. Without `scope` the
+// server's `scope_label` wins; otherwise the loaded lists name the single
+// scope id, and an unresolved one (e.g. a task not on today's plan) falls
+// back to a generic "Task"/"Epic"/"Project" label so no chip is blank.
 function scopeLabel(goal, ctx) {
   var strings = ctx.strings || {}
   var hit = null
+  var scope = goal.scope
+  if (scope && typeof scope === "object") {
+    var included = labels(scope.include)
+    var excluded = labels(scope.exclude)
+    var base = included.length ? included.join(" + ") : text(strings.allWork)
+    if (!excluded.length) return base
+    var except = text(strings.except) || "except %1"
+    return base + " " + except.replace("%1", excluded.join(", "))
+  }
   if (goal.scope_label) return text(goal.scope_label)
   if (goal.item_id) {
     hit = findBy(ctx.items, "id", goal.item_id)
@@ -52,7 +68,7 @@ function scopeLabel(goal, ctx) {
     hit = findBy(ctx.projects, "id", goal.project_id)
     return hit ? text(hit.name) : text(strings.project)
   }
-  return text(ctx.strings && ctx.strings.allWork)
+  return text(strings.allWork)
 }
 
 function metricInfo(goal, ctx) {
@@ -110,7 +126,7 @@ function chipFor(goal, ctx) {
 
 // Today's goals first, then this week's, then this month's, keeping the server position order
 // within each group. `ctx`: {projects, epics, items, metrics, strings:{allWork,
-// task, epic, project, none, sumOverflow, minuteUnit}}.
+// except, task, epic, project, none, sumOverflow, minuteUnit}}.
 // Returns {chips: first MAX_CHIPS, more: count hidden}.
 function goalChips(goals, ctx, max) {
   var limit = max === undefined ? MAX_CHIPS : max

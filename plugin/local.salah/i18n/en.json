@@ -161,6 +161,7 @@
   "session.skipTooltip": "Mark done without metrics or a note",
   "session.running": "running",
   "goal.allWork": "All work",
+  "goal.except": "except %1",
   "goal.task": "Task",
   "goal.epic": "Epic",
   "goal.project": "Project",

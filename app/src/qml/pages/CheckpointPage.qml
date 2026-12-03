@@ -4,16 +4,18 @@ import QtQuick.Layouts
 import "../controls"
 import "../reports"
 import "../reports/ReportText.js" as ReportText
+import "../goals/GoalText.js" as GoalText
 
 // The checkpoint review, one per horizon checkpoint. A selector picks the
 // horizon when several are due. For the selected horizon: its checkpoint
-// (and the earlier ones it passes), adherence since the previous one, per
-// attached project the outcome-test values against the previous checkpoint,
-// minutes and a decision (keep / adjust / end / replace, default keep) with
-// a note; at the final checkpoint the horizon decision (renew with a new
-// length or open-ended, or end); then the focus project and a review note.
-// Save sends one checkpoint.review. Past reviews follow, each editable and
-// deletable.
+// (and the earlier ones it passes), adherence since the previous one and
+// the outcome-test values against the previous checkpoint; then per goal of
+// the horizon its periods' states in the window and a decision (keep /
+// adjust / end / replace, default keep) with a note, where Adjust opens the
+// goal's floor / target / ceiling in place; at the final checkpoint the
+// horizon decision (renew with a new length or open-ended, or end); then the
+// focus project and a review note. Save sends one checkpoint.review. Past
+// reviews follow, each editable and deletable.
 ScrollView {
     id: page
     objectName: "checkpointPage"
@@ -29,14 +31,15 @@ ScrollView {
     }
     readonly property string currentId: current ? String(current.horizon.id) : ""
     readonly property bool due: !!current
-    // Drafts by horizon id: {decisions: {membership_id: {decision, note}},
+    // Drafts by horizon id: {decisions: {goal_id: {decision, note, floor,
+    // target, ceiling}},
     // horizonDecision, length, open, note, focus}.
     property var drafts: ({})
     property bool saving: false
     property string errorText: ""
     property bool savedOnce: false
     readonly property var draftNow: draftFor(currentId)
-    readonly property bool complete: due && (!current.final || draftNow.horizonDecision !== "")
+    readonly property bool complete: due && (!current.final || draftNow.horizonDecision !== "") && tiersValid
     readonly property var shownReviews: backend.checkpointReviews || []
     clip: true
     contentWidth: availableWidth
@@ -57,21 +60,43 @@ ScrollView {
         next[currentId] = row
         drafts = next
     }
-    function decisionOf(membershipId) {
-        var d = draftNow.decisions[membershipId]
+    function decisionOf(goalId) {
+        var d = draftNow.decisions[goalId]
         return d ? d.decision : "keep"
     }
-    function noteOf(membershipId) {
-        var d = draftNow.decisions[membershipId]
+    function noteOf(goalId) {
+        var d = draftNow.decisions[goalId]
         return d ? d.note : ""
     }
-    function setDecision(membershipId, key, value) {
+    function tierOf(goalId, key) {
+        var d = draftNow.decisions[goalId]
+        return d && d[key] !== undefined && d[key] !== null ? String(d[key]) : ""
+    }
+    function bound(value) { return value === null || value === undefined ? "" : String(value) }
+    // Adjust starts from the goal's current tier.
+    function setDecision(goalId, key, value, goal) {
         var decisions = Object.assign({}, draftNow.decisions)
-        var row = Object.assign({ decision: "keep", note: "" }, decisions[membershipId] || {})
+        var row = Object.assign({ decision: "keep", note: "" }, decisions[goalId] || {})
         row[key] = value
-        decisions[membershipId] = row
+        if (key === "decision" && value === "adjust" && row.target === undefined && goal) {
+            row.floor = goal.direction === "at_most" ? "" : bound(goal.floor)
+            row.target = bound(goal.target)
+            row.ceiling = bound(goal.ceiling)
+        }
+        decisions[goalId] = row
         setDraft("decisions", decisions)
     }
+    // An adjusted tier: a target above zero, floor <= target <= ceiling.
+    function tierValid(goalId) {
+        if (decisionOf(goalId) !== "adjust") return true
+        var num = t => String(t).trim() === "" ? null : Number(String(t).replace(",", "."))
+        var floor = num(tierOf(goalId, "floor")), target = num(tierOf(goalId, "target")), ceiling = num(tierOf(goalId, "ceiling"))
+        if (target === null) return floor === null && ceiling === null
+        return Number.isFinite(target) && target > 0
+            && (floor === null || (Number.isFinite(floor) && floor >= 0 && floor <= target))
+            && (ceiling === null || (Number.isFinite(ceiling) && ceiling >= target))
+    }
+    readonly property bool tiersValid: !due || (current.goals || []).every(g => tierValid(String(g.id)))
     // The focus project: the draft's, else the horizon's current focus.
     function focusId() {
         if (draftNow.focus !== null) return draftNow.focus
@@ -85,8 +110,16 @@ ScrollView {
             horizon_id: currentId,
             checkpoint: current.checkpoint,
             final: !!current.final,
-            decisions: (current.projects || []).map(p => ({ membership_id: p.membership_id,
-                decision: decisionOf(p.membership_id), note: noteOf(p.membership_id) })),
+            decisions: (current.goals || []).map(function(g) {
+                var id = String(g.id)
+                var row = { goal_id: id, decision: decisionOf(id), note: noteOf(id) }
+                if (row.decision === "adjust") {
+                    row.floor = tierOf(id, "floor")
+                    row.target = tierOf(id, "target")
+                    row.ceiling = tierOf(id, "ceiling")
+                }
+                return row
+            }),
             horizon_decision: current.final ? d.horizonDecision : "",
             renew_length_days: d.length,
             renew_open: d.open,
@@ -222,78 +255,73 @@ ScrollView {
             }
         }
 
+        // Outcome tests on the horizon's projects: now vs the previous window.
+        ReportSection {
+            id: tests
+            objectName: "checkpointTests"
+            readonly property var compare: page.due ? ReportText.compareTests(page.win, page.current.tests, page.current.previous_tests) : []
+            visible: page.due && ((page.current.tests || []).length > 0 || compare.length > 0)
+            win: page.win
+            title: qsTr("Outcome tests")
+            detail: page.due && page.current.previous ? qsTr("now vs checkpoint %1").arg(page.current.previous.checkpoint) : ""
+            Repeater {
+                model: tests.compare
+                Label {
+                    required property var modelData
+                    text: modelData.name + "  " + modelData.now + "  (" + qsTr("was %1").arg(modelData.before) + ")"
+                    textFormat: Text.PlainText
+                    color: modelData.delta === null ? page.win.text
+                        : modelData.delta > 0 ? "#6c9a64" : modelData.delta < 0 ? "#b5574a" : page.win.text
+                    font.pixelSize: 13
+                }
+            }
+            TestList {
+                Layout.fillWidth: true
+                win: page.win
+                tests: page.due ? (page.current.tests || []) : []
+            }
+        }
+
         Label {
-            visible: page.due && (page.current.projects || []).length === 0
+            objectName: "checkpointNoGoals"
+            visible: page.due && (page.current.goals || []).length === 0
             Layout.fillWidth: true
-            text: qsTr("No project is attached to this horizon right now.")
+            text: qsTr("This horizon has no active goal. Add goals on the Horizons page.")
             textFormat: Text.PlainText
             color: page.win.muted
         }
 
-        // One decision per attached project.
+        // One decision per goal of the horizon.
         Repeater {
-            model: page.due ? (page.current.projects || []) : []
+            model: page.due ? (page.current.goals || []) : []
             ReportSection {
-                id: project
+                id: goalRow
                 required property var modelData
-                readonly property string memberId: String(modelData.membership_id)
-                readonly property var compare: ReportText.compareTests(page.win, modelData.tests, modelData.previous_tests)
-                objectName: "checkpointProject_" + memberId
+                readonly property string goalId: String(modelData.id)
+                readonly property bool adjusting: page.decisionOf(goalId) === "adjust"
+                readonly property bool atMost: modelData.direction === "at_most"
+                objectName: "checkpointGoal_" + goalId
                 win: page.win
-                title: modelData.project.name
-                dotColor: modelData.project.color || page.win.muted
-                detail: ReportText.kindText(modelData.kind) + "  ·  " + qsTr("joined %1").arg(page.win.dateLabel(modelData.joined_on))
+                title: GoalText.scopeText(modelData)
+                detail: [GoalText.kindText(modelData.kind),
+                         GoalText.periodText(modelData, qsTr("Day"), qsTr("Week"), qsTr("Month")),
+                         GoalText.tierText(page.win, modelData)].filter(Boolean).join("  ·  ")
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 12
                     AdherenceBar {
                         Layout.fillWidth: true
                         win: page.win
-                        adherence: project.modelData.adherence || ({})
+                        adherence: ReportText.stateShares(goalRow.modelData.counts)
                         implicitHeight: 10
                     }
                     Label {
-                        text: (project.modelData.adherence && project.modelData.adherence.scored
-                                ? qsTr("%1 green").arg(ReportText.percent(project.modelData.adherence.green_percent))
-                                : qsTr("No scored days"))
-                            + "  ·  " + page.win.durationText(project.modelData.minutes)
-                            + " · " + qsTr("%1 sessions").arg(project.modelData.sessions || 0)
+                        text: ReportText.stateCountsText(goalRow.modelData.counts)
                         textFormat: Text.PlainText
                         color: page.win.text
                         font.pixelSize: 12
                         font.features: { "tnum": 1 }
                     }
-                }
-                // Outcome-test values now against the previous checkpoint's window.
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: project.compare.length > 0
-                    spacing: 3
-                    Label {
-                        text: page.current && page.current.previous
-                            ? qsTr("Outcome tests: now vs checkpoint %1").arg(page.current.previous.checkpoint)
-                            : qsTr("Outcome tests")
-                        textFormat: Text.PlainText
-                        color: page.win.muted
-                        font.pixelSize: 12
-                    }
-                    Repeater {
-                        model: project.compare
-                        Label {
-                            required property var modelData
-                            text: modelData.name + "  " + modelData.now + "  (" + qsTr("was %1").arg(modelData.before) + ")"
-                            textFormat: Text.PlainText
-                            color: modelData.delta === null ? page.win.text
-                                : modelData.delta > 0 ? "#6c9a64" : modelData.delta < 0 ? "#b5574a" : page.win.text
-                            font.pixelSize: 13
-                        }
-                    }
-                }
-                TestList {
-                    Layout.fillWidth: true
-                    win: page.win
-                    tests: project.modelData.tests || []
-                    emptyText: qsTr("No outcome test since the last checkpoint.")
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -302,21 +330,68 @@ ScrollView {
                         model: page.current ? (page.current.decisions || []) : []
                         ChoiceChip {
                             required property string modelData
-                            objectName: "checkpointDecision_" + project.modelData.project.id + "_" + modelData
+                            objectName: "checkpointDecision_" + goalRow.goalId + "_" + modelData
                             win: page.win
                             implicitHeight: 34
                             text: ReportText.decisionText(modelData)
-                            selected: page.decisionOf(project.memberId) === modelData
-                            onClicked: page.setDecision(project.memberId, "decision", modelData)
+                            selected: page.decisionOf(goalRow.goalId) === modelData
+                            onClicked: page.setDecision(goalRow.goalId, "decision", modelData, goalRow.modelData)
                         }
                     }
                     TextField {
-                        objectName: "checkpointNote_" + project.modelData.project.id
+                        objectName: "checkpointNote_" + goalRow.goalId
                         Layout.fillWidth: true
                         Layout.leftMargin: 6
-                        placeholderText: qsTr("Note for this project (optional)")
-                        text: page.noteOf(project.memberId)
-                        onTextEdited: page.setDecision(project.memberId, "note", text)
+                        placeholderText: qsTr("Note for this goal (optional)")
+                        text: page.noteOf(goalRow.goalId)
+                        onTextEdited: page.setDecision(goalRow.goalId, "note", text)
+                    }
+                }
+                // Adjust: the new tier, applied from the current period.
+                RowLayout {
+                    objectName: "checkpointTier_" + goalRow.goalId
+                    visible: goalRow.adjusting
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Label {
+                        text: qsTr("New tier")
+                        color: page.win.muted
+                        font.pixelSize: 13
+                    }
+                    TextField {
+                        objectName: "checkpointTierFloor_" + goalRow.goalId
+                        visible: !goalRow.atMost
+                        Layout.preferredWidth: 110
+                        placeholderText: qsTr("Floor")
+                        inputMethodHints: Qt.ImhFormattedNumbersOnly
+                        text: page.tierOf(goalRow.goalId, "floor")
+                        onTextEdited: page.setDecision(goalRow.goalId, "floor", text)
+                    }
+                    TextField {
+                        objectName: "checkpointTierTarget_" + goalRow.goalId
+                        Layout.preferredWidth: 110
+                        placeholderText: qsTr("Target")
+                        inputMethodHints: Qt.ImhFormattedNumbersOnly
+                        text: page.tierOf(goalRow.goalId, "target")
+                        onTextEdited: page.setDecision(goalRow.goalId, "target", text)
+                    }
+                    TextField {
+                        objectName: "checkpointTierCeiling_" + goalRow.goalId
+                        Layout.preferredWidth: 110
+                        placeholderText: qsTr("Ceiling")
+                        inputMethodHints: Qt.ImhFormattedNumbersOnly
+                        text: page.tierOf(goalRow.goalId, "ceiling")
+                        onTextEdited: page.setDecision(goalRow.goalId, "ceiling", text)
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: !page.tierValid(goalRow.goalId) ? qsTr("Floor ≤ target ≤ ceiling, target above zero.")
+                            : page.tierOf(goalRow.goalId, "target").trim() === "" ? qsTr("Empty target: only record the adjust.")
+                            : qsTr("Applies from the current period; past periods keep theirs.")
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: page.tierValid(goalRow.goalId) ? page.win.muted : "#b5574a"
+                        font.pixelSize: 12
                     }
                 }
             }
@@ -331,7 +406,7 @@ ScrollView {
             detail: qsTr("final checkpoint")
             Label {
                 Layout.fillWidth: true
-                text: qsTr("Renew starts a successor the day after Day %1 with the same name, outcome and projects; End closes it on Day %1.")
+                text: qsTr("Renew starts a successor the day after Day %1 with the same name and outcome and a copy of each goal still active; End closes it and its goals on Day %1.")
                     .arg(page.due ? page.current.checkpoint : 0)
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
@@ -408,16 +483,16 @@ ScrollView {
                     onClicked: page.setDraft("focus", "")
                 }
                 Repeater {
-                    model: page.due ? (page.current.projects || []) : []
+                    model: page.due ? (page.current.horizon.projects || []) : []
                     ChoiceChip {
                         required property var modelData
-                        objectName: "checkpointFocus_" + modelData.project.id
+                        objectName: "checkpointFocus_" + modelData.id
                         win: page.win
                         implicitHeight: 34
-                        text: modelData.project.name
-                        dotColor: modelData.project.color || "transparent"
-                        selected: page.focusId() === String(modelData.project.id)
-                        onClicked: page.setDraft("focus", String(modelData.project.id))
+                        text: String(modelData.name || "")
+                        dotColor: modelData.color || "transparent"
+                        selected: page.focusId() === String(modelData.id)
+                        onClicked: page.setDraft("focus", String(modelData.id))
                     }
                 }
             }
@@ -443,7 +518,9 @@ ScrollView {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: page.errorText || (page.complete ? "" : qsTr("Choose whether to renew or end the horizon."))
+                    text: page.errorText || (page.complete ? ""
+                        : !page.tiersValid ? qsTr("Fix the adjusted tiers first.")
+                        : qsTr("Choose whether to renew or end the horizon."))
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     color: page.errorText ? "#b5574a" : page.win.muted

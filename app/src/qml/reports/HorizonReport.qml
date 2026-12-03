@@ -2,11 +2,12 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "ReportText.js" as ReportText
+import "../goals/GoalText.js" as GoalText
 
 // report.horizon (one horizon): Day N of its length, outcome and checkpoints
-// with their reviews, the horizon's adherence per block, then per attached
-// project (each span) its type, dates, adherence per block and outcome-test
-// values; the horizon's past checkpoint reviews last.
+// with their reviews, the horizon's adherence per block, then each of its
+// goals (ended ones too) with its periods' states per block, the outcome
+// tests, and the horizon's past checkpoint reviews last.
 ColumnLayout {
     id: view
     objectName: "horizonReport"
@@ -14,7 +15,7 @@ ColumnLayout {
     property var report: ({})
     property var reviews: []
     readonly property var horizon: report.horizon || ({})
-    readonly property var projects: report.projects || []
+    readonly property var goals: report.goals || []
     readonly property var ownReviews: (reviews || []).filter(r => String(r.horizon_id) === String(view.horizon.id))
     spacing: 12
 
@@ -102,32 +103,46 @@ ColumnLayout {
     }
 
     Label {
-        visible: view.projects.length === 0
+        visible: view.goals.length === 0
         Layout.fillWidth: true
-        text: qsTr("No project is attached to this horizon yet. Attach projects on the Horizons page.")
+        text: qsTr("This horizon has no goal yet. Add goals on the Horizons page.")
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
         color: view.win.muted
     }
 
     Repeater {
-        model: view.projects
+        model: view.goals
         ReportSection {
             id: row
             required property var modelData
-            readonly property bool closed: !!modelData.left_on
-            objectName: "horizonReportProject_" + modelData.membership_id
+            readonly property bool closed: !!modelData.ends_on
+            objectName: "horizonReportGoal_" + modelData.id
             win: view.win
-            title: modelData.project.name + (closed ? "  ·  " + qsTr("left %1").arg(view.win.dateLabel(modelData.left_on)) : "")
-            dotColor: modelData.project.color || view.win.muted
-            detail: ReportText.kindText(modelData.kind) + "  ·  " + qsTr("joined %1").arg(view.win.dateLabel(modelData.joined_on))
+            title: GoalText.scopeText(modelData) + (closed ? "  ·  " + qsTr("ended %1").arg(view.win.dateLabel(modelData.ends_on)) : "")
+            detail: [GoalText.periodText(modelData, qsTr("Day"), qsTr("Week"), qsTr("Month")),
+                     GoalText.kindText(modelData.kind), GoalText.tierText(view.win, modelData)].filter(Boolean).join("  ·  ")
             opacity: closed ? 0.75 : 1
-            BlockStrip { blocks: row.modelData.adherence || [] }
-            TestList {
+            BlockStrip { blocks: (row.modelData.blocks || []).map(b => Object.assign({ block: b.block }, ReportText.stateShares(b))) }
+            Label {
                 Layout.fillWidth: true
-                win: view.win
-                tests: row.modelData.tests || []
+                text: ReportText.stateCountsText(row.modelData.counts)
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                color: view.win.muted
+                font.pixelSize: 12
             }
+        }
+    }
+
+    ReportSection {
+        objectName: "horizonReportTests"
+        visible: (view.report.tests || []).length > 0
+        win: view.win
+        TestList {
+            Layout.fillWidth: true
+            win: view.win
+            tests: view.report.tests || []
         }
     }
 

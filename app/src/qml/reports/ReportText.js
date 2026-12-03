@@ -48,21 +48,6 @@ function checkpointText(nc) {
     return text + (nc.final ? " " + qsTr("(final)") : "")
 }
 
-// "Quran 1000: growth  ·  Career season: process" for a report row's
-// horizons ([{horizon_name, kind}]); falls back to the row's own kind.
-function attachmentsText(horizons, kind) {
-    var list = horizons || []
-    if (!list.length) return kindText(kind)
-    return list.map(function(h) {
-        return String(h.horizon_name || "") + ": " + kindText(h.kind).toLowerCase()
-    }).join("  ·  ")
-}
-
-// "Quran 1000 · Career season" for a row's attachments.
-function horizonNames(horizons) {
-    return (horizons || []).map(function(h) { return String(h.horizon_name || h.name || "") }).filter(Boolean).join("  ·  ")
-}
-
 function decisionText(decision) {
     switch (String(decision || "")) {
     case "keep": return qsTr("Keep")
@@ -100,18 +85,29 @@ function countsText(counts) {
     return parts.length ? parts.join("  ·  ") : qsTr("No days yet")
 }
 
-// The minutes day goal a project row is measured by: the project's own
-// minutes goal first, then any minutes goal of its epics or routines.
-function minutesGoal(goals, projectId) {
-    var list = goals || []
-    var own = null, other = null
-    for (var i = 0; i < list.length; i++) {
-        var goal = list[i]
-        if (goal.metric_id) continue
-        if (String(goal.project_id || "") === String(projectId || "")) { own = goal; break }
-        if (!other) other = goal
-    }
-    return own || other
+// "3 green · 1 yellow · 2 red" over a goal's StateCounts (its scored
+// periods); zero counts are left out.
+function stateCountsText(counts) {
+    var c = counts || {}
+    var parts = []
+    if (c.green) parts.push(qsTr("%1 green").arg(c.green))
+    if (c.over) parts.push(qsTr("%1 over").arg(c.over))
+    if (c.yellow) parts.push(qsTr("%1 yellow").arg(c.yellow))
+    if (c.red) parts.push(qsTr("%1 red").arg(c.red))
+    if (c.none) parts.push(qsTr("%1 without value").arg(c.none))
+    if (c.paused) parts.push(qsTr("%1 paused").arg(c.paused))
+    return parts.length ? parts.join("  ·  ") : qsTr("No period yet")
+}
+
+// A StateCounts as an Adherence-like share for AdherenceBar: over counts as
+// green; none and paused are left out.
+function stateShares(counts) {
+    var c = counts || {}
+    var green = Number(c.green || 0) + Number(c.over || 0), yellow = Number(c.yellow || 0), red = Number(c.red || 0)
+    var scored = green + yellow + red
+    var pct = function(n) { return scored ? Math.round(n * 1000 / scored) / 10 : null }
+    return { green: green, yellow: yellow, red: red, over: Number(c.over || 0), none: Number(c.none || 0),
+             scored: scored, green_percent: pct(green), yellow_percent: pct(yellow), red_percent: pct(red) }
 }
 
 // "Score 7" for an outcome test's values ("—" without any).

@@ -3,16 +3,16 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "ReportText.js" as ReportText
 
-// report.month: colour counts, each horizon project's total with its change
-// against the previous month, its month goals, and all work.
+// report.month: colour counts, then each horizon with its own colour counts
+// and its month goals against their tiers, and all work with its change
+// against the previous month.
 ColumnLayout {
     id: view
     objectName: "monthReport"
     property var win
     property var report: ({})
-    readonly property var projects: report.projects || []
+    readonly property var groups: report.horizons || []
     readonly property var allWork: report.all_work || ({})
-    readonly property real largest: projects.reduce((m, p) => Math.max(m, Number(p.minutes || 0), Number(p.previous_minutes || 0)), 1)
     spacing: 12
 
     component Counts: RowLayout {
@@ -57,44 +57,12 @@ ColumnLayout {
     }
 
     Repeater {
-        model: view.projects
-        ReportSection {
-            id: row
+        model: view.groups
+        HorizonGoals {
             required property var modelData
-            objectName: "monthReportProject_" + modelData.project.id
             win: view.win
-            title: modelData.project.name
-            dotColor: modelData.project.color || view.win.muted
-            detail: ReportText.attachmentsText(modelData.horizons, modelData.kind)
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                TierBar {
-                    Layout.fillWidth: true
-                    win: view.win
-                    value: Number(row.modelData.minutes || 0)
-                    maxValue: view.largest
-                }
-                Label {
-                    Layout.preferredWidth: 200
-                    horizontalAlignment: Text.AlignRight
-                    text: view.win.durationText(row.modelData.minutes) + "  ·  "
-                        + qsTr("%1 vs last month").arg(ReportText.change(view.win, row.modelData.change_minutes))
-                    textFormat: Text.PlainText
-                    color: view.win.text
-                    font.pixelSize: 13
-                    font.features: { "tnum": 1 }
-                }
-            }
-            Repeater {
-                model: row.modelData.goals || []
-                GoalLine {
-                    required property var modelData
-                    win: view.win
-                    goal: modelData
-                }
-            }
-            Counts { colours: row.modelData.colours || ({}) }
+            horizon: modelData
+            period: "month"
         }
     }
 
@@ -104,13 +72,5 @@ ColumnLayout {
         title: qsTr("All work")
         detail: view.win.durationText(view.allWork.minutes) + "  ·  "
             + qsTr("%1 vs last month").arg(ReportText.change(view.win, view.allWork.change_minutes))
-        Repeater {
-            model: view.allWork.goals || []
-            GoalLine {
-                required property var modelData
-                win: view.win
-                goal: modelData
-            }
-        }
     }
 }

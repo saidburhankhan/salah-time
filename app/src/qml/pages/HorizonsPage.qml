@@ -4,10 +4,11 @@ import QtQuick.Layouts
 import "../controls"
 import "../horizons"
 
-// Horizons: the home of everything long-term. Each horizon (several run at
-// once) shows its Day N, length, next checkpoint and attached projects, with
-// links to its reports and a due checkpoint review. Add, edit, reorder, end,
-// reopen and delete horizons; attach, edit, detach and delete projects.
+// Horizons: the home of everything long-term, and of goals. Each horizon
+// (several run at once) shows its Day N, length, block, next checkpoint, its
+// goals with today's state and the projects they count, with links to its
+// reports and a due checkpoint review. Add, edit, reorder, end, reopen and
+// delete horizons; a horizon's Edit adds, edits, ends and deletes its goals.
 // Ended horizons are collapsed at the end.
 ScrollView {
     id: page
@@ -21,11 +22,22 @@ ScrollView {
     clip: true
     contentWidth: availableWidth
 
-    function open() { backend.loadHorizons() }
+    function open() {
+        backend.loadHorizons()
+        // The goal form picks projects, epics and routines and names metrics.
+        backend.loadSettings()
+        backend.loadTrackingItems()
+        if (backend.offlineMode) backend.loadGoals()
+    }
     onVisibleChanged: if (visible) open()
     Connections {
         target: backend
-        function onTodayDayChanged() { if (page.visible) page.open() }
+        function onTodayDayChanged() {
+            if (!page.visible) return
+            page.open()
+            // Goals roll over to the new day's periods.
+            if (!backend.offlineMode) backend.loadGoals()
+        }
     }
 
     ColumnLayout {
@@ -38,7 +50,7 @@ ScrollView {
             Label {
                 Layout.fillWidth: true
                 text: page.all.length === 0
-                    ? qsTr("A horizon is a stretch of days toward an outcome: Quran 1000, Health, a 40-day career season. Attach projects to it; each horizon has its own Day N, checkpoints, reports and reviews.")
+                    ? qsTr("A horizon is a stretch of days toward an outcome: Quran 1000, Health, a 40-day career season. It holds its goals; each horizon has its own Day N, checkpoints, reports and reviews.")
                     : qsTr("%1 running  ·  %2 ended").arg(page.current.length).arg(page.ended.length)
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap

@@ -5,18 +5,15 @@ import "ReportText.js" as ReportText
 import "../goals/GoalText.js" as GoalText
 
 // report.day (global): the day's colour, streak and each horizon's Day N,
-// then each attached project's minutes against its day goal tiers (with the
-// horizons it is in) and the plan lines of its routines and tasks, and the
-// all-work line.
+// then each horizon with its day goals against their tiers (a goal shows
+// under its own horizon), and the all-work minutes.
 ColumnLayout {
     id: view
     objectName: "dayReport"
     property var win
     property var report: ({})
     readonly property var horizon: report.horizon || ({})
-    readonly property var projects: report.projects || []
-    readonly property var allWork: report.all_work || ({})
-    readonly property real largest: projects.reduce((m, p) => Math.max(m, Number(p.minutes || 0)), 1)
+    readonly property var groups: report.horizons || []
     spacing: 12
 
     function colourText() {
@@ -74,91 +71,12 @@ ColumnLayout {
     }
 
     Repeater {
-        model: view.projects
-        ReportSection {
-            id: row
+        model: view.groups
+        HorizonGoals {
             required property var modelData
-            readonly property var goal: ReportText.minutesGoal(modelData.goals, modelData.project.id)
-            readonly property var lines: (modelData.routines || []).map(r => Object.assign({ routine: true }, r))
-                .concat((modelData.tasks || []).map(t => Object.assign({ routine: false }, t)))
-            objectName: "dayReportProject_" + modelData.project.id
             win: view.win
-            title: modelData.project.name
-            dotColor: modelData.project.color || view.win.muted
-            detail: ReportText.attachmentsText(modelData.horizons, modelData.kind)
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                ColourDot {
-                    win: view.win
-                    colour: row.modelData.colour
-                    over: !!row.modelData.over
-                }
-                TierBar {
-                    Layout.fillWidth: true
-                    win: view.win
-                    goal: row.goal
-                    value: Number(row.modelData.minutes || 0)
-                    maxValue: view.largest
-                }
-                Label {
-                    Layout.preferredWidth: 230
-                    horizontalAlignment: Text.AlignRight
-                    text: view.win.durationText(row.modelData.minutes)
-                        + (row.goal ? " / " + GoalText.amount(view.win, row.goal, row.goal.target) : "")
-                        + (row.modelData.planned_minutes ? "  ·  " + qsTr("plan %1").arg(view.win.durationText(row.modelData.planned_minutes)) : "")
-                    textFormat: Text.PlainText
-                    color: view.win.text
-                    font.pixelSize: 13
-                    font.features: { "tnum": 1 }
-                }
-            }
-            Repeater {
-                model: row.modelData.goals || []
-                GoalLine {
-                    required property var modelData
-                    win: view.win
-                    goal: modelData
-                }
-            }
-            Repeater {
-                model: row.lines
-                RowLayout {
-                    id: plan
-                    required property var modelData
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Label {
-                        text: plan.modelData.done ? "✓" : plan.modelData.routine ? "↻" : "•"
-                        color: plan.modelData.done ? "#6c9a64" : view.win.muted
-                        font.pixelSize: 12
-                        Layout.preferredWidth: 14
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: plan.modelData.title
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        color: view.win.text
-                        font.pixelSize: 13
-                    }
-                    Label {
-                        text: view.win.durationText(plan.modelData.minutes)
-                            + (plan.modelData.planned_minutes ? " / " + view.win.durationText(plan.modelData.planned_minutes) : "")
-                        textFormat: Text.PlainText
-                        color: Number(plan.modelData.minutes) >= Number(plan.modelData.planned_minutes || 0) && plan.modelData.minutes > 0
-                            ? "#6c9a64" : view.win.muted
-                        font.pixelSize: 12
-                        font.features: { "tnum": 1 }
-                    }
-                }
-            }
-            Label {
-                visible: !row.goal && (row.modelData.goals || []).length === 0 && row.lines.length === 0
-                text: qsTr("No day goal and nothing planned.")
-                color: view.win.muted
-                font.pixelSize: 12
-            }
+            horizon: modelData
+            period: "day"
         }
     }
 
@@ -166,15 +84,6 @@ ColumnLayout {
         objectName: "dayReportAllWork"
         win: view.win
         title: qsTr("All work")
-        detail: view.win.durationText(view.allWork.minutes)
-        visible: true
-        Repeater {
-            model: view.allWork.goals || []
-            GoalLine {
-                required property var modelData
-                win: view.win
-                goal: modelData
-            }
-        }
+        detail: view.win.durationText(view.report.all_work_minutes || 0)
     }
 }

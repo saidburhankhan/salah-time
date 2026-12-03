@@ -492,7 +492,8 @@ RowLayout {
                     }
                 }
 
-                // Off: the project's minutes leave all-work goals and totals.
+                // Off: the project's minutes leave the all-work totals, and new
+                // all-work goals start with it in their Except list.
                 ChoiceChip {
                     objectName: "projectInAllWork"
                     win: projects.win
@@ -500,13 +501,6 @@ RowLayout {
                     text: (projects.editInAllWork ? "✓ " : "") + qsTr("Counts as work")
                     selected: projects.editInAllWork
                     onClicked: projects.editInAllWork = !projects.editInAllWork
-                }
-
-                ProjectHorizon {
-                    visible: projects.editId !== "" && !projects.editArchived
-                    Layout.fillWidth: true
-                    win: projects.win
-                    projectId: projects.editId
                 }
 
                 ProjectEpics {

@@ -6,9 +6,11 @@ import "GoalText.js" as GoalText
 
 // One goal: what it measures, a progress bar tinted by the period's state
 // (red, yellow, green, over; neutral when paused or without a value), a mark
-// once the target is reached, and optional actions (edit the tier, end,
-// remove, history). Shown in the
-// editors' Goals sections and on the Goals page.
+// once the target is reached, a "shared" mark when it counts projects of
+// more than one project, and optional actions (edit the tier, what it
+// counts and its kind; end, remove, history). Shown in a horizon's edit mode
+// on the Horizons page and in the editors' Goals sections. An ended goal
+// keeps only its history.
 Rectangle {
     id: row
     property var win
@@ -18,6 +20,10 @@ Rectangle {
     property bool showActions: true
     property bool showHistoryButton: false
     property bool historyOpen: false
+    // Prefix the subtitle with the goal's horizon (outside the Horizons page).
+    property bool showHorizon: false
+    readonly property bool ended: GoalText.ended(goal, backend.todayDay)
+    property string editKind: ""
     signal historyToggled()
     readonly property var progress: goal.progress || {}
     readonly property bool paused: !!goal.paused
@@ -44,6 +50,9 @@ Rectangle {
         floorField.text = boundText(goal.floor)
         targetField.text = String(goal.target)
         ceilingField.text = boundText(goal.ceiling)
+        editKind = String(goal.kind || "")
+        var scope = goal.scope || {}
+        scopeEditor.load(GoalText.scopeList(scope, "include"), GoalText.scopeList(scope, "exclude"), false)
         editing = true
         targetField.forceActiveFocus()
     }
@@ -64,12 +73,28 @@ Rectangle {
         editing = false
         var oldFloor = atMost || goal.floor === undefined ? null : goal.floor
         var oldCeiling = goal.ceiling === undefined ? null : goal.ceiling
-        if (editTarget === Number(goal.target) && editFloor === oldFloor && editCeiling === oldCeiling)
+        var tierChanged = !(editTarget === Number(goal.target) && editFloor === oldFloor && editCeiling === oldCeiling)
+        var scope = goal.scope || {}
+        // Without a stored scope (an older server) the lists stay untouched.
+        var scopeChanged = !!goal.scope
+            && (!GoalText.sameEntries(scopeEditor.include, GoalText.scopeList(scope, "include"))
+                || !GoalText.sameEntries(scopeEditor.exclude, GoalText.scopeList(scope, "exclude")))
+        var kindChanged = editKind !== String(goal.kind || "")
+        if (!tierChanged && !scopeChanged && !kindChanged)
             return
-        var tier = { target: editTarget }
-        if (editFloor !== null) tier.floor = editFloor
-        if (editCeiling !== null) tier.ceiling = editCeiling
-        backend.editGoal(String(goal.id), tier)
+        var fields = {}
+        if (kindChanged) fields.kind = editKind
+        if (tierChanged) {
+            fields.target = editTarget
+            if (editFloor !== null) fields.floor = editFloor
+            if (editCeiling !== null) fields.ceiling = editCeiling
+        }
+        // Full replacements, applied from the current period on.
+        if (scopeChanged) {
+            fields.include = scopeEditor.include
+            fields.exclude = scopeEditor.exclude
+        }
+        backend.editGoal(String(goal.id), fields)
     }
 
     ColumnLayout {
@@ -97,7 +122,9 @@ Rectangle {
                 Label {
                     objectName: "goalSubtitle"
                     Layout.fillWidth: true
-                    text: (row.scopeText !== "" ? GoalText.metricName(row.win, row.goal) + "  ·  " : "")
+                    text: (row.showHorizon && row.goal.horizon_name ? String(row.goal.horizon_name) + "  ·  " : "")
+                        + (row.goal.kind ? GoalText.kindText(row.goal.kind) + "  ·  " : "")
+                        + (row.scopeText !== "" ? GoalText.metricName(row.win, row.goal) + "  ·  " : "")
                         + GoalText.periodText(row.goal, qsTr("Day"), qsTr("Week"), qsTr("Month")) + "  ·  "
                         + GoalText.tierText(row.win, row.goal)
                     textFormat: Text.PlainText
@@ -105,6 +132,23 @@ Rectangle {
                     font.family: row.win.mono
                     font.pixelSize: 11
                     elide: Text.ElideRight
+                }
+            }
+            Label {
+                objectName: "goalShared"
+                visible: GoalText.shared(row.goal)
+                text: qsTr("shared")
+                textFormat: Text.PlainText
+                color: row.win.muted
+                font.pixelSize: 11
+                leftPadding: 6
+                rightPadding: 6
+                topPadding: 2
+                bottomPadding: 2
+                background: Rectangle {
+                    radius: 4
+                    color: "transparent"
+                    border.color: row.win.border
                 }
             }
             Label {
@@ -156,6 +200,40 @@ Rectangle {
             textFormat: Text.PlainText
             color: row.win.muted
             font.pixelSize: 11
+        }
+        GoalScopeEditor {
+            id: scopeEditor
+            objectName: "goalRowScopeEditor"
+            visible: row.editing && !!row.goal.scope
+            Layout.fillWidth: true
+            win: row.win
+            note: qsTr("Changes to the tier or to what counts apply from this period; past periods keep theirs.")
+        }
+        Flow {
+            objectName: "goalRowKindChips"
+            visible: row.editing
+            Layout.fillWidth: true
+            spacing: 6
+            Label {
+                height: 30
+                verticalAlignment: Text.AlignVCenter
+                text: qsTr("Kind")
+                textFormat: Text.PlainText
+                color: row.win.muted
+                font.pixelSize: 12
+            }
+            Repeater {
+                model: GoalText.kinds()
+                ChoiceChip {
+                    required property var modelData
+                    objectName: "goalRowKind_" + (modelData.id || "none")
+                    win: row.win
+                    implicitHeight: 30
+                    text: modelData.name
+                    selected: row.editKind === modelData.id
+                    onClicked: row.editKind = modelData.id
+                }
+            }
         }
         RowLayout {
             visible: row.showActions
@@ -222,15 +300,15 @@ Rectangle {
             }
             AppButton {
                 objectName: "goalEditButton"
-                visible: !row.editing && !row.confirming
+                visible: !row.editing && !row.confirming && !row.ended
                 win: row.win
                 implicitHeight: 34
-                text: qsTr("Edit tier")
+                text: qsTr("Edit")
                 onClicked: row.startEdit()
             }
             AppButton {
                 objectName: "goalEndButton"
-                visible: !row.editing && !row.confirming
+                visible: !row.editing && !row.confirming && !row.ended && !row.goal.ends_on
                 win: row.win
                 implicitHeight: 34
                 text: qsTr("End")
@@ -241,10 +319,10 @@ Rectangle {
             }
             AppButton {
                 objectName: "goalRemoveButton"
-                visible: !row.editing && !row.confirming && row.canRemove
+                visible: !row.editing && !row.confirming && row.canRemove && !row.ended
                 win: row.win
                 implicitHeight: 34
-                text: qsTr("Remove")
+                text: qsTr("Delete")
                 onClicked: backend.removeGoal(String(row.goal.id))
             }
             AppButton {

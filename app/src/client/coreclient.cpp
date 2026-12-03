@@ -357,8 +357,8 @@ void CoreClient::horizonList(Callback callback) {
 }
 
 void CoreClient::horizonShow(const QString &id, Callback callback) {
-    enqueue({"horizon", "show", id, "--include-left", "--json"},
-            {{QStringLiteral("id"), id}, {QStringLiteral("include_left"), true}}, QStringLiteral("horizon.get"),
+    enqueue({"horizon", "show", id, "--all", "--json"},
+            {{QStringLiteral("id"), id}, {QStringLiteral("include_ended"), true}}, QStringLiteral("horizon.get"),
             std::move(callback), true, false, Dto::decodeJson, Dto::decodeJson);
 }
 

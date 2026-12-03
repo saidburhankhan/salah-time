@@ -2,10 +2,13 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../controls"
+import "GoalText.js" as GoalText
 
-// The Goals section of the project, epic and task editors: the scope's
-// active goals with progress, and a collapsed form to add one. Goals are
-// optional; with none the section only says so.
+// The Goals section of the project, epic and task editors: the goals that
+// count this scope, each with its horizon, progress and edit / end / delete.
+// Goals are created inside a horizon, so the section links to the Horizons
+// page instead of adding one here. Goals are optional; with none the
+// section only says so.
 ColumnLayout {
     id: section
     objectName: "goalsSection"
@@ -14,47 +17,26 @@ ColumnLayout {
     property string scopeKind: "project"
     property string scopeId: ""
     property var taskMetrics: null
-    property bool formOpen: false
+    // Goals that count this scope among their include entries (shared goals
+    // too); a row without scope lists falls back to its single scope id.
+    readonly property string entryKind: scopeKind === "item" ? "routine" : scopeKind
     readonly property var rows: (backend.goals || []).filter(function(goal) {
+        if (scopeId === "")
+            return false
+        if (goal.scope)
+            return GoalText.scopeList(goal.scope, "include").some(function(entry) {
+                return String(entry.kind) === entryKind && String(entry.id) === scopeId
+            })
         var owner = scopeKind === "item" ? goal.item_id : scopeKind === "epic" ? goal.epic_id : goal.project_id
-        return scopeId !== "" && String(owner || "") === scopeId
+        return String(owner || "") === scopeId
     })
-    // Metrics a goal here may measure: the task's own asks, else its project's
-    // asked metrics; work without a project offers the built-ins.
-    readonly property var metricChoices: {
-        var projectId = ""
-        var asked = null
-        if (scopeKind === "project") {
-            projectId = scopeId
-        } else if (scopeKind === "epic") {
-            var epic = win.epicById(scopeId)
-            projectId = epic ? String(epic.project_id || "") : ""
-        } else {
-            var task = (backend.trackingItems || []).find(function(entry) { return String(entry.id) === scopeId })
-            var effective = task && task.metrics != null ? task.metrics : taskMetrics
-            if (effective != null) {
-                return effective.map(function(link) {
-                    return win.metricById(link.metric_id) || Object.assign({}, link, {id: link.metric_id})
-                }).filter(function(metric) { return !metric.archived })
-            }
-            projectId = task ? String(task.project_id || "") : ""
-            asked = task && task.metric_ids ? task.metric_ids : null
-        }
-        var ids = []
-        if (asked) {
-            ids = asked.map(String)
-        } else if (projectId !== "") {
-            var project = win.projectById(projectId)
-            ids = ((project && project.metrics) || []).map(function(link) { return String(link.metric_id) })
-        } else {
-            ids = (backend.metrics || []).filter(function(m) { return m.builtin }).map(function(m) { return String(m.id) })
-        }
-        return ids.map(function(id) { return win.metricById(id) })
-                  .filter(function(m) { return !!m && !m.archived })
+    // A goal counting more than this scope names what it counts.
+    function rowScopeText(goal) {
+        var include = GoalText.scopeList(goal.scope, "include")
+        var alone = include.length === 1 && GoalText.scopeList(goal.scope, "exclude").length === 0
+        return !goal.scope || alone ? "" : GoalText.scopeText(goal)
     }
     spacing: 8
-
-    onScopeIdChanged: formOpen = false
 
     RowLayout {
         Layout.fillWidth: true
@@ -65,18 +47,17 @@ ColumnLayout {
             font.pixelSize: 13
         }
         AppButton {
-            objectName: "goalAddToggle"
+            objectName: "goalOpenHorizons"
             win: section.win
             implicitHeight: 34
-            text: section.formOpen ? qsTr("Cancel") : qsTr("Add goal")
-            enabled: section.scopeId !== ""
-            onClicked: section.formOpen = !section.formOpen
+            text: qsTr("Open Horizons")
+            onClicked: section.win.openHorizons()
         }
     }
     Label {
-        visible: section.rows.length === 0 && !section.formOpen
+        visible: section.rows.length === 0
         Layout.fillWidth: true
-        text: qsTr("No goals. A goal is an optional target for a day or a week.")
+        text: qsTr("No goal counts this yet. Goals live in a horizon: add one on the Horizons page.")
         color: section.win.muted
         font.pixelSize: 12
         wrapMode: Text.WordWrap
@@ -87,17 +68,8 @@ ColumnLayout {
             required property var modelData
             win: section.win
             goal: modelData
+            scopeText: section.rowScopeText(modelData)
+            showHorizon: true
         }
-    }
-    GoalForm {
-        onCancelled: section.formOpen = false
-        visible: section.formOpen
-        Layout.fillWidth: true
-        win: section.win
-        projectId: section.scopeKind === "project" ? section.scopeId : ""
-        epicId: section.scopeKind === "epic" ? section.scopeId : ""
-        itemId: section.scopeKind === "item" ? section.scopeId : ""
-        metricChoices: section.metricChoices
-        onAdded: section.formOpen = false
     }
 }

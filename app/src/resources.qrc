@@ -9,7 +9,6 @@
         <file alias="qml/pages/HorizonsPage.qml">qml/pages/HorizonsPage.qml</file>
         <file alias="qml/horizons/HorizonCard.qml">qml/horizons/HorizonCard.qml</file>
         <file alias="qml/horizons/HorizonForm.qml">qml/horizons/HorizonForm.qml</file>
-        <file alias="qml/horizons/AttachmentRow.qml">qml/horizons/AttachmentRow.qml</file>
         <file alias="qml/horizons/DayField.qml">qml/horizons/DayField.qml</file>
         <file alias="qml/controls/ConfirmDialog.qml">qml/controls/ConfirmDialog.qml</file>
         <file alias="qml/reports/ReportText.js">qml/reports/ReportText.js</file>
@@ -17,6 +16,8 @@
         <file alias="qml/reports/AdherenceBar.qml">qml/reports/AdherenceBar.qml</file>
         <file alias="qml/reports/ColourDot.qml">qml/reports/ColourDot.qml</file>
         <file alias="qml/reports/GoalLine.qml">qml/reports/GoalLine.qml</file>
+        <file alias="qml/reports/GoalMeter.qml">qml/reports/GoalMeter.qml</file>
+        <file alias="qml/reports/HorizonGoals.qml">qml/reports/HorizonGoals.qml</file>
         <file alias="qml/reports/ReportSection.qml">qml/reports/ReportSection.qml</file>
         <file alias="qml/reports/DayReport.qml">qml/reports/DayReport.qml</file>
         <file alias="qml/reports/WeekReport.qml">qml/reports/WeekReport.qml</file>
@@ -42,10 +43,11 @@
         <file alias="qml/resources/ResourceRow.qml">qml/resources/ResourceRow.qml</file>
         <file alias="qml/resources/NewTaskResources.qml">qml/resources/NewTaskResources.qml</file>
         <file alias="qml/resources/ResourceForm.qml">qml/resources/ResourceForm.qml</file>
-        <file alias="qml/pages/GoalsPage.qml">qml/pages/GoalsPage.qml</file>
         <file alias="qml/goals/GoalText.js">qml/goals/GoalText.js</file>
         <file alias="qml/goals/GoalRow.qml">qml/goals/GoalRow.qml</file>
         <file alias="qml/goals/GoalForm.qml">qml/goals/GoalForm.qml</file>
+        <file alias="qml/goals/GoalScopeEditor.qml">qml/goals/GoalScopeEditor.qml</file>
+        <file alias="qml/goals/ScopePicker.qml">qml/goals/ScopePicker.qml</file>
         <file alias="qml/goals/GoalHistory.qml">qml/goals/GoalHistory.qml</file>
         <file alias="qml/goals/GoalsSection.qml">qml/goals/GoalsSection.qml</file>
         <file alias="qml/backlog/BacklogRow.qml">qml/backlog/BacklogRow.qml</file>
@@ -96,7 +98,6 @@
         <file alias="qml/controls/ColorSwatches.qml">qml/controls/ColorSwatches.qml</file>
         <file alias="qml/settings/GeneralSettings.qml">qml/settings/GeneralSettings.qml</file>
         <file alias="qml/settings/ProjectsSettings.qml">qml/settings/ProjectsSettings.qml</file>
-        <file alias="qml/settings/ProjectHorizon.qml">qml/settings/ProjectHorizon.qml</file>
         <file alias="qml/settings/TagsSettings.qml">qml/settings/TagsSettings.qml</file>
         <file alias="qml/settings/MetricsSettings.qml">qml/settings/MetricsSettings.qml</file>
         <file alias="qml/controls/Sidebar.qml">qml/controls/Sidebar.qml</file>

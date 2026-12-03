@@ -91,8 +91,8 @@ class Backend : public QObject {
     // null), checkpoints_due, day_colour, day_over, streak}.
     Q_PROPERTY(QVariantMap statusHorizon READ statusHorizon NOTIFY statusHorizonChanged)
     // horizon.list with ended ones ([HorizonView], position order) and each
-    // one's horizon.get with left spans, by id ({horizon, checkpoints, due,
-    // members}); loaded by loadHorizons().
+    // one's horizon.get with its ended goals too, by id ({horizon,
+    // checkpoints, due, goals}); loaded by loadHorizons().
     Q_PROPERTY(QVariantList horizons READ horizons NOTIFY horizonsChanged)
     Q_PROPERTY(QVariantMap horizonDetails READ horizonDetails NOTIFY horizonsChanged)
     // The horizon the Block and Horizon reports read ("" until one exists).
@@ -289,30 +289,32 @@ public:
     Q_INVOKABLE void editResource(const QString &id, const QVariantMap &fields);
     Q_INVOKABLE void removeResource(const QString &id);
     // Goals (backend_goals.cpp). `goals` holds the active goals with today's
-    // progress (GoalView rows, position order). addGoal takes period
+    // progress (GoalView rows, position order). Every goal lives in one
+    // horizon: addGoal takes horizon_id (required), an optional kind
+    // (growth/maintenance/process/limit), period
     // (day/week/month), target, optional floor (at_least only) and ceiling,
-    // optionally one of project_id/epic_id/item_id, metric_id and direction;
-    // editGoal writes the whole tier {floor?, target, ceiling?} from the
-    // current period on (same id, version bumped); endGoal stops a goal
+    // include/exclude scope lists (ScopeTarget or ScopeEntry maps; an
+    // omitted exclude lets the server prefill an all-work goal, an empty one
+    // is sent as []) or the one-id shorthand project_id/epic_id/item_id,
+    // metric_id and direction; editGoal writes the whole tier {floor?,
+    // target, ceiling?}, full include/exclude replacements and/or kind ("" or
+    // null clears it) from the current period on (same id, version bumped);
+    // endGoal stops a goal
     // after its current period; removeGoal deletes one still in its first
     // period. loadGoalHistory("") closes the history.
     Q_INVOKABLE void loadGoals();
     Q_INVOKABLE void loadGoalHistory(const QString &id);
     Q_INVOKABLE void addGoal(const QVariantMap &fields);
-    Q_INVOKABLE void editGoal(const QString &id, const QVariantMap &tier);
+    Q_INVOKABLE void editGoal(const QString &id, const QVariantMap &fields);
     Q_INVOKABLE void endGoal(const QString &id);
     Q_INVOKABLE void removeGoal(const QString &id);
     // Horizons (backend_horizon.cpp). Horizon fields: name, start_day,
     // length_days (empty or open=true: open-ended), checkpoint_every,
     // block_days (empty: the server's 100), outcome (empty clears it on
     // edit), position. editHorizon sends only what differs from the loaded
-    // horizon; moveHorizon renumbers positions. Attachment fields: kind,
-    // joined_on, left_on (empty or reopen=true: open). Every write reports
+    // horizon; moveHorizon renumbers positions. Every write reports
     // horizonWriteFinished.
     Q_INVOKABLE void loadHorizons();
-    // Every span of the project (open ones first), each with `horizon`
-    // {id, name, ended_on, day, starts_in}.
-    Q_INVOKABLE QVariantList attachmentsFor(const QString &projectId) const;
     Q_INVOKABLE QVariantMap horizonById(const QString &id) const;
     Q_INVOKABLE void loadDayColours(const QString &from, const QString &to);
     Q_INVOKABLE void addHorizon(const QVariantMap &fields);
@@ -320,11 +322,6 @@ public:
     Q_INVOKABLE void moveHorizon(const QString &id, int delta);
     Q_INVOKABLE void endHorizon(const QString &id, const QString &endedOn = {});
     Q_INVOKABLE void removeHorizon(const QString &id);
-    Q_INVOKABLE void attachProject(const QString &horizonId, const QString &projectId, const QString &kind,
-                                   const QString &joinedOn = {});
-    Q_INVOKABLE void editAttachment(const QString &membershipId, const QVariantMap &fields);
-    Q_INVOKABLE void detachProject(const QString &membershipId);
-    Q_INVOKABLE void removeAttachment(const QString &membershipId);
     // Horizon reports and the checkpoint review (backend_horizon_reports.cpp).
     // loadHorizonReport takes a kind and its period: a day or any day of the
     // week (YYYY-MM-DD), a month (YYYY-MM), a block number, or "" for the
@@ -332,7 +329,8 @@ public:
     // Block and Horizon read reportHorizonId (setReportHorizon; "" picks the
     // first horizon by position). saveCheckpointReview sends one
     // checkpoint.review for a horizon's due checkpoint: {horizon_id,
-    // checkpoint, decisions: [{membership_id, decision, note?}],
+    // checkpoint, decisions: [{goal_id, decision, note?, floor?, target?,
+    // ceiling?}] (tiers with adjust only),
     // horizon_decision?, renew_length_days? / renew_open?, note?,
     // focus_project_id?}. editCheckpointReview takes note, focus_project_id,
     // horizon_decision, renew_length_days, decisions (each "" clears).
@@ -408,8 +406,7 @@ signals:
     void checkpointReviewsChanged();
     // kind: review, edit or remove.
     void checkpointReviewFinished(const QString &kind, bool ok, const QString &message);
-    // kind: horizon, move, end, remove, attach, attachment, detach or
-    // attachment_remove; `message` is the error on failure.
+    // kind: horizon, move, end or remove; `message` is the error on failure.
     void horizonWriteFinished(const QString &kind, bool ok, const QString &message);
     // A resource add/edit/remove finished; `message` is the server error on failure.
     void routineEditFinished(const QString &id, bool ok, const QString &error);
@@ -441,7 +438,7 @@ private:
     CoreClient::Callback goalResponse();
     CoreClient::Callback horizonResponse(const QString &kind);
     QString horizonParams(const QVariantMap &fields, const QVariantMap &current, QJsonObject &params) const;
-    QVariantMap membershipById(const QString &id) const;
+    QVariantMap goalById(const QString &id) const;
     void loadHorizonDetail(const QString &id, quint64 generation);
     CoreClient::Callback checkpointResponse(const QString &kind);
     void applyStatusHorizon(const QJsonObject &status);

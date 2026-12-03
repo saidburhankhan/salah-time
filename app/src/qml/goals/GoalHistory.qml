@@ -71,50 +71,66 @@ ColumnLayout {
     }
     Repeater {
         model: history.rows
-        RowLayout {
+        ColumnLayout {
+            id: periodRow
             required property var modelData
             required property int index
             objectName: "goalHistoryRow_" + index
             readonly property string rowState: GoalText.state(null, modelData)
             readonly property bool paused: rowState === "paused"
             Layout.fillWidth: true
-            spacing: 8
-            Label {
+            spacing: 1
+            RowLayout {
                 Layout.fillWidth: true
-                text: history.periodText(modelData)
+                spacing: 8
+                Label {
+                    Layout.fillWidth: true
+                    text: history.periodText(modelData)
+                    textFormat: Text.PlainText
+                    color: paused ? history.win.muted : history.win.text
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                }
+                Label {
+                    Layout.preferredWidth: 96
+                    horizontalAlignment: Text.AlignRight
+                    objectName: "goalHistoryValue"
+                    text: GoalText.progressAmount(history.win, history.goal, modelData)
+                    textFormat: Text.PlainText
+                    color: paused ? history.win.muted : history.win.text
+                    font.family: history.win.mono
+                    font.pixelSize: 12
+                }
+                Label {
+                    Layout.preferredWidth: 120
+                    horizontalAlignment: Text.AlignRight
+                    text: GoalText.amount(history.win, history.goal, modelData.target)
+                        + (modelData.ceiling !== null && modelData.ceiling !== undefined
+                           ? " – " + GoalText.amount(history.win, history.goal, modelData.ceiling) : "")
+                    textFormat: Text.PlainText
+                    color: history.win.muted
+                    font.family: history.win.mono
+                    font.pixelSize: 12
+                }
+                Label {
+                    Layout.preferredWidth: 70
+                    horizontalAlignment: Text.AlignRight
+                    text: GoalText.stateText(rowState)
+                    textFormat: Text.PlainText
+                    color: GoalText.stateTint(rowState, history.win.muted)
+                    font.pixelSize: 12
+                }
+            }
+            // A period whose scope differs from the goal's current one.
+            Label {
+                objectName: "goalHistoryScope"
+                visible: !!periodRow.modelData.scope
+                Layout.fillWidth: true
+                text: periodRow.modelData.scope ? qsTr("Counted %1").arg(GoalText.scopeText(periodRow.modelData)) : ""
                 textFormat: Text.PlainText
-                color: paused ? history.win.muted : history.win.text
-                font.pixelSize: 12
                 elide: Text.ElideRight
-            }
-            Label {
-                Layout.preferredWidth: 96
-                horizontalAlignment: Text.AlignRight
-                objectName: "goalHistoryValue"
-                text: GoalText.progressAmount(history.win, history.goal, modelData)
-                textFormat: Text.PlainText
-                color: paused ? history.win.muted : history.win.text
-                font.family: history.win.mono
-                font.pixelSize: 12
-            }
-            Label {
-                Layout.preferredWidth: 120
-                horizontalAlignment: Text.AlignRight
-                text: GoalText.amount(history.win, history.goal, modelData.target)
-                    + (modelData.ceiling !== null && modelData.ceiling !== undefined
-                       ? " – " + GoalText.amount(history.win, history.goal, modelData.ceiling) : "")
-                textFormat: Text.PlainText
                 color: history.win.muted
-                font.family: history.win.mono
-                font.pixelSize: 12
-            }
-            Label {
-                Layout.preferredWidth: 70
-                horizontalAlignment: Text.AlignRight
-                text: GoalText.stateText(rowState)
-                textFormat: Text.PlainText
-                color: GoalText.stateTint(rowState, history.win.muted)
-                font.pixelSize: 12
+                font.pixelSize: 11
             }
         }
     }

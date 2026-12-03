@@ -1,7 +1,7 @@
 // Horizons: the list (horizon.list with ended ones) and each horizon's detail
-// (horizon.get with left spans), horizon CRUD (horizon.add / edit / end /
-// remove), project attachments (project.join / membership_edit / leave /
-// membership_remove) and the month calendar's day colours (horizon.colours).
+// (horizon.get with its ended goals too), horizon CRUD (horizon.add / edit /
+// end / remove) and the month calendar's day colours (horizon.colours). A
+// horizon contains its goals; its projects are derived from them.
 // Today's Day N per horizon, colour and streak come with day.get and
 // status.get.
 #include "backend.h"
@@ -14,9 +14,6 @@
 #include <optional>
 
 namespace {
-const QStringList kKinds{QStringLiteral("growth"), QStringLiteral("maintenance"), QStringLiteral("process"),
-                         QStringLiteral("limit")};
-
 // A whole number in [low, high] from a field, or nothing.
 std::optional<int> wholeNumber(const QVariant &value, int low, int high) {
     if (!value.isValid() || value.isNull()) return std::nullopt;
@@ -104,33 +101,15 @@ QVariantMap Backend::horizonById(const QString &id) const {
     return {};
 }
 
-QVariantMap Backend::membershipById(const QString &id) const {
+// A goal from today's goals.list, else from a loaded horizon's goals (ended
+// ones included).
+QVariantMap Backend::goalById(const QString &id) const {
+    for (const QVariant &entry : m_goals)
+        if (entry.toMap().value(QStringLiteral("id")).toString() == id) return entry.toMap();
     for (const QVariant &detail : m_horizonDetails)
-        for (const QVariant &entry : detail.toMap().value(QStringLiteral("members")).toList()) {
-            const QVariantMap member = entry.toMap();
-            if (member.value(QStringLiteral("id")).toString() == id) return member;
-        }
+        for (const QVariant &entry : detail.toMap().value(QStringLiteral("goals")).toList())
+            if (entry.toMap().value(QStringLiteral("id")).toString() == id) return entry.toMap();
     return {};
-}
-
-QVariantList Backend::attachmentsFor(const QString &projectId) const {
-    QVariantList open, left;
-    for (const QVariant &entry : m_horizons) {
-        const QVariantMap horizon = entry.toMap();
-        const QString id = horizon.value(QStringLiteral("id")).toString();
-        const QVariantMap brief{{QStringLiteral("id"), id},
-                                {QStringLiteral("name"), horizon.value(QStringLiteral("name"))},
-                                {QStringLiteral("ended_on"), horizon.value(QStringLiteral("ended_on"))},
-                                {QStringLiteral("day"), horizon.value(QStringLiteral("day"))},
-                                {QStringLiteral("starts_in"), horizon.value(QStringLiteral("starts_in"))}};
-        for (const QVariant &value : m_horizonDetails.value(id).toMap().value(QStringLiteral("members")).toList()) {
-            QVariantMap member = value.toMap();
-            if (member.value(QStringLiteral("project_id")).toString() != projectId) continue;
-            member.insert(QStringLiteral("horizon"), brief);
-            (member.value(QStringLiteral("left_on")).isNull() ? open : left).append(member);
-        }
-    }
-    return open + left;
 }
 
 void Backend::loadDayColours(const QString &from, const QString &to) {
@@ -163,8 +142,12 @@ void Backend::loadDayColours(const QString &from, const QString &to) {
 }
 
 void Backend::refreshHorizonViews(const QStringList &scopes) {
+    // A horizon's goals carry today's progress, so work and goal changes
+    // reload the cards too.
     static const QStringList horizonScopes{QStringLiteral("horizon"), QStringLiteral("projects"),
-                                           QStringLiteral("checkpoint_reviews")};
+                                           QStringLiteral("checkpoint_reviews"), QStringLiteral("goals"),
+                                           QStringLiteral("sessions"), QStringLiteral("epics"),
+                                           QStringLiteral("items")};
     static const QStringList colourScopes{
         QStringLiteral("horizon"), QStringLiteral("sessions"), QStringLiteral("goals"), QStringLiteral("items"),
         QStringLiteral("projects"), QStringLiteral("epics"), QStringLiteral("checkpoint_reviews"),
@@ -346,84 +329,4 @@ void Backend::removeHorizon(const QString &id) {
                           {{QStringLiteral("id"), id},
                            {QStringLiteral("expected_version"), current.value(QStringLiteral("version")).toLongLong()}},
                           horizonResponse(QStringLiteral("remove")));
-}
-
-void Backend::attachProject(const QString &horizonId, const QString &projectId, const QString &kind,
-                            const QString &joinedOn) {
-    if (horizonId.isEmpty() || projectId.isEmpty()) {
-        emit horizonWriteFinished(QStringLiteral("attach"), false, tr("Pick a horizon and a project."));
-        return;
-    }
-    if (!kKinds.contains(kind)) {
-        emit horizonWriteFinished(QStringLiteral("attach"), false,
-                                  tr("Pick a type: growth, maintenance, process or limit."));
-        return;
-    }
-    QJsonObject params{{QStringLiteral("horizon_id"), horizonId}, {QStringLiteral("project_id"), projectId},
-                       {QStringLiteral("kind"), kind}};
-    const auto day = isoDay(joinedOn);
-    if (!day) {
-        emit horizonWriteFinished(QStringLiteral("attach"), false, tr("Enter the joined day as YYYY-MM-DD."));
-        return;
-    }
-    if (!day->isEmpty()) params.insert(QStringLiteral("joined_on"), *day);
-    m_client.mutateEntity(QStringLiteral("project.join"), params, horizonResponse(QStringLiteral("attach")));
-}
-
-// `fields`: kind, joined_on, left_on (empty or reopen=true reopens it). Only
-// what differs from the loaded span is sent.
-void Backend::editAttachment(const QString &membershipId, const QVariantMap &fields) {
-    const QVariantMap member = membershipById(membershipId);
-    if (member.isEmpty()) return;
-    auto refuse = [this](const QString &message) {
-        emit horizonWriteFinished(QStringLiteral("attachment"), false, message);
-    };
-    QJsonObject params;
-    if (fields.contains(QStringLiteral("kind"))) {
-        const QString kind = fields.value(QStringLiteral("kind")).toString();
-        if (!kKinds.contains(kind)) return refuse(tr("Pick a type: growth, maintenance, process or limit."));
-        if (kind != member.value(QStringLiteral("kind")).toString()) params.insert(QStringLiteral("kind"), kind);
-    }
-    if (fields.contains(QStringLiteral("joined_on"))) {
-        const auto day = isoDay(fields.value(QStringLiteral("joined_on")));
-        if (!day || day->isEmpty()) return refuse(tr("Enter the joined day as YYYY-MM-DD."));
-        if (*day != member.value(QStringLiteral("joined_on")).toString()) params.insert(QStringLiteral("joined_on"), *day);
-    }
-    if (fields.contains(QStringLiteral("left_on")) || fields.contains(QStringLiteral("reopen"))) {
-        const auto day = fields.value(QStringLiteral("reopen")).toBool() ? std::optional<QString>(QString())
-                                                                         : isoDay(fields.value(QStringLiteral("left_on")));
-        if (!day) return refuse(tr("Enter the left day as YYYY-MM-DD, or leave it empty."));
-        const QVariant old = member.value(QStringLiteral("left_on"));
-        if (day->isEmpty()) {
-            if (!old.isNull()) params.insert(QStringLiteral("left_on"), QJsonValue::Null);
-        } else if (*day != old.toString()) {
-            params.insert(QStringLiteral("left_on"), *day);
-        }
-    }
-    if (params.isEmpty()) {
-        emit horizonWriteFinished(QStringLiteral("attachment"), true, QString());
-        return;
-    }
-    params.insert(QStringLiteral("id"), membershipId);
-    params.insert(QStringLiteral("expected_version"), member.value(QStringLiteral("version")).toLongLong());
-    m_client.mutateEntity(QStringLiteral("project.membership_edit"), params,
-                          horizonResponse(QStringLiteral("attachment")));
-}
-
-void Backend::detachProject(const QString &membershipId) {
-    const QVariantMap member = membershipById(membershipId);
-    if (member.isEmpty() || !member.value(QStringLiteral("left_on")).isNull()) return;
-    m_client.mutateEntity(QStringLiteral("project.leave"),
-                          {{QStringLiteral("id"), membershipId},
-                           {QStringLiteral("expected_version"), member.value(QStringLiteral("version")).toLongLong()}},
-                          horizonResponse(QStringLiteral("detach")));
-}
-
-void Backend::removeAttachment(const QString &membershipId) {
-    const QVariantMap member = membershipById(membershipId);
-    if (member.isEmpty()) return;
-    m_client.mutateEntity(QStringLiteral("project.membership_remove"),
-                          {{QStringLiteral("id"), membershipId},
-                           {QStringLiteral("expected_version"), member.value(QStringLiteral("version")).toLongLong()}},
-                          horizonResponse(QStringLiteral("attachment_remove")));
 }

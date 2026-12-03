@@ -17,6 +17,7 @@ Item {
     metrics: host.metricCatalogue,
     strings: {
       allWork: host.tr.t("goal.allWork"),
+      except: host.tr.t("goal.except"),
       task: host.tr.t("goal.task"),
       epic: host.tr.t("goal.epic"),
       project: host.tr.t("goal.project"),

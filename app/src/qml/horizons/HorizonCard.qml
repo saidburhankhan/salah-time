@@ -2,17 +2,19 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../controls"
+import "../goals"
 import "../reports"
 import "../reports/ReportText.js" as ReportText
+import "../goals/GoalText.js" as GoalText
 
-// One horizon on the Horizons page: where it stands (Day N of its length,
-// or when it starts), its outcome and next checkpoint, links to its reports
-// and to a due checkpoint review, and its attached projects as a read-only
-// list; then move up / down, Edit, End or Reopen, and Delete. Edit switches
-// the whole card into edit mode: the horizon form plus every live project,
-// attached ones with Edit / Detach / Delete and the rest faded; clicking a
-// faded one opens its attach fields (type and optional first day) in place.
-// Save, Cancel or Edit again leave edit mode. An ended horizon attaches none.
+// One horizon on the Horizons page, the home of its goals: where it stands
+// (Day N of its length or when it starts, the current block), its outcome
+// and next checkpoint, links to its reports and to a due checkpoint review,
+// its active goals (state colour, value against floor / target / ceiling)
+// and the projects those goals count (derived, read-only); then move up /
+// down, Edit, End or Reopen, and Delete. Edit opens the horizon form and
+// its goals with edit / end / delete and history, ended goals folded, and
+// an Add goal form whose goals land in this horizon.
 Pane {
     id: card
     property var win
@@ -24,44 +26,36 @@ Pane {
     readonly property bool ended: !!horizon.ended_on
     readonly property bool started: horizon.day !== null && horizon.day !== undefined
     readonly property int due: Number(horizon.checkpoints_due || 0)
-    readonly property var members: detail.members || []
-    readonly property var openMembers: members.filter(m => m.left_on === null || m.left_on === undefined)
-    readonly property var leftMembers: members.filter(m => m.left_on !== null && m.left_on !== undefined)
+    readonly property int goalCount: Number(horizon.goal_count || 0)
+    // horizon.get's goals (ended ones too); until it loads, none.
+    readonly property var goals: detail.goals || []
+    readonly property var activeGoals: goals.filter(g => !GoalText.ended(g, backend.todayDay))
+    readonly property var endedGoals: goals.filter(g => GoalText.ended(g, backend.todayDay))
+    readonly property var projects: horizon.projects || []
+    readonly property var builtinMetrics: (backend.metrics || []).filter(m => m.builtin && !m.archived)
     property bool editing: false
-    property bool showLeft: false
+    property bool adding: false
+    property bool showEnded: false
     property bool busy: false
     property string errorText: ""
-    // The project whose attach fields are open (edit mode), or "".
-    property string attachProjectId: ""
-    property string attachKind: "growth"
-    readonly property var kinds: [
-        { id: "growth", name: qsTr("Growth") }, { id: "maintenance", name: qsTr("Maintenance") },
-        { id: "process", name: qsTr("Process") }, { id: "limit", name: qsTr("Limit") }
-    ]
-    // Projects that can join: live, not archived, without an open span here.
-    readonly property var attachChoices: (backend.projects || []).filter(function(p) {
-        return !p.archived && !card.openMembers.some(m => String(m.project_id) === String(p.id))
-    })
     objectName: "horizonCard_" + horizonId
     Layout.fillWidth: true
     padding: 18
     background: Card { win: card.win }
 
-    function startAttach(projectId) {
-        if (ended || busy) return
-        attachKind = "growth"
-        errorText = ""
-        attachProjectId = projectId
-    }
-    function attach(joinedOn) {
-        if (!attachProjectId) return
-        errorText = ""
-        busy = true
-        backend.attachProject(horizonId, attachProjectId, attachKind, joinedOn)
-    }
     onEditingChanged: {
-        attachProjectId = ""
-        if (!editing) errorText = ""
+        adding = false
+        if (!editing) {
+            errorText = ""
+            if (goals.some(g => String(g.id) === backend.goalHistoryId)) backend.loadGoalHistory("")
+        }
+    }
+    function toggleHistory(goal) {
+        backend.loadGoalHistory(backend.goalHistoryId === String(goal.id) ? "" : String(goal.id))
+    }
+    function goalsTitle() {
+        if (!goals.length && !goalCount) return qsTr("No goal yet")
+        return activeGoals.length === 1 ? qsTr("1 goal") : qsTr("%1 goals").arg(activeGoals.length)
     }
     function settingsText() {
         var h = horizon
@@ -79,10 +73,9 @@ Pane {
     Connections {
         target: backend
         function onHorizonWriteFinished(kind, ok, message) {
-            if (!card.busy || ["attach", "end", "remove", "horizon"].indexOf(kind) < 0) return
+            if (!card.busy || ["end", "remove", "horizon"].indexOf(kind) < 0) return
             card.busy = false
-            if (ok) card.attachProjectId = ""
-            else card.errorText = message
+            if (!ok) card.errorText = message
         }
     }
 
@@ -105,6 +98,7 @@ Pane {
             Label {
                 objectName: "horizonDay_" + card.horizonId
                 text: ReportText.horizonDayText(card.win, card.horizon)
+                    + (card.horizon.block && !card.ended ? "  ·  " + qsTr("Block %1").arg(card.horizon.block) : "")
                 textFormat: Text.PlainText
                 color: card.started && !card.ended ? card.win.text : card.win.muted
                 font.pixelSize: 15
@@ -135,7 +129,7 @@ Pane {
                 objectName: "horizonEdit_" + card.horizonId
                 win: card.win
                 implicitHeight: 32
-                text: qsTr("Edit")
+                text: card.editing ? qsTr("Done") : qsTr("Edit")
                 primary: card.editing
                 onClicked: card.editing = !card.editing
             }
@@ -255,60 +249,124 @@ Pane {
 
         Rectangle { Layout.fillWidth: true; Layout.topMargin: 4; height: 1; color: card.win.border }
 
-        Label {
-            objectName: "horizonProjectsTitle_" + card.horizonId
+        RowLayout {
             Layout.fillWidth: true
-            text: card.editing
-                ? (card.ended ? qsTr("Projects: an ended horizon takes no new project")
-                              : card.attachChoices.length
-                                ? qsTr("Projects: click a faded one to attach it")
-                                : qsTr("Projects: every project is attached. Add projects in Settings → Projects."))
-                : card.openMembers.length
-                  ? qsTr("Projects (%1)").arg(card.openMembers.length) : qsTr("No project attached yet")
-            textFormat: Text.PlainText
-            wrapMode: Text.WordWrap
-            color: card.win.muted
-            font.pixelSize: 13
-        }
-        Repeater {
-            model: card.openMembers
-            AttachmentRow {
-                required property var modelData
-                win: card.win
-                readOnly: !card.editing
-                member: modelData
-                label: String((modelData.project || {}).name || "")
-                dotColor: (modelData.project || {}).color || card.win.muted
+            spacing: 8
+            Label {
+                objectName: "horizonGoalsTitle_" + card.horizonId
+                Layout.fillWidth: true
+                text: card.goalsTitle()
+                textFormat: Text.PlainText
+                color: card.win.muted
+                font.pixelSize: 13
             }
-        }
-        // Edit mode: every other live project, faded; a click attaches it.
-        Repeater {
-            model: card.editing ? card.attachChoices : []
-            CandidateRow {
-                required property var modelData
-                project: modelData
+            AppButton {
+                objectName: "horizonAddGoal_" + card.horizonId
+                visible: card.editing && !card.ended && !card.adding
+                win: card.win
+                implicitHeight: 32
+                primary: true
+                text: qsTr("+  Add goal")
+                onClicked: card.adding = true
             }
         }
 
-        // Spans that left: collapsed under a toggle.
-        AppButton {
-            objectName: "horizonShowLeft_" + card.horizonId
-            visible: card.leftMembers.length > 0
-            win: card.win
-            implicitHeight: 30
-            text: (card.showLeft ? "▾ " : "▸ ") + qsTr("Left earlier (%1)").arg(card.leftMembers.length)
-            onClicked: card.showLeft = !card.showLeft
-        }
+        // View: each active goal against its tiers.
         Repeater {
-            model: card.showLeft ? card.leftMembers : []
-            AttachmentRow {
+            model: card.editing ? [] : card.activeGoals
+            GoalMeter {
                 required property var modelData
                 win: card.win
-                readOnly: !card.editing
-                member: modelData
-                label: String((modelData.project || {}).name || "")
-                dotColor: (modelData.project || {}).color || card.win.muted
+                goal: modelData
             }
+        }
+        Label {
+            objectName: "horizonNoGoals_" + card.horizonId
+            visible: !card.editing && card.activeGoals.length === 0
+            Layout.fillWidth: true
+            text: card.ended ? qsTr("Its goals ended with it.")
+                : qsTr("Add a goal with Edit: what it counts, a day, week or month target, and an optional floor and ceiling.")
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: card.win.muted
+            font.pixelSize: 12
+        }
+
+        // Edit: the new goal form, then every goal with its actions.
+        Pane {
+            visible: card.editing && card.adding
+            Layout.fillWidth: true
+            padding: 14
+            background: Rectangle {
+                radius: theme.radius
+                color: card.win.panel
+                border.color: card.win.border
+            }
+            contentItem: ColumnLayout {
+                spacing: 8
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("New goal in %1").arg(String(card.horizon.name || ""))
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: card.win.text
+                        font.pixelSize: 14
+                        font.weight: Font.Medium
+                    }
+                    AppButton {
+                        objectName: "horizonAddGoalCancel_" + card.horizonId
+                        win: card.win
+                        implicitHeight: 30
+                        text: qsTr("Cancel")
+                        onClicked: {
+                            goalForm.reset()
+                            card.adding = false
+                        }
+                    }
+                }
+                GoalForm {
+                    id: goalForm
+                    objectName: "horizonGoalForm_" + card.horizonId
+                    Layout.fillWidth: true
+                    win: card.win
+                    horizonId: card.horizonId
+                    metricChoices: card.builtinMetrics
+                    onAdded: card.adding = false
+                    onCancelled: card.adding = false
+                }
+            }
+        }
+        Repeater {
+            model: card.editing ? card.activeGoals : []
+            GoalEntry {}
+        }
+        AppButton {
+            objectName: "horizonShowEndedGoals_" + card.horizonId
+            visible: card.editing && card.endedGoals.length > 0
+            win: card.win
+            implicitHeight: 30
+            text: (card.showEnded ? "▾ " : "▸ ") + qsTr("Ended goals (%1)").arg(card.endedGoals.length)
+            onClicked: card.showEnded = !card.showEnded
+        }
+        Repeater {
+            model: card.editing && card.showEnded ? card.endedGoals : []
+            GoalEntry {}
+        }
+
+        // The projects its goals count: derived, never edited here.
+        Label {
+            objectName: "horizonProjects_" + card.horizonId
+            Layout.fillWidth: true
+            Layout.topMargin: 2
+            text: card.projects.length
+                ? qsTr("Projects: %1").arg(card.projects.map(p => String(p.name || "")).join("  ·  "))
+                : qsTr("Projects: none yet (they come from its goals)")
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: card.win.muted
+            font.pixelSize: 12
         }
 
         Label {
@@ -322,104 +380,30 @@ Pane {
         }
     }
 
-    // A live project not attached here (edit mode): faded until clicked, then
-    // its type chips, optional first day and Attach / Cancel.
-    component CandidateRow: ColumnLayout {
-        id: candidate
-        property var project: ({})
-        readonly property string projectId: String(project.id || "")
-        readonly property bool open: card.attachProjectId === projectId
+    // A goal in edit mode: its row (edit / end / delete, history) and its
+    // history table when open.
+    component GoalEntry: ColumnLayout {
+        id: entry
+        required property var modelData
         Layout.fillWidth: true
-        spacing: 8
-
-        AbstractButton {
-            id: pick
-            objectName: "horizonCandidate_" + card.horizonId + "_" + candidate.projectId
-            Layout.fillWidth: true
-            implicitHeight: 32
-            enabled: !card.ended && !card.busy && !candidate.open
-            hoverEnabled: true
-            opacity: candidate.open ? 1 : (pick.hovered && pick.enabled ? 0.7 : 0.38)
-            Accessible.name: qsTr("Attach %1").arg(String(candidate.project.name || ""))
-            onClicked: {
-                card.startAttach(candidate.projectId)
-                joinedField.text = ""
-            }
-            background: Rectangle {
-                radius: 6
-                color: pick.hovered && pick.enabled ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
-            }
-            contentItem: RowLayout {
-                spacing: 10
-                Rectangle {
-                    width: 10
-                    height: 10
-                    radius: 5
-                    color: candidate.project.color || card.win.muted
-                }
-                Label {
-                    text: String(candidate.project.name || "")
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    Layout.maximumWidth: 260
-                    color: card.win.text
-                    font.pixelSize: 14
-                    font.weight: Font.Medium
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: candidate.open ? qsTr("attach as") : card.ended ? qsTr("not attached") : qsTr("not attached  ·  click to attach")
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    color: card.win.muted
-                    font.pixelSize: 12
-                }
-            }
+        spacing: 6
+        GoalRow {
+            win: card.win
+            goal: entry.modelData
+            scopeText: GoalText.scopeText(entry.modelData)
+            showHistoryButton: true
+            historyOpen: backend.goalHistoryId === String(entry.modelData.id)
+            onHistoryToggled: card.toggleHistory(entry.modelData)
         }
-        ColumnLayout {
-            visible: candidate.open
+        GoalHistory {
+            visible: backend.goalHistoryId === String(entry.modelData.id)
             Layout.fillWidth: true
-            Layout.leftMargin: 20
-            spacing: 8
-            RowLayout {
-                spacing: 6
-                Repeater {
-                    model: card.kinds
-                    ChoiceChip {
-                        required property var modelData
-                        objectName: "horizonAttachKind_" + card.horizonId + "_" + modelData.id
-                        win: card.win
-                        implicitHeight: 32
-                        text: modelData.name
-                        selected: card.attachKind === modelData.id
-                        onClicked: card.attachKind = modelData.id
-                    }
-                }
-                Label { text: qsTr("from"); color: card.win.muted; font.pixelSize: 13; Layout.leftMargin: 8 }
-                DayField {
-                    id: joinedField
-                    objectName: "horizonAttachFrom_" + card.horizonId
-                    Layout.preferredWidth: 140
-                    placeholderText: qsTr("today")
-                }
-            }
-            RowLayout {
-                spacing: 8
-                AppButton {
-                    objectName: "horizonAttachSave_" + card.horizonId
-                    win: card.win
-                    primary: true
-                    enabled: !card.busy && !card.ended && (joinedField.empty || joinedField.valid)
-                    text: qsTr("Attach")
-                    onClicked: card.attach(joinedField.empty ? "" : joinedField.day)
-                }
-                AppButton {
-                    objectName: "horizonAttachCancel_" + card.horizonId
-                    win: card.win
-                    text: qsTr("Cancel")
-                    onClicked: card.attachProjectId = ""
-                }
-            }
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            Layout.bottomMargin: 8
+            win: card.win
+            goal: entry.modelData
+            rows: backend.goalHistoryId === String(entry.modelData.id) ? (backend.goalHistory || []) : []
         }
     }
 
@@ -428,7 +412,7 @@ Pane {
         objectName: "horizonEndDialog_" + card.horizonId
         win: card.win
         title: qsTr("End %1?").arg(String(card.horizon.name || ""))
-        message: qsTr("Yesterday becomes its last day and its attached projects leave with it. Its reports, reviews and history stay, and Reopen undoes this.")
+        message: qsTr("Yesterday becomes its last day and its goals end with it. Its reports, reviews and goal history stay; Reopen runs the horizon again, but its goals stay ended.")
         confirmText: qsTr("End horizon")
         danger: false
         onConfirmed: {
@@ -442,7 +426,10 @@ Pane {
         objectName: "horizonDeleteDialog_" + card.horizonId
         win: card.win
         title: qsTr("Delete %1?").arg(String(card.horizon.name || ""))
-        message: qsTr("This removes the horizon, its project attachments and its checkpoint reviews. Sessions, projects, tasks and goals are never touched.")
+        message: (card.goalCount === 0 ? qsTr("This deletes the horizon and its checkpoint reviews. It has no goals.")
+            : card.goalCount === 1 ? qsTr("This deletes the horizon, its 1 goal and its checkpoint reviews.")
+            : qsTr("This deletes the horizon, its %1 goals and its checkpoint reviews.").arg(card.goalCount))
+            + " " + qsTr("Sessions, projects and tasks are never touched.")
         confirmText: qsTr("Delete horizon")
         onConfirmed: {
             card.errorText = ""

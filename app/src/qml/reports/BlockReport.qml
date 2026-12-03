@@ -2,15 +2,17 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "ReportText.js" as ReportText
+import "../goals/GoalText.js" as GoalText
 
-// report.block (one horizon): the share of green / yellow / red days overall
-// and per attached project, hours, and outcome-test values by day.
+// report.block (one horizon): the share of green / yellow / red days, then
+// each of its goals with its periods in the block (one square per period in
+// its state colour) and their counts, and the outcome-test values by day.
 ColumnLayout {
     id: view
     objectName: "blockReport"
     property var win
     property var report: ({})
-    readonly property var projects: report.projects || []
+    readonly property var goals: report.goals || []
     spacing: 12
 
     component Shares: RowLayout {
@@ -53,23 +55,61 @@ ColumnLayout {
         }
     }
 
+    Label {
+        visible: view.goals.length === 0
+        Layout.fillWidth: true
+        text: qsTr("This horizon has no goal in the block. Add goals on the Horizons page.")
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: view.win.muted
+    }
+
     Repeater {
-        model: view.projects
+        model: view.goals
         ReportSection {
             id: row
             required property var modelData
-            objectName: "blockReportProject_" + modelData.project.id
+            objectName: "blockReportGoal_" + modelData.id
             win: view.win
-            title: modelData.project.name
-            dotColor: modelData.project.color || view.win.muted
-            detail: ReportText.kindText(modelData.kind) + "  ·  " + qsTr("%1 h").arg(view.win.numberText(modelData.hours))
-                + "  ·  " + qsTr("%1 sessions").arg(modelData.sessions || 0)
-            Shares { adherence: row.modelData.adherence || ({}) }
-            TestList {
+            title: GoalText.scopeText(modelData)
+            detail: [GoalText.periodText(modelData, qsTr("Day"), qsTr("Week"), qsTr("Month")),
+                     GoalText.kindText(modelData.kind), GoalText.tierText(view.win, modelData)].filter(Boolean).join("  ·  ")
+            Shares { adherence: ReportText.stateShares(row.modelData.counts) }
+            Flow {
                 Layout.fillWidth: true
-                win: view.win
-                tests: row.modelData.tests || []
+                spacing: 3
+                Repeater {
+                    model: row.modelData.periods || []
+                    Rectangle {
+                        required property var modelData
+                        width: 10
+                        height: 10
+                        radius: 2
+                        color: GoalText.stateTint(GoalText.state(null, modelData), "transparent")
+                        border.width: color.a === 0 ? 1 : 0
+                        border.color: view.win.border
+                    }
+                }
             }
+            Label {
+                Layout.fillWidth: true
+                text: ReportText.stateCountsText(row.modelData.counts)
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                color: view.win.muted
+                font.pixelSize: 12
+            }
+        }
+    }
+
+    ReportSection {
+        objectName: "blockReportTests"
+        visible: (view.report.tests || []).length > 0
+        win: view.win
+        TestList {
+            Layout.fillWidth: true
+            win: view.win
+            tests: view.report.tests || []
         }
     }
 }

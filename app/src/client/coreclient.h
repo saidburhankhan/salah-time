@@ -81,8 +81,8 @@ public:
     // horizon.list with ended horizons; the CLI fallback reads `salah
     // horizon list --all --json`.
     void horizonList(Callback callback);
-    // horizon.get with left spans; the CLI fallback reads `salah horizon show
-    // ID --include-left --json`.
+    // horizon.get with its ended goals too; the CLI fallback reads `salah
+    // horizon show ID --all --json`.
     void horizonShow(const QString &id, Callback callback);
     void goalsHistory(const QString &id, const QString &from, const QString &to, Callback callback);
     void rpcRead(const QString &method, const QJsonObject &params, Callback callback, bool stdioFallback = false);

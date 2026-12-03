@@ -44,10 +44,14 @@ test("fixture: bar mark and panel lines from status.get", () => {
   const sum = logic.summary(status, strings)
   assert.equal(sum.started, true)
   assert.equal(sum.line, "Streak 14 · Quran checkpoint in 86 d")
-  assert.deepEqual(plain(sum.lines), [{ id: quran.id, text: "Quran · Day 14 / 250 · checkpoint 100 in 86 d", running: true }])
+  assert.deepEqual(plain(sum.lines), [
+    { id: quran.id, text: "Quran · Day 14 / 250 · checkpoint 100 in 86 d", running: true },
+    { id: status.horizons[1].id, text: "Later · starts in 48 d · ∞ · checkpoint 100 in 147 d", running: false }
+  ])
   assert.equal(sum.more, "")
   assert.equal(sum.tint, "#c49a45")
-  assert.equal(logic.summaryText(sum), "Streak 14 · Quran checkpoint in 86 d\nQuran · Day 14 / 250 · checkpoint 100 in 86 d")
+  assert.equal(logic.summaryText(sum), "Streak 14 · Quran checkpoint in 86 d\nQuran · Day 14 / 250 · checkpoint 100 in 86 d"
+    + "\nLater · starts in 48 d · ∞ · checkpoint 100 in 147 d")
 })
 
 test("two horizons: the bar shows the first by position; each has its own line", () => {
@@ -82,7 +86,8 @@ test("a first horizon not begun leaves the bar to the next running one", () => {
 })
 
 test("no horizon shows nothing; before every Day 1 only the countdown lines", () => {
-  const none = fixture("status_goals")
+  // Every goal has a horizon now, so the goal fixtures carry one: drop it.
+  const none = Object.assign(plain(fixture("status_goals")), { horizons: [], next_checkpoint: null, day_colour: null })
   assert.equal(logic.barMark(none, strings), null)
   assert.equal(logic.summary(none, strings), null)
   assert.equal(logic.summaryText(null), "")

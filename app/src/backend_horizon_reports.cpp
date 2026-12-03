@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 
+#include <cmath>
 #include <optional>
 
 namespace {
@@ -21,20 +22,52 @@ const QStringList kDecisions{QStringLiteral("keep"), QStringLiteral("adjust"), Q
 const QStringList kHorizonDecisions{QStringLiteral("renew"), QStringLiteral("end")};
 const QString kUsedHorizon = QStringLiteral("_horizon");
 
-// [{membership_id, decision, note?}] from the page's rows, or an error.
+// An optional decision tier bound: absent, null or "" is none.
+std::optional<double> tierBound(const QVariantMap &row, const char *key, bool *bad) {
+    const QVariant value = row.value(QLatin1String(key));
+    if (!value.isValid() || value.isNull() || value.toString().trimmed().isEmpty()) return std::nullopt;
+    bool ok = false;
+    const double number = value.toString().trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+    if (!ok || !std::isfinite(number)) {
+        *bad = true;
+        return std::nullopt;
+    }
+    return number;
+}
+
+// [{goal_id, decision, note?, floor?, target?, ceiling?}] from the page's
+// rows, or an error. Tiers go with `adjust` only, and then need a target
+// (floor <= target <= ceiling); an adjust without them only records.
 QString decisionRows(const QVariantList &decisions, QJsonArray &rows) {
     QSet<QString> seen;
     for (const QVariant &entry : decisions) {
         const QVariantMap row = entry.toMap();
-        const QString id = row.value(QStringLiteral("membership_id")).toString();
+        const QString id = row.value(QStringLiteral("goal_id")).toString();
         const QString decision = row.value(QStringLiteral("decision")).toString();
         if (id.isEmpty() || seen.contains(id) || !kDecisions.contains(decision))
-            return QObject::tr("Choose keep, adjust, end or replace for each project.");
+            return QObject::tr("Choose keep, adjust, end or replace for each goal.");
         seen.insert(id);
-        QJsonObject out{{QStringLiteral("membership_id"), id}, {QStringLiteral("decision"), decision}};
+        QJsonObject out{{QStringLiteral("goal_id"), id}, {QStringLiteral("decision"), decision}};
         const QString text = row.value(QStringLiteral("note")).toString().trimmed();
-        if (text.size() > 500) return QObject::tr("Keep each project note under 500 characters.");
+        if (text.size() > 500) return QObject::tr("Keep each goal note under 500 characters.");
         if (!text.isEmpty()) out.insert(QStringLiteral("note"), text);
+        if (decision == QLatin1String("adjust")) {
+            bool bad = false;
+            const auto floor = tierBound(row, "floor", &bad);
+            const auto target = tierBound(row, "target", &bad);
+            const auto ceiling = tierBound(row, "ceiling", &bad);
+            if (bad) return QObject::tr("Enter the new floor, target and ceiling as numbers.");
+            if ((floor || ceiling) && !target) return QObject::tr("An adjusted tier needs a target.");
+            if (target) {
+                if (!(*target > 0)) return QObject::tr("The target must be greater than zero.");
+                if (floor && (*floor < 0 || *floor > *target))
+                    return QObject::tr("The floor must be between zero and the target.");
+                if (ceiling && *ceiling < *target) return QObject::tr("The ceiling must be at least the target.");
+                out.insert(QStringLiteral("target"), *target);
+                if (floor) out.insert(QStringLiteral("floor"), *floor);
+                if (ceiling) out.insert(QStringLiteral("ceiling"), *ceiling);
+            }
+        }
         rows.append(out);
     }
     return {};
@@ -169,8 +202,8 @@ CoreClient::Callback Backend::checkpointResponse(const QString &kind) {
     };
 }
 
-// One checkpoint.review for a horizon's due checkpoint; unlisted projects
-// are kept by the server.
+// One checkpoint.review for a horizon's due checkpoint; unlisted goals are
+// kept by the server.
 void Backend::saveCheckpointReview(const QVariantMap &review) {
     auto refuse = [this](const QString &message) { emit checkpointReviewFinished(QStringLiteral("review"), false, message); };
     const QString horizonId = review.value(QStringLiteral("horizon_id")).toString();

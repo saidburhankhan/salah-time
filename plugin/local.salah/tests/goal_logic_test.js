@@ -47,11 +47,11 @@ test("fixture: week goals, metric names, at_most unmet", () => {
   const out = logic.goalChips(status.goals, ctx, 10)
   assert.equal(out.more, 0)
   const byId = Object.fromEntries(out.chips.map(c => [c.id, c]))
-  assert.equal(byId["<id:5>"].label, "Book")
-  assert.equal(byId["<id:8>"].label, "All work · Focus")
-  assert.equal(byId["<id:8>"].amount, "4.4 / 4")
-  assert.equal(byId["<id:8>"].fraction, 1)
-  const most = byId["<id:9>"]
+  assert.equal(byId["<id:6>"].label, "Book")
+  assert.equal(byId["<id:9>"].label, "All work · Focus")
+  assert.equal(byId["<id:9>"].amount, "4.4 / 4")
+  assert.equal(byId["<id:9>"].fraction, 1)
+  const most = byId["<id:10>"]
   assert.equal(most.label, "Study · Distractions")
   assert.equal(most.amount, "4 / ≤ 3 times")
   assert.equal(most.state, "red")
@@ -144,4 +144,25 @@ test("metric goals find the catalogue row by metrics.list id (custom metric name
   const chip = logic.goalChips([goal({ metric_id: "pages", target: 20, progress: { value: 12, state: "red" } })], ctx).chips[0]
   assert.equal(chip.label, "All work · Pages")
   assert.equal(chip.amount, "12 / 20 pages")
+})
+
+test("scope lists name the chip: includes joined with +, all work with exceptions", () => {
+  const entry = (kind, id, label) => ({ kind, id, label, project_id: id })
+  const shared = goal({ scope_label: "Literature + Quran", scope: { all_work: false, shared: true,
+    include: [entry("project", "q", "Quran"), entry("project", "l", "Literature")], exclude: [] } })
+  const except = goal({ scope_label: null, scope: { all_work: true, shared: false, include: [],
+    exclude: [entry("project", "w", "Work"), entry("project", "k", "KillingTime")] } })
+  const mixed = goal({ scope: { all_work: false, shared: false, include: [entry("project", "c", "Career")],
+    exclude: [entry("epic", "x", "Side quest")] } })
+  const plain = goal({ scope: { all_work: true, shared: false, include: [], exclude: [] } })
+  const labels = logic.goalChips([shared, except, mixed, plain], { ...ctx, strings: { ...strings, except: "except %1" } }, 10)
+    .chips.map(chip => chip.label)
+  assert.deepEqual([...labels], ["Quran + Literature", "All work except Work, KillingTime",
+    "Career except Side quest", "All work"])
+})
+
+test("a scope without its except string still reads, and a missing scope falls back to scope_label", () => {
+  const scoped = goal({ scope: { include: [], exclude: [{ kind: "project", id: "w", label: "Work" }] } })
+  assert.equal(logic.goalChips([scoped], ctx).chips[0].label, "All work except Work")
+  assert.equal(logic.goalChips([goal({ scope_label: "Quran + Literature" })], ctx).chips[0].label, "Quran + Literature")
 })

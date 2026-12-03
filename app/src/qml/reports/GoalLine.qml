@@ -3,7 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../goals/GoalText.js" as GoalText
 
-// One goal of a report: scope · tiers, its value and the period's state.
+// One goal of a report: scope · tiers, its value and the period's state. A
+// shared goal (listed under each of its projects) says so.
 RowLayout {
     id: line
     property var win
@@ -21,7 +22,8 @@ RowLayout {
     }
     Label {
         Layout.fillWidth: true
-        text: (line.goal.scope_label || qsTr("All work")) + "  ·  " + GoalText.tierText(line.win, line.goal)
+        text: GoalText.scopeText(line.goal) + (GoalText.shared(line.goal) ? "  ·  " + qsTr("shared") : "")
+            + "  ·  " + GoalText.tierText(line.win, line.goal)
         textFormat: Text.PlainText
         elide: Text.ElideRight
         color: line.win.muted

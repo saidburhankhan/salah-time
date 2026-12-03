@@ -98,3 +98,64 @@ function tierText(win, goal, tier) {
         parts.push(qsTr("ceiling %1").arg(amount(win, goal, t.ceiling)))
     return parts.join("  ·  ")
 }
+
+// A GoalScope list ("include" or "exclude") as a plain array; none without scope.
+function scopeList(scope, key) {
+    var list = scope ? scope[key] : null
+    return list && typeof list.length === "number" ? Array.prototype.slice.call(list) : []
+}
+
+// What a goal (or a history row's `scope`) counts: the included labels
+// joined with " + ", or all work, then "except …" for excluded entries
+// ("Quran + Literature", "All work except Work, KillingTime"). Without a
+// `scope` the server's `scope_label` wins, then `fallback` (all work).
+function scopeText(goal, fallback) {
+    var scope = goal ? goal.scope : null
+    if (scope && typeof scope === "object") {
+        var labels = function(key) {
+            return scopeList(scope, key).map(function(entry) { return String(entry.label || "") })
+                .filter(function(label) { return label !== "" })
+        }
+        var included = labels("include")
+        var excluded = labels("exclude")
+        var base = included.length ? included.join(" + ") : qsTr("All work")
+        return excluded.length ? qsTr("%1 except %2").arg(base).arg(excluded.join(", ")) : base
+    }
+    if (goal && goal.scope_label)
+        return String(goal.scope_label)
+    return fallback === undefined ? qsTr("All work") : fallback
+}
+
+// Include entries in more than one project: reports list the goal under each.
+function shared(goal) { return !!(goal && goal.scope && goal.scope.shared) }
+
+function entryKey(entry) { return String(entry.kind) + ":" + String(entry.id) }
+
+// Two scope lists name the same targets, in any order.
+function sameEntries(a, b) {
+    var left = Array.prototype.slice.call(a || []).map(entryKey).sort()
+    var right = Array.prototype.slice.call(b || []).map(entryKey).sort()
+    return left.join("|") === right.join("|")
+}
+
+// The optional goal kinds, "" first (none).
+function kinds() {
+    return [{ id: "", name: qsTr("None") }, { id: "growth", name: qsTr("Growth") },
+            { id: "maintenance", name: qsTr("Maintenance") }, { id: "process", name: qsTr("Process") },
+            { id: "limit", name: qsTr("Limit") }]
+}
+
+function kindText(kind) {
+    switch (String(kind || "")) {
+    case "growth": return qsTr("Growth")
+    case "maintenance": return qsTr("Maintenance")
+    case "process": return qsTr("Process")
+    case "limit": return qsTr("Limit")
+    default: return ""
+    }
+}
+
+// The goal's period has ended before `today` (an ISO day): no more edits.
+function ended(goal, today) {
+    return !!(goal && goal.ends_on) && String(goal.ends_on) < String(today || "")
+}

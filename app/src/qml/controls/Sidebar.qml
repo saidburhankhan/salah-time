@@ -88,14 +88,7 @@ Rectangle {
             label: qsTr("Notes")
             iconKind: "notes"
         }
-        SidebarItem {
-            objectName: "goalsSidebarItem"
-            appWindow: sidebar.win
-            pageIndex: 6
-            label: qsTr("Goals")
-            iconKind: "goals"
-        }
-        // Horizons and Reports always; the checkpoint review only while a
+        // Horizons (the home of goals) and Reports always; the checkpoint review only while a
         // horizon checkpoint waits for it.
         SidebarItem {
             objectName: "horizonsSidebarItem"

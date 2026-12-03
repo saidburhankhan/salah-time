@@ -3,12 +3,14 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../controls"
 import "ReportText.js" as ReportText
+import "../goals/GoalText.js" as GoalText
 
 // Past checkpoint reviews, newest first: the horizon and checkpoint, the day
-// it was held, the horizon decision, focus project, note and each project's
-// decision. With `editable` each review can be edited (note, focus, project
-// decisions, horizon decision and renew length) and deleted behind a
-// confirm; editing or deleting changes only the review's record.
+// it was held, the horizon decision, focus project, note and each goal's
+// decision (its label, kind, an adjusted tier and the note). With
+// `editable` each review can be edited (note, focus, goal decisions,
+// horizon decision and renew length) and deleted behind a confirm; editing
+// or deleting changes only the review's record (recorded tiers are kept).
 ColumnLayout {
     id: history
     property var win
@@ -35,8 +37,9 @@ ColumnLayout {
             spacing: 4
 
             function startEdit() {
-                draftDecisions = (modelData.decisions || []).map(d => ({ membership_id: d.membership_id,
-                    project: d.project, decision: d.decision, note: d.note || "" }))
+                draftDecisions = (modelData.decisions || []).map(d => ({ goal_id: d.goal_id, label: d.label,
+                    kind: d.kind, decision: d.decision, note: d.note || "", floor: d.floor, target: d.target,
+                    ceiling: d.ceiling, recorded: d.decision }))
                 draftHorizonDecision = String(modelData.horizon_decision || "")
                 draftFocus = String(modelData.focus_project_id || "")
                 noteArea.text = String(modelData.note || "")
@@ -54,7 +57,16 @@ ColumnLayout {
                 var fields = {
                     note: noteArea.text,
                     focus_project_id: draftFocus,
-                    decisions: draftDecisions.map(d => ({ membership_id: d.membership_id, decision: d.decision, note: d.note }))
+                    decisions: draftDecisions.map(function(d) {
+                        var row = { goal_id: d.goal_id, decision: d.decision, note: d.note }
+                        // An adjust that stays an adjust keeps its recorded tier.
+                        if (d.decision === "adjust" && d.recorded === "adjust" && d.target !== null && d.target !== undefined) {
+                            row.target = d.target
+                            if (d.floor !== null && d.floor !== undefined) row.floor = d.floor
+                            if (d.ceiling !== null && d.ceiling !== undefined) row.ceiling = d.ceiling
+                        }
+                        return row
+                    })
                 }
                 if (modelData.final || modelData.horizon_decision) fields.horizon_decision = draftHorizonDecision
                 if (draftHorizonDecision === "renew") fields.renew_length_days = lengthField.text
@@ -69,6 +81,22 @@ ColumnLayout {
                 parts.push((m.final ? qsTr("Final checkpoint %1") : qsTr("Checkpoint %1")).arg(m.checkpoint))
                 parts.push(qsTr("held %1").arg(history.win.dateLabel(m.day)))
                 return parts.join("  ·  ")
+            }
+            // The horizon's projects (derived from its goals) for the focus
+            // choice, plus the review's own focus when it is no longer one.
+            function focusChoices() {
+                var list = ((backend.horizonById(String(modelData.horizon_id || "")) || {}).projects || []).slice()
+                var focus = modelData.focus_project
+                if (focus && !list.some(p => String(p.id) === String(focus.id))) list.push(focus)
+                return list
+            }
+            function decisionText(d) {
+                var tier = ""
+                if (d.decision === "adjust" && d.target !== null && d.target !== undefined)
+                    tier = "  " + [d.floor !== null && d.floor !== undefined ? String(d.floor) : "—", String(d.target),
+                                   d.ceiling !== null && d.ceiling !== undefined ? String(d.ceiling) : "—"].join(" / ")
+                return [String(d.label || qsTr("Goal")), GoalText.kindText(d.kind)].filter(Boolean).join("  ·  ")
+                    + "  ·  " + ReportText.decisionText(d.decision) + tier + (d.note ? "  —  " + d.note : "")
             }
             function horizonDecisionText() {
                 var m = modelData
@@ -131,9 +159,9 @@ ColumnLayout {
                 model: review.editing ? [] : (review.modelData.decisions || [])
                 Label {
                     required property var modelData
+                    objectName: "checkpointReviewDecision_" + String(modelData.goal_id)
                     Layout.fillWidth: true
-                    text: (modelData.project ? modelData.project.name : "") + "  ·  " + ReportText.decisionText(modelData.decision)
-                        + (modelData.note ? "  —  " + modelData.note : "")
+                    text: review.decisionText(modelData)
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     color: history.win.text
@@ -150,7 +178,7 @@ ColumnLayout {
                 font.pixelSize: 12
             }
 
-            // Editing: project decisions, horizon decision, focus and note.
+            // Editing: goal decisions, horizon decision, focus and note.
             ColumnLayout {
                 visible: review.editing
                 Layout.fillWidth: true
@@ -165,8 +193,9 @@ ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 6
                         Label {
-                            Layout.preferredWidth: 140
-                            text: modelData.project ? modelData.project.name : ""
+                            Layout.preferredWidth: 160
+                            text: String(decisionRow.modelData.label || "")
+                                + (decisionRow.modelData.kind ? "  ·  " + GoalText.kindText(decisionRow.modelData.kind) : "")
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             color: history.win.text
@@ -229,15 +258,15 @@ ColumnLayout {
                         onClicked: review.draftFocus = ""
                     }
                     Repeater {
-                        model: review.editing ? review.draftDecisions : []
+                        model: review.editing ? review.focusChoices() : []
                         ChoiceChip {
                             required property var modelData
                             win: history.win
                             implicitHeight: 30
-                            text: modelData.project ? modelData.project.name : ""
-                            dotColor: modelData.project && modelData.project.color ? modelData.project.color : "transparent"
-                            selected: !!modelData.project && review.draftFocus === String(modelData.project.id)
-                            onClicked: review.draftFocus = String(modelData.project.id)
+                            text: String(modelData.name || "")
+                            dotColor: modelData.color ? modelData.color : "transparent"
+                            selected: review.draftFocus === String(modelData.id)
+                            onClicked: review.draftFocus = String(modelData.id)
                         }
                     }
                 }
@@ -282,7 +311,7 @@ ColumnLayout {
                 objectName: "checkpointReviewDeleteDialog_" + review.reviewId
                 win: history.win
                 title: qsTr("Delete this checkpoint review?")
-                message: qsTr("Only the review's record is removed. Projects it detached, a horizon it ended and a successor it created stay as they are; the checkpoint can be due again while the horizon runs.")
+                message: qsTr("Only the review's record is removed. Goals it adjusted or ended, a horizon it ended and a successor it created stay as they are; the checkpoint can be due again while the horizon runs.")
                 onConfirmed: {
                     review.errorText = ""
                     review.saving = true

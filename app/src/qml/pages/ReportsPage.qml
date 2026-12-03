@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import "../controls"
 import "../reports"
 
-// Horizon reports: Day · Week · Month (global, every attached project once)
+// Horizon reports: Day · Week · Month (global, goals grouped by horizon)
 // and Block · Horizon (one horizon, picked with the selector; the first by
 // position unless opened from the Horizons page). Every tab is always there;
 // one not available yet says from when. Each opens on the current period
@@ -51,7 +51,7 @@ ScrollView {
     }
     // Why a tab shows no data yet, and from when it will.
     function unavailableText(kind) {
-        if (horizonList.length === 0) return qsTr("Reports start with a horizon. Create one on the Horizons page and attach projects to it.")
+        if (horizonList.length === 0) return qsTr("Reports start with a horizon. Create one on the Horizons page and give it goals.")
         if (!startDay) return ""
         var start = startDay
         if (kind === "day") return qsTr("Available from Day 1 of the first horizon: %1.").arg(win.dateLabel(start))
