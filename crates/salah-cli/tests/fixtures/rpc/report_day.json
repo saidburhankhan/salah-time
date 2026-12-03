@@ -11,6 +11,7 @@
         {
           "block": 1,
           "day": 14,
+          "final_review_due": false,
           "id": "<id:1>",
           "length_days": null,
           "name": "Horizon",
@@ -19,6 +20,7 @@
         {
           "block": 1,
           "day": 14,
+          "final_review_due": false,
           "id": "<id:2>",
           "length_days": null,
           "name": "Health",
@@ -27,6 +29,7 @@
         {
           "block": null,
           "day": null,
+          "final_review_due": false,
           "id": "<id:3>",
           "length_days": null,
           "name": "Later",
@@ -139,6 +142,7 @@
         ],
         "colour": "yellow",
         "day": 14,
+        "final_review_due": false,
         "goals": [
           {
             "ceiling": 150.0,
@@ -166,6 +170,7 @@
               "to": "2031-05-14",
               "value": 55.0
             },
+            "progress_fraction": 0.9166666666666666,
             "project_id": "<id:5>",
             "scope": {
               "all_work": false,
@@ -213,6 +218,7 @@
               "to": "2031-05-14",
               "value": 25.0
             },
+            "progress_fraction": 1.25,
             "project_id": null,
             "scope": {
               "all_work": false,
@@ -260,6 +266,7 @@
               "to": "2031-05-14",
               "value": 45.0
             },
+            "progress_fraction": 0.75,
             "project_id": "<id:9>",
             "scope": {
               "all_work": false,
@@ -307,6 +314,7 @@
               "to": "2031-05-14",
               "value": 175.0
             },
+            "progress_fraction": 1.4583333333333333,
             "project_id": null,
             "scope": {
               "all_work": true,
@@ -439,6 +447,7 @@
         ],
         "colour": null,
         "day": 14,
+        "final_review_due": false,
         "goals": [],
         "id": "<id:2>",
         "length_days": null,
@@ -550,6 +559,7 @@
         ],
         "colour": null,
         "day": null,
+        "final_review_due": false,
         "goals": [
           {
             "ceiling": null,
@@ -577,6 +587,7 @@
               "to": "2031-05-14",
               "value": 120.0
             },
+            "progress_fraction": 0.25,
             "project_id": "<id:12>",
             "scope": {
               "all_work": false,

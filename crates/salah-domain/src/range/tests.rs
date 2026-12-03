@@ -57,6 +57,7 @@ fn row(
         paused_project: None,
         scope_set: Scope::default(),
         scope: None,
+        counts_text: None,
         progress: Progress {
             from: d(from),
             to: d(to),

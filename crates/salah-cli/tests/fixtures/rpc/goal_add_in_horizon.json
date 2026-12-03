@@ -33,6 +33,7 @@
             "to": "2031-05-14",
             "value": 0.0
           },
+          "progress_fraction": 0.0,
           "project_id": "<id:3>",
           "scope": {
             "all_work": false,

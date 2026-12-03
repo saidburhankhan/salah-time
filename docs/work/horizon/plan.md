@@ -200,17 +200,17 @@ Custom**:
 
 - **Day**: that day's goals (meters with state), hours by hour of day and that day's
   counted sessions (time, task / project, minutes, note).
-- **Week** and **Month**: bars per day. **Block**: the horizon's block (its effective
+- **Week** and **Month**: one point per day on the line charts. **Block**: the horizon's block (its effective
   block size). **All**: Day 1 through today, or its end once ended. **Custom**: a
   from / to picked by the user, clipped to the horizon's start and today (or its end).
-- **Show by** (item 13) is a separate switch for the bar size: Day range → Hour; Week
+- **Show by** (item 13) is a separate switch for the bucket size: Day range → Hour; Week
   → Day; Month → Day or Week; Block / All / Custom → Day, Week or Month. Defaults:
   Day for Week and Month, Week for Block; All and Custom by day up to ~60 days, by
-  week up to ~1 year, else by calendar month. Week bars are labelled by their
-  Monday-first range ("30 Nov–6 Dec"), a bar cut by the range edge marked `*`.
-- Clicking a bar selects it: its goals against their tiers, its sessions (a day) and
+  week up to ~1 year, else by calendar month. Week buckets are labelled by their
+  Monday-first range ("30 Nov–6 Dec"), a bucket cut by the range edge marked `*`.
+- Clicking a point selects its bucket: its goals against their tiers, its sessions (a day) and
   its hour of day open under the chart; a second click or Esc clears it; a double
-  click on a day bar opens that Day. Axes read "0", "45m", "1h 30m".
+  click on a day point opens that Day. Axes read "0", "45m", "1h 30m".
 - Previous / next step by the range's own length (Custom by its own length) and stay
   inside the horizon. The chosen range and position are remembered per horizon while
   the app runs (in memory).
@@ -218,16 +218,16 @@ Custom**:
   day, checkpoints / tests / reviews); an empty one shows one line. Every goal row
   says what it counts ("Counts: Quran", "All work except Work").
 
-Two rules for the bars (accepted by the user):
+Two rules for the buckets (accepted by the user):
 
 - **A week's colour** is the worst state of the horizon's week goals in it; without a
-  week goal, the most common colour of its days (a tie takes the worse). A month bar
+  week goal, the most common colour of its days (a tie takes the worse). A month bucket
   uses its month goals the same way.
 - **The floor and standard lines** are the sums of the horizon's `at_least` minutes
   goals' floors (the target without a floor) and targets, each goal period prorated
-  by the days it shares with the bar; periods after today use the goal's current
-  tiers over its live days inside the horizon (so a week bar of a day goal is its
-  daily standard × the bar's days).
+  by the days it shares with the bucket; periods after today use the goal's current
+  tiers over its live days inside the horizon (so a week bucket of a day goal is its
+  daily standard × the bucket's days).
 
 - **Checkpoint review** per horizon when one of its checkpoints is due: outcome-test
   values vs the previous checkpoint, adherence since it, a note, a decision per goal

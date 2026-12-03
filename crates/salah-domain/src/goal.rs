@@ -4,6 +4,16 @@ use chrono::{DateTime, Datelike, Days, Months, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 
+/// How a goal takes part in its horizon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Growth,
+    Maintenance,
+    Process,
+    Limit,
+}
+
 /// A goal's period: the tracking day (Sleep boundary), a Monday-first week or a
 /// calendar month.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -320,6 +330,17 @@ impl Tier {
         Ok(())
     }
 
+    /// How far the value has come, as a fraction (0, 1 or more): value /
+    /// ceiling for an `at_most` goal with a ceiling, otherwise value /
+    /// target. `None` without a value (or a non-finite result).
+    pub fn fraction(&self, direction: Direction, value: Option<f64>) -> Option<f64> {
+        let limit = match (direction, self.ceiling) {
+            (Direction::AtMost, Some(ceiling)) => ceiling,
+            _ => self.target,
+        };
+        value.map(|v| v / limit).filter(|f| f.is_finite())
+    }
+
     /// The period's state from a comparison of its value with each threshold
     /// (`None` when the period has no value).
     pub fn state(&self, direction: Direction, cmp: impl Fn(f64) -> Option<Ordering>) -> State {
@@ -391,7 +412,7 @@ pub struct Goal {
     /// The horizon that contains the goal (exactly one).
     pub horizon_id: String,
     /// How the goal takes part in its horizon (optional).
-    pub kind: Option<crate::horizon::Kind>,
+    pub kind: Option<Kind>,
     pub period: Period,
     pub metric_id: Option<String>,
     pub direction: Direction,
@@ -476,6 +497,9 @@ pub struct GoalView {
     /// it counts nothing until it is given Counts again.
     pub needs_counts: bool,
     pub progress: Progress,
+    /// `Tier::fraction` of `progress.value` under the viewed tier: 0, 1 or
+    /// more; null without a value. Clients draw meters from it.
+    pub progress_fraction: Option<f64>,
 }
 
 /// One period of `goals.history` with the tier it was scored with.
@@ -489,6 +513,10 @@ pub struct HistoryRow {
     pub scope_set: Scope,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<ScopeView>,
+    /// `goals.history`: what the period counted (`ScopeView::counts_text` of
+    /// its scope); omitted elsewhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counts_text: Option<String>,
     #[serde(flatten)]
     pub progress: Progress,
     pub floor: Option<f64>,
@@ -499,6 +527,33 @@ pub struct HistoryRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_fraction_reads_the_ceiling_only_for_at_most() {
+        let tier = |ceiling| Tier {
+            from_day: NaiveDate::MIN,
+            floor: None,
+            target: 60.0,
+            ceiling,
+        };
+        assert_eq!(
+            tier(None).fraction(Direction::AtLeast, Some(30.0)),
+            Some(0.5)
+        );
+        assert_eq!(
+            tier(Some(120.0)).fraction(Direction::AtLeast, Some(90.0)),
+            Some(1.5)
+        );
+        assert_eq!(
+            tier(Some(120.0)).fraction(Direction::AtMost, Some(90.0)),
+            Some(0.75)
+        );
+        assert_eq!(
+            tier(None).fraction(Direction::AtMost, Some(90.0)),
+            Some(1.5)
+        );
+        assert_eq!(tier(None).fraction(Direction::AtLeast, None), None);
+    }
 
     fn d(s: &str) -> NaiveDate {
         s.parse().unwrap()

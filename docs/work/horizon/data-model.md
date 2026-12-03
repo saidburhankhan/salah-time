@@ -441,13 +441,13 @@ horizon rows.
 
 | Figure | Rule |
 |---|---|
-| Day N, block, checkpoints, due | per horizon, from `horizons` and its live reviews |
+| Day N, block, checkpoints, due | per horizon, from `horizons` and its live reviews; a fixed horizon past Day L without a final review keeps Day L and `final_review_due` |
 | Goal state per period | tiers in force × value from sessions |
-| Day colour | worst state over the active day goals of every horizon running that day (each goal once, only on days its own horizon runs); `over` = green with a flag; no goals → no colour |
+| Day colour | worst state over the active day goals of every horizon running that day (each goal once, only on days its own horizon runs, never after its effective last day: `ended_on` or Day L); `over` = green with a flag; no goals → no colour |
 | A horizon's projects | stored since v12 (§3); `via_goal_ids` computed from its goals |
-| Streak | consecutive closed non-red days back from yesterday while some horizon runs; today adds 1 once it is not red |
+| Streak | consecutive closed non-red days back from yesterday while some horizon runs; today adds 1 once it is not red; days a fixed horizon past Day L awaits its final review are skipped |
 | All-work totals (and the prefill of a new all-work goal's exclude list) | sessions of projects with `in_all_work = 1`, plus sessions without a project |
-| Reports | Day / Week / Month (global, goals grouped by horizon) and Block / Horizon (one horizon's goals) read the same session rows as `stats.table` |
+| Reports | `report.day` (one day, every horizon), `report.horizons` (one card per horizon) and `report.series` (one horizon over a Day / Week / Month / Block / All / Custom range, drawn as line charts) read the same session rows as `stats.table` |
 
 The streak walks back over the running days; it is computed per `status.get`.
 

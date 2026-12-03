@@ -187,10 +187,19 @@ fn horizon_end_mid_week_ends_week_and_month_goals_at_their_period_end() {
         points(&series, &month),
         [row("2031-05-01", "2031-05-31", 105.0, "yellow")]
     );
-    // The ended horizon's days stop at its end.
+    // The ended horizon's days stop running at its end: the strip still
+    // lists the range through today, dimmed (`running: false`) after it.
     let days = colours(&series);
-    assert_eq!(days.len(), 7);
-    assert_eq!(days[4..], [json!("green"), json!("green"), json!("green")]);
+    assert_eq!(days.len(), 14);
+    assert_eq!(days[4..7], [json!("green"), json!("green"), json!("green")]);
+    let running: Vec<_> = series["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["running"].as_bool().unwrap())
+        .collect();
+    assert_eq!(running, [[true; 7], [false; 7]].concat());
+    assert!(days[7..].iter().all(Value::is_null));
 }
 
 #[test]

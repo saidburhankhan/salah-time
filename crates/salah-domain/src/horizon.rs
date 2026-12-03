@@ -69,11 +69,64 @@ impl Horizon {
         (n < 1).then_some(1 - n)
     }
 
-    /// Whether the horizon runs on `day`: live, begun and not ended.
+    /// The last day its goals count: the day it ended or, for a fixed
+    /// length, Day L, whichever comes first. `None`: open-ended and not
+    /// ended. A fixed horizon past Day L stops there until its final review
+    /// ends or renews it.
+    pub fn effective_last_day(&self) -> Option<NaiveDate> {
+        let last = self.last_day().ok().flatten();
+        match (self.ended_on, last) {
+            (Some(end), Some(last)) => Some(end.min(last)),
+            (end, last) => end.or(last),
+        }
+    }
+
+    /// Whether the horizon runs on `day`: live, begun and not past its
+    /// effective last day. Only then do its goals count and colour the day.
     pub fn runs(&self, day: NaiveDate) -> bool {
         self.deleted_at.is_none()
             && self.start_day <= day
-            && self.ended_on.is_none_or(|end| day <= end)
+            && self.effective_last_day().is_none_or(|end| day <= end)
+    }
+
+    /// A fixed horizon past Day L that no final review has ended or renewed.
+    /// Its days after Day L have no colour and neither break nor extend the
+    /// streak.
+    pub fn final_review_due(&self, day: NaiveDate) -> bool {
+        self.deleted_at.is_none()
+            && self.ended_on.is_none()
+            && self
+                .last_day()
+                .ok()
+                .flatten()
+                .is_some_and(|last| day > last)
+    }
+
+    /// Day N shown on `day`: while it runs, or Day L (capped at the length)
+    /// while its final review is due; `None` otherwise.
+    pub fn shown_day(&self, day: NaiveDate) -> Option<i64> {
+        if self.runs(day) {
+            Some(self.day_number(day))
+        } else if self.final_review_due(day) {
+            self.length_days.map(i64::from)
+        } else {
+            None
+        }
+    }
+
+    /// The block shown on `day`, as [`Self::shown_day`]: Day L's block while
+    /// the final review is due.
+    pub fn shown_block(&self, day: NaiveDate) -> Option<i64> {
+        if self.runs(day) {
+            self.block(day)
+        } else if self.final_review_due(day) {
+            self.last_day()
+                .ok()
+                .flatten()
+                .and_then(|last| self.block(last))
+        } else {
+            None
+        }
     }
 
     pub fn checkpoints(&self) -> Checkpoints {
@@ -111,21 +164,6 @@ impl Horizon {
             .ok_or_else(error)?;
         Ok((from, to))
     }
-}
-
-/// How a goal takes part in its horizon.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Kind {
-    Growth,
-    Maintenance,
-    Process,
-    Limit,
-}
-
-/// Day n of `day` for a count whose day 1 is `start`.
-pub fn goal_day(start: NaiveDate, day: NaiveDate) -> i64 {
-    (day - start).num_days() + 1
 }
 
 /// The calendar day of goal day `n` (n ≥ 1).
@@ -315,17 +353,17 @@ pub fn day_colour(states: impl IntoIterator<Item = State>) -> (Option<Colour>, b
 /// (`closed` colours, newest first, already limited to running days). Today
 /// adds one once it is not red; it never breaks the streak before it ends.
 pub fn streak(today: Option<Colour>, closed: impl IntoIterator<Item = Option<Colour>>) -> u32 {
-    let mut count = 0;
-    for colour in closed {
-        if colour == Some(Colour::Red) {
-            break;
-        }
-        count += 1;
-    }
-    if today != Some(Colour::Red) {
-        count += 1;
-    }
-    count
+    closed_streak(closed) + u32::from(today != Some(Colour::Red))
+}
+
+/// Consecutive closed non-red days alone: the streak on a day that neither
+/// breaks nor extends it (a fixed horizon past Day L awaiting its final
+/// review).
+pub fn closed_streak(closed: impl IntoIterator<Item = Option<Colour>>) -> u32 {
+    closed
+        .into_iter()
+        .take_while(|colour| *colour != Some(Colour::Red))
+        .count() as u32
 }
 
 #[cfg(test)]
@@ -370,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn acceptance_dates_for_goals_joined_on_2027_01_01() {
+    fn acceptance_checkpoint_dates_from_day_one_2027_01_01() {
         assert_eq!(dates(Some(40), 100, 10), ["2027-01-20", "2027-02-09"]);
         assert_eq!(
             dates(Some(250), 100, 10),
@@ -383,7 +421,7 @@ mod tests {
         let start = d("2027-01-01");
         for (k, date) in thousand.iter().enumerate() {
             let n = 100 * (k as i64 + 1);
-            assert_eq!(goal_day(start, d(date)), n);
+            assert_eq!((d(date) - start).num_days() + 1, n);
         }
         let ten = dates(Some(3650), 100, 40);
         assert_eq!(ten.len(), 37);
@@ -477,6 +515,53 @@ mod tests {
         assert_eq!(week.block(d("2027-01-08")), Some(2));
         assert!(Horizon::validate_block_days(6).is_err());
         assert!(Horizon::validate_block_days(365).is_ok());
+    }
+
+    #[test]
+    fn a_fixed_horizon_stops_at_day_l_until_its_final_review() {
+        let h = Horizon {
+            id: "h".into(),
+            name: "Month".into(),
+            start_day: d("2031-05-01"),
+            length_days: Some(31),
+            checkpoint_every: 100,
+            block_days: 100,
+            outcome: None,
+            position: 0,
+            ended_on: None,
+            created_at: DateTime::UNIX_EPOCH,
+            updated_at: DateTime::UNIX_EPOCH,
+            deleted_at: None,
+            version: 1,
+        };
+        let last = d("2031-05-31");
+        assert_eq!(h.effective_last_day(), Some(last));
+        assert!(h.runs(last) && !h.runs(d("2031-06-01")));
+        assert!(!h.final_review_due(last) && h.final_review_due(d("2031-06-01")));
+        // Day N is capped at the length while the final review is due.
+        assert_eq!(h.shown_day(last), Some(31));
+        assert_eq!(h.shown_day(d("2031-06-09")), Some(31));
+        assert_eq!(h.shown_block(d("2031-06-09")), Some(1));
+        // Ending it (on any day) closes the review; an early end comes first.
+        let ended = Horizon {
+            ended_on: Some(d("2031-06-05")),
+            ..h.clone()
+        };
+        assert_eq!(ended.effective_last_day(), Some(last));
+        assert!(!ended.final_review_due(d("2031-06-09")));
+        assert_eq!(ended.shown_day(d("2031-06-09")), None);
+        let early = Horizon {
+            ended_on: Some(d("2031-05-10")),
+            ..h.clone()
+        };
+        assert_eq!(early.effective_last_day(), Some(d("2031-05-10")));
+        // Open-ended: no last day, never due.
+        let open = Horizon {
+            length_days: None,
+            ..h
+        };
+        assert_eq!(open.effective_last_day(), None);
+        assert!(open.runs(d("2040-01-01")) && !open.final_review_due(d("2040-01-01")));
     }
 
     #[test]

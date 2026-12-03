@@ -24,17 +24,18 @@ use salah_domain::{
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-/// One horizon on a report's day: Day N and block while it runs (else
-/// null), the countdown before Day 1, and its length.
+/// One horizon on a report's day: Day N and block while it runs (Day L
+/// while its final review is due, else null), the countdown before Day 1,
+/// and its length.
 pub(crate) fn horizon_day(h: &Horizon, day: NaiveDate) -> HorizonDay {
-    let runs = h.runs(day);
     HorizonDay {
         id: h.id.clone(),
         name: h.name.clone(),
-        day: runs.then(|| h.day_number(day)),
-        block: if runs { h.block(day) } else { None },
+        day: h.shown_day(day),
+        block: h.shown_block(day),
         starts_in: h.starts_in(day),
         length_days: h.length_days,
+        final_review_due: h.final_review_due(day),
     }
 }
 

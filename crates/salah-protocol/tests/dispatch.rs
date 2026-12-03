@@ -179,6 +179,7 @@ fn mutations_are_exactly_the_writing_methods() {
         || *m == "goal.end"
         || *m == "review.save"
         || *m == "horizon.end"
+        || *m == "horizon.reorder"
         || *m == "horizon.project_add"
         || *m == "horizon.project_remove"
         || *m == "checkpoint.review"

@@ -9,10 +9,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use salah_domain::{
     error::Error,
     goal::{
-        Direction, Goal, GoalPause, GoalView, HistoryRow, Period, Progress, Scope, ScopeRow, State,
-        Target, TargetKind, Tier, tier_for,
+        Direction, Goal, GoalPause, GoalView, HistoryRow, Kind, Period, Progress, Scope, ScopeRow,
+        State, Target, TargetKind, Tier, tier_for,
     },
-    horizon::Kind,
     item::Repeat,
     runtime::IdGenerator,
     tracking::{Item, Rollup},
@@ -311,6 +310,7 @@ fn periods(store: &Store, g: &Goal, first: NaiveDate, last: NaiveDate) -> Result
                 paused_project,
                 scope_set: scope,
                 scope: None,
+                counts_text: None,
                 progress,
                 floor: tier.floor,
                 target: tier.target,
@@ -368,7 +368,14 @@ fn goal_view(store: &Store, g: Goal, mut row: HistoryRow) -> Result<GoalView, Er
         .horizon(&g.horizon_id)?
         .map(|h| h.name)
         .unwrap_or_default();
+    let tier = Tier {
+        from_day: row.progress.from,
+        floor: row.floor,
+        target: row.target,
+        ceiling: row.ceiling,
+    };
     Ok(GoalView {
+        progress_fraction: tier.fraction(g.direction, row.progress.value),
         horizon_name,
         paused: row.paused_project.is_some(),
         paused_project: row.paused_project,
@@ -557,6 +564,19 @@ pub fn history(
             .map(|r| r.row)
             .collect();
         mark_scope(store, &goal, &mut rows)?;
+        let mut last: Option<(Scope, String)> = None;
+        for row in &mut rows {
+            let text = match &last {
+                Some((scope, text)) if *scope == row.scope_set => text.clone(),
+                _ => {
+                    let view = store.goal_scope_view(&row.scope_set)?;
+                    let text = view.counts_text(row.scope_set.none);
+                    last = Some((row.scope_set.clone(), text.clone()));
+                    text
+                }
+            };
+            row.counts_text = Some(text);
+        }
         Ok(rows)
     })
 }

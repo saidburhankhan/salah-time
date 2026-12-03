@@ -76,7 +76,7 @@ struct Add {
     op_id: String,
     /// The horizon that contains the goal.
     horizon_id: String,
-    kind: Option<salah_domain::horizon::Kind>,
+    kind: Option<salah_domain::goal::Kind>,
     /// Shorthand for a one-entry `include` list.
     project_id: Option<String>,
     epic_id: Option<String>,
@@ -107,7 +107,7 @@ struct Edit {
     exclude: Option<Vec<TargetParam>>,
     /// `null` clears the kind.
     #[serde(default, deserialize_with = "salah_core::nullable")]
-    kind: Option<Option<salah_domain::horizon::Kind>>,
+    kind: Option<Option<salah_domain::goal::Kind>>,
     expected_version: Option<i64>,
 }
 

@@ -1214,8 +1214,8 @@ fn the_streak_stops_at_a_gap_between_horizons_and_restarts_after_it() {
         log(&mut rpc, &quran, &format!("2031-05-{day:02}"), 30);
     }
     log(&mut rpc, &quran, "2031-05-13", 30);
-    // A fixed horizon runs until it is ended, not until its length: end it on
-    // its last day.
+    // Past its last day A awaits its final review (those days would be
+    // skipped); ending it on its last day makes 11 and 12 May a gap.
     good(
         &mut rpc,
         "horizon.end",
@@ -1290,4 +1290,81 @@ fn the_streak_continues_across_a_renewal_and_stops_at_an_early_end() {
     );
     assert_eq!(streak_on(&mut rpc, "2031-05-10"), 6);
     assert_eq!(streak_on(&mut rpc, "2031-05-14"), 0);
+}
+
+#[test]
+fn a_fixed_horizon_past_its_last_day_stops_counting_until_its_final_review() {
+    let h = Harness::new();
+    let mut rpc = Session::open(&h, EARLY);
+    // Six days, 1 to 6 May; today is 14 May and no review has ended it.
+    let r = add_horizon(&mut rpc, "r", "R", "2031-05-01", Some(6));
+    let quran = project(&mut rpc, "Quran");
+    good(
+        &mut rpc,
+        "goal.add",
+        json!({"op_id":"g","horizon_id":r,"project_id":quran,"period":"day","target":30}),
+    );
+    drop(rpc);
+    let mut rpc = Session::open(&h, NOW);
+    for day in 1..=13 {
+        log(&mut rpc, &quran, &format!("2031-05-{day:02}"), 30);
+    }
+    // Day N stays at the length and the final review is due.
+    let status = good(&mut rpc, "status.get", json!({}));
+    assert_eq!(status["horizons"][0]["day"], 6);
+    assert_eq!(status["horizons"][0]["final_review_due"], true);
+    // The days after Day 6 have no colour and neither break nor extend the
+    // streak: it stays the six green days.
+    assert!(status["day_colour"].is_null());
+    assert_eq!(status["streak"], 6);
+    assert_eq!(streak_on(&mut rpc, "2031-05-06"), 6);
+    assert_eq!(streak_on(&mut rpc, "2031-05-10"), 6);
+    let day = good(&mut rpc, "report.day", json!({"day":"2031-05-10"}));
+    let horizon = &day["horizons"][0];
+    assert_eq!(
+        (
+            &horizon["running"],
+            &horizon["colour"],
+            &horizon["day"],
+            &horizon["final_review_due"]
+        ),
+        (&json!(false), &Value::Null, &json!(6), &json!(true))
+    );
+    // The strip dims those days.
+    let series = good(
+        &mut rpc,
+        "report.series",
+        json!({"horizon_id":r,"from":"2031-05-05","to":"2031-05-14"}),
+    );
+    let strip: Vec<_> = series["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["running"].clone(), d["colour"].clone()))
+        .collect();
+    let green = (json!(true), json!("green"));
+    assert_eq!(strip[..2], [green.clone(), green]);
+    assert!(strip[2..].iter().all(|d| *d == (json!(false), Value::Null)));
+    assert_eq!(strip.len(), 10);
+    // The Reports card reads its last day.
+    let card = &good(&mut rpc, "report.horizons", json!({}))[0];
+    assert_eq!(
+        (&card["colour"], &card["streak"]),
+        (&json!("green"), &json!(6))
+    );
+    assert_eq!(card["horizon"]["final_review_due"], true);
+    // The final review ends it on Day 6: the later days are a gap.
+    good(
+        &mut rpc,
+        "checkpoint.review",
+        json!({"op_id":"r3","horizon_id":r,"checkpoint":3}),
+    );
+    good(
+        &mut rpc,
+        "checkpoint.review",
+        json!({"op_id":"r6","horizon_id":r,"checkpoint":6,"horizon_decision":"end"}),
+    );
+    let status = good(&mut rpc, "status.get", json!({}));
+    assert_eq!(status["streak"], 0);
+    assert_eq!(status["horizons"], json!([]));
 }

@@ -96,6 +96,7 @@
             "to": "2031-05-14",
             "value": 20.0
           },
+          "progress_fraction": 2.0,
           "project_id": null,
           "scope": {
             "all_work": true,
@@ -155,6 +156,7 @@
             "to": "2031-05-18",
             "value": 30.0
           },
+          "progress_fraction": 1.0,
           "project_id": null,
           "scope": {
             "all_work": true,
@@ -198,6 +200,7 @@
             "to": "2031-05-12",
             "value": 10.0
           },
+          "progress_fraction": 1.0,
           "project_id": null,
           "scope": {
             "all_work": true,
@@ -238,6 +241,7 @@
             "to": "2031-05-14",
             "value": 20.0
           },
+          "progress_fraction": 2.0,
           "project_id": null,
           "scope": {
             "all_work": true,
@@ -278,6 +282,7 @@
             "to": "2031-05-18",
             "value": 30.0
           },
+          "progress_fraction": 1.0,
           "project_id": null,
           "scope": {
             "all_work": true,

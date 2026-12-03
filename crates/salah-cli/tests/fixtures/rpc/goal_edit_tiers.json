@@ -33,6 +33,7 @@
             "to": "2031-05-25",
             "value": 60.0
           },
+          "progress_fraction": 1.0909090909090908,
           "project_id": null,
           "scope": {
             "all_work": true,

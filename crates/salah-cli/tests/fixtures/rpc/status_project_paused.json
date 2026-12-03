@@ -113,6 +113,7 @@
           "to": "2031-05-18",
           "value": 30.0
         },
+        "progress_fraction": 3.0,
         "project_id": null,
         "scope": {
           "all_work": true,
@@ -140,6 +141,7 @@
         "effective_block_days": 100,
         "ended_on": null,
         "ends_on": null,
+        "final_review_due": false,
         "goal_count": 4,
         "id": "<id:8>",
         "length_days": null,

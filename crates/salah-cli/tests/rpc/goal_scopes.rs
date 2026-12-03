@@ -232,6 +232,9 @@ fn a_scope_edit_applies_from_the_current_period_and_past_periods_keep_theirs() {
     assert_eq!(history[0]["scope"]["shared"], false);
     assert_eq!(history[1]["value"], 40.0);
     assert!(history[1].get("scope").is_none());
+    // Each row says what its own period counted.
+    assert_eq!(history[0]["counts_text"], "Counts: Quran");
+    assert_eq!(history[1]["counts_text"], "Counts: Literature + Quran");
     // Yesterday's view keeps the scope it had.
     let past = good(&mut rpc, "goals.list", json!({"at":"2031-05-14"}));
     assert_eq!(goal(&past, &g)["project_id"], quran.as_str());

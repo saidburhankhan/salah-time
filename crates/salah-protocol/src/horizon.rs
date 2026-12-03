@@ -49,6 +49,13 @@ struct Edit {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Reorder {
+    op_id: String,
+    ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct End {
     op_id: String,
     id: String,
@@ -132,6 +139,14 @@ pub(crate) fn edit(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcEr
             now,
             today,
         )?))
+    })
+}
+
+pub(crate) fn reorder(call: Call<'_>, ctx: &mut Context<'_>) -> Result<Value, RpcError> {
+    let p: Reorder = parse(call.params)?;
+    let now = ctx.now();
+    mutate(ctx.store, call.method, &p.op_id, |tx| {
+        Ok(changed(horizon::reorder(tx, &p.ids, now)?))
     })
 }
 

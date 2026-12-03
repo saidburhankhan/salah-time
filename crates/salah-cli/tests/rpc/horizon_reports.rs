@@ -141,10 +141,17 @@ fn horizon_colours_lists_each_day_from_day_one_through_today() {
         "report.series",
         json!({"horizon_id":hz,"range":"week","anchor":"2031-05-14"}),
     );
-    assert_eq!(
-        week["days"].as_array().unwrap(),
-        &days.as_array().unwrap()[2..]
-    );
+    // report.series also says the horizon runs on each of them.
+    let strip: Vec<_> = week["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            assert_eq!(d["running"], true, "{d}");
+            json!({"date":d["date"],"colour":d["colour"],"over":d["over"]})
+        })
+        .collect();
+    assert_eq!(strip, &days.as_array().unwrap()[2..]);
     assert_eq!(colour(&mut rpc, "2031-05-12"), "yellow");
     // A range after today is empty; a reversed or too long one is refused.
     assert_eq!(

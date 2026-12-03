@@ -122,12 +122,16 @@ fn every(value: &Value) -> String {
     format!("checkpoint every {value}")
 }
 
-/// A horizon's clock: "Day N/L · block k", "starts in N days" or "ended".
+/// A horizon's clock: "Day N/L · block k", "Day L/L · final review due",
+/// "starts in N days" or "ended".
 fn clock(h: &Value) -> String {
     let of = h["length_days"]
         .as_u64()
         .map_or_else(|| "open".into(), |l| l.to_string());
     match h["day"].as_i64() {
+        Some(day) if h["final_review_due"] == true => {
+            format!("Day {day}/{of} · final review due")
+        }
         Some(day) => format!("Day {day}/{of} · block {}", h["block"]),
         None if h["starts_in"].is_i64() => match h["start_day"].as_str() {
             Some(start) => format!("starts in {} days ({start})", h["starts_in"]),
@@ -153,6 +157,9 @@ fn horizon_days(list: &Value) -> String {
     rows(list)
         .iter()
         .map(|h| match h["day"].as_i64() {
+            Some(day) if h["final_review_due"] == true => {
+                format!("{} Day {day} · final review due", text(&h["name"]))
+            }
             Some(day) => format!("{} Day {day}", text(&h["name"])),
             None => format!("{} starts in {} days", text(&h["name"]), h["starts_in"]),
         })

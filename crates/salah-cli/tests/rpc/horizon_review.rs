@@ -117,11 +117,14 @@ fn two_horizons_keep_separate_days_checkpoints_and_reviews() {
     }
     drop(rpc);
 
-    // 2027-02-24: Quran Day 55 with nothing due; Career Day 41 with both due.
+    // 2027-02-24: Quran Day 55 with nothing due; Career is past its last day
+    // (Day 40) with both due: Day N stays 40 until the final review.
     let mut rpc = Session::open(&h, "2027-02-24T12:00:00+05:00");
     let status = good(&mut rpc, "status.get", json!({}));
     assert_eq!(status["horizons"][0]["day"], 55);
-    assert_eq!(status["horizons"][1]["day"], 41);
+    assert_eq!(status["horizons"][0]["final_review_due"], false);
+    assert_eq!(status["horizons"][1]["day"], 40);
+    assert_eq!(status["horizons"][1]["final_review_due"], true);
     assert_eq!(status["horizons"][0]["checkpoints_due"], 0);
     assert_eq!(status["horizons"][1]["checkpoints_due"], 2);
     // Each horizon colours its days with its own goals only.

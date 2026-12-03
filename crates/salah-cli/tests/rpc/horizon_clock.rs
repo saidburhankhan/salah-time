@@ -451,3 +451,87 @@ fn red_breaks_the_streak_and_today_never_does() {
     assert_eq!(colours[0]["colour"], "red");
     assert_eq!(colours[1]["colour"], "green");
 }
+
+#[test]
+fn horizon_reorder_sets_every_position_in_one_write() {
+    let h = Harness::new();
+    let mut rpc = Session::open(&h, NOW);
+    let a = add_horizon(&mut rpc, "a", "A", "2031-05-01", None);
+    let b = add_horizon(&mut rpc, "b", "B", "2031-05-01", Some(30));
+    let c = add_horizon(&mut rpc, "c", "C", "2031-05-01", None);
+    let mut fixtures = Fixtures::with_ids(&[&a, &b, &c]);
+    // C first, then A; B (not listed) follows: all three move.
+    let reordered = fixtures.check(
+        "horizon_reorder",
+        rpc.request("horizon.reorder", json!({"op_id":"r1","ids":[c, a]})),
+    );
+    let written: Vec<_> = reordered["changed"]["horizons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| {
+            (
+                h["name"].clone(),
+                h["position"].clone(),
+                h["version"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        written,
+        [
+            (json!("C"), json!(0), json!(2)),
+            (json!("A"), json!(1), json!(2)),
+            (json!("B"), json!(2), json!(2)),
+        ]
+    );
+    let names: Vec<_> = good(&mut rpc, "horizon.list", json!({}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["name"].clone())
+        .collect();
+    assert_eq!(names, [json!("C"), json!("A"), json!("B")]);
+    // The same op_id replays; an unchanged order writes nothing.
+    let replay = good(
+        &mut rpc,
+        "horizon.reorder",
+        json!({"op_id":"r1","ids":[c, a]}),
+    );
+    assert_eq!(replay["revision"], reordered["revision"]);
+    let same = good(
+        &mut rpc,
+        "horizon.reorder",
+        json!({"op_id":"r2","ids":[c, a, b]}),
+    );
+    assert_eq!(same["changed"]["horizons"], json!([]));
+    bad(
+        &mut rpc,
+        "horizon.reorder",
+        json!({"op_id":"r3","ids":[a, a]}),
+        "validation",
+        Some("ids"),
+    );
+    bad(
+        &mut rpc,
+        "horizon.reorder",
+        json!({"op_id":"r4","ids":[]}),
+        "validation",
+        Some("ids"),
+    );
+    bad(
+        &mut rpc,
+        "horizon.reorder",
+        json!({"op_id":"r5","ids":["nope"]}),
+        "not_found",
+        None,
+    );
+    // Nothing was half-written by the failures.
+    let names: Vec<_> = good(&mut rpc, "horizon.list", json!({}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["name"].clone())
+        .collect();
+    assert_eq!(names, [json!("C"), json!("A"), json!("B")]);
+}

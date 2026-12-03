@@ -63,6 +63,7 @@
               "to": "2027-02-23",
               "value": 0.0
             },
+            "progress_fraction": 0.0,
             "project_id": "<id:4>",
             "scope": {
               "all_work": false,
@@ -118,6 +119,7 @@
               "to": "2027-02-23",
               "value": 0.0
             },
+            "progress_fraction": 0.0,
             "project_id": "<id:5>",
             "scope": {
               "all_work": false,
@@ -141,16 +143,17 @@
           }
         ],
         "horizon": {
-          "block": 2,
+          "block": 1,
           "block_days": 100,
           "checkpoint_every": 100,
           "checkpoints_due": 2,
           "created_at": "2027-01-01T07:00:00Z",
-          "day": 41,
+          "day": 40,
           "deleted_at": null,
           "effective_block_days": 40,
           "ended_on": null,
           "ends_on": "2027-02-23",
+          "final_review_due": true,
           "goal_count": 2,
           "id": "<id:2>",
           "length_days": 40,

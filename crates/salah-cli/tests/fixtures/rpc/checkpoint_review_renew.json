@@ -76,6 +76,7 @@
             "to": "2027-02-23",
             "value": 0.0
           },
+          "progress_fraction": 0.0,
           "project_id": "<id:5>",
           "scope": {
             "all_work": false,
@@ -123,6 +124,7 @@
             "to": "2027-02-23",
             "value": 0.0
           },
+          "progress_fraction": 0.0,
           "project_id": "<id:4>",
           "scope": {
             "all_work": false,
@@ -170,6 +172,7 @@
             "to": "2027-02-24",
             "value": 0.0
           },
+          "progress_fraction": 0.0,
           "project_id": "<id:4>",
           "scope": {
             "all_work": false,

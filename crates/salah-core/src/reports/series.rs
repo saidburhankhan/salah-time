@@ -75,7 +75,8 @@ pub fn cards(
         let seen = sunday.min(today);
         let mut out = Vec::new();
         for h in store.horizons(include_ended)? {
-            let at = h.ended_on.map_or(today, |end| end.min(today));
+            // Ended, or past Day L awaiting its final review: its last day.
+            let at = h.effective_last_day().map_or(today, |end| end.min(today));
             let coverage = Coverage::only(h.clone());
             let mut counts = ColourCounts::default();
             for (colour, over) in own_colours(store, &h, monday, seen)?.into_values() {
@@ -173,6 +174,37 @@ pub struct GoalBuckets {
     pub points: Vec<BucketPoint>,
 }
 
+/// One day of a series' strip.
+#[derive(Clone, Debug, Serialize)]
+pub struct SeriesDay {
+    #[serde(flatten)]
+    pub day: WeekDay,
+    /// The horizon runs that day (begun, not ended, not past Day L).
+    pub running: bool,
+}
+
+/// Every day of `from..=last` with the horizon's colour where it runs.
+fn strip(
+    colours: &BTreeMap<NaiveDate, (Option<Colour>, bool)>,
+    from: NaiveDate,
+    last: NaiveDate,
+) -> Result<Vec<SeriesDay>, Error> {
+    let mut days = Vec::new();
+    let mut date = from;
+    while date <= last {
+        let running = colours.get(&date);
+        let (colour, over) = running.copied().unwrap_or_default();
+        days.push(SeriesDay {
+            day: WeekDay { date, colour, over },
+            running: running.is_some(),
+        });
+        date = date
+            .succ_opt()
+            .ok_or_else(|| Error::validation("date", "date out of range"))?;
+    }
+    Ok(days)
+}
+
 /// `report.series`.
 #[derive(Clone, Debug, Serialize)]
 pub struct Series {
@@ -185,8 +217,9 @@ pub struct Series {
     pub periods: Vec<SeriesPeriod>,
     /// Minutes of the whole range (the sum of `periods`).
     pub minutes: i64,
-    /// The horizon's colour each running day of the range through today.
-    pub days: Vec<WeekDay>,
+    /// Each day of the range through today: the horizon's colour on its
+    /// running days, `running: false` (no colour) on the others.
+    pub days: Vec<SeriesDay>,
     /// Each goal of the horizon live in the range: its view on the last day
     /// read and each scored period overlapping the range through today.
     pub goals: Vec<GoalPeriods>,
@@ -588,14 +621,7 @@ fn read(
         range,
         goal_buckets,
         minutes: periods.iter().filter_map(|p| p.minutes).sum(),
-        days: colours
-            .iter()
-            .map(|(date, (colour, over))| WeekDay {
-                date: *date,
-                colour: *colour,
-                over: *over,
-            })
-            .collect(),
+        days: strip(&colours, from, last)?,
         goals,
         by_hour: hour_rows(&hours),
         tests: horizon_tests(store, &h, from, last, today)?,

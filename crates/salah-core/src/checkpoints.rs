@@ -14,10 +14,10 @@ use crate::{
 use chrono::{DateTime, NaiveDate, Utc};
 use salah_domain::{
     error::Error,
-    goal::{Goal, GoalView, Period},
+    goal::{Goal, GoalView, Kind, Period},
     horizon::{
-        CheckpointDecision, CheckpointReview, Decision, Horizon, HorizonDecision, Kind,
-        OutcomeTest, REVIEW_NOTE_MAX, validate_length,
+        CheckpointDecision, CheckpointReview, Decision, Horizon, HorizonDecision, OutcomeTest,
+        REVIEW_NOTE_MAX, validate_length,
     },
     runtime::IdGenerator,
 };

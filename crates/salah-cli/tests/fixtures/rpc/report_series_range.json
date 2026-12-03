@@ -122,17 +122,20 @@
       {
         "colour": "yellow",
         "date": "2031-05-12",
-        "over": false
+        "over": false,
+        "running": true
       },
       {
         "colour": "green",
         "date": "2031-05-13",
-        "over": true
+        "over": true,
+        "running": true
       },
       {
         "colour": "yellow",
         "date": "2031-05-14",
-        "over": false
+        "over": false,
+        "running": true
       }
     ],
     "from": "2031-05-12",
@@ -286,6 +289,7 @@
           "to": "2031-05-14",
           "value": 20.0
         },
+        "progress_fraction": 0.3333333333333333,
         "project_id": "<id:4>",
         "scope": {
           "all_work": false,
@@ -352,6 +356,7 @@
           "to": "2031-05-18",
           "value": 210.0
         },
+        "progress_fraction": 0.75,
         "project_id": "<id:4>",
         "scope": {
           "all_work": false,
@@ -385,6 +390,7 @@
       "effective_block_days": 100,
       "ended_on": null,
       "ends_on": "2031-08-08",
+      "final_review_due": false,
       "goal_count": 2,
       "id": "<id:3>",
       "length_days": 100,

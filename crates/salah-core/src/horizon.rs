@@ -137,8 +137,12 @@ pub fn horizon_projects(
 pub struct HorizonView {
     #[serde(flatten)]
     pub horizon: Horizon,
+    /// Day N while it runs; Day L while its final review is due.
     pub day: Option<i64>,
     pub block: Option<i64>,
+    /// A fixed horizon past Day L that no final review has ended or renewed:
+    /// its goals stopped counting after Day L.
+    pub final_review_due: bool,
     /// The block size in use: `block_days`, or the length when shorter.
     pub effective_block_days: u32,
     pub starts_in: Option<i64>,
@@ -199,10 +203,10 @@ pub fn next_checkpoint(h: &Horizon, today: NaiveDate) -> Result<Option<NextCheck
 }
 
 pub fn horizon_view(store: &Store, h: Horizon, today: NaiveDate) -> Result<HorizonView, Error> {
-    let runs = h.runs(today);
     Ok(HorizonView {
-        day: runs.then(|| h.day_number(today)),
-        block: if runs { h.block(today) } else { None },
+        day: h.shown_day(today),
+        block: h.shown_block(today),
+        final_review_due: h.final_review_due(today),
         effective_block_days: h.effective_block_days(),
         starts_in: h.starts_in(today),
         ends_on: h.last_day()?,
@@ -366,6 +370,12 @@ impl Coverage {
         self.horizons.iter().any(|h| h.runs(day))
     }
 
+    /// No horizon runs on `day`, but one is past Day L awaiting its final
+    /// review: the day neither breaks nor extends the streak.
+    pub(crate) fn awaiting_review(&self, day: NaiveDate) -> bool {
+        !self.running(day) && self.horizons.iter().any(|h| h.final_review_due(day))
+    }
+
     /// The horizon runs on `day`.
     pub(crate) fn runs(&self, horizon_id: &str, day: NaiveDate) -> bool {
         self.horizons
@@ -447,6 +457,7 @@ pub struct HorizonDay {
     pub block: Option<i64>,
     pub starts_in: Option<i64>,
     pub length_days: Option<u32>,
+    pub final_review_due: bool,
 }
 
 /// The horizons of one day, its colour and the streak.
@@ -477,18 +488,15 @@ pub(crate) fn summary(
         .horizons
         .iter()
         .filter(|h| h.ended_on.is_none_or(|end| end >= day))
-        .map(|h| {
-            let runs = h.runs(day);
-            HorizonDay {
-                id: h.id.clone(),
-                name: h.name.clone(),
-                day: runs.then(|| h.day_number(day)),
-                block: if runs { h.block(day) } else { None },
-                starts_in: h.starts_in(day),
-                length_days: h.length_days,
-            }
-        })
+        .map(|h| crate::reports::horizon_day(h, day))
         .collect();
+    if coverage.awaiting_review(day) {
+        return Ok(DaySummary {
+            horizons,
+            streak: horizon::closed_streak(closed(store, coverage, day)?),
+            ..DaySummary::default()
+        });
+    }
     if !coverage.running(day) {
         return Ok(DaySummary {
             horizons,
@@ -506,14 +514,24 @@ pub(crate) fn summary(
     })
 }
 
-/// Closed days are read back from the day before `day` in chunks until a red
-/// one or a day no horizon runs.
+/// The streak on `day` given its own colour.
 pub(crate) fn streak(
     store: &Store,
     coverage: &Coverage,
     day: NaiveDate,
     today: Option<Colour>,
 ) -> Result<u32, Error> {
+    Ok(horizon::streak(today, closed(store, coverage, day)?))
+}
+
+/// The colours of the closed days before `day`, newest first, read back in
+/// chunks until a red one or a day no horizon runs. Days a horizon past Day L
+/// awaits its final review are skipped: they neither break nor extend it.
+fn closed(
+    store: &Store,
+    coverage: &Coverage,
+    day: NaiveDate,
+) -> Result<Vec<Option<Colour>>, Error> {
     let Some(first) = coverage
         .horizons
         .iter()
@@ -521,7 +539,7 @@ pub(crate) fn streak(
         .map(|h| h.start_day)
         .min()
     else {
-        return Ok(horizon::streak(today, []));
+        return Ok(Vec::new());
     };
     let mut closed = Vec::new();
     let mut end = day.pred_opt();
@@ -533,12 +551,15 @@ pub(crate) fn streak(
         let chunk = colours(store, coverage, from, to)?;
         let mut d = to;
         loop {
-            let Some((colour, _)) = chunk.get(&d) else {
-                break 'walk;
-            };
-            closed.push(*colour);
-            if *colour == Some(Colour::Red) {
-                break 'walk;
+            match chunk.get(&d) {
+                Some((colour, _)) => {
+                    closed.push(*colour);
+                    if *colour == Some(Colour::Red) {
+                        break 'walk;
+                    }
+                }
+                None if coverage.awaiting_review(d) => {}
+                None => break 'walk,
             }
             if d <= from {
                 break;
@@ -547,7 +568,7 @@ pub(crate) fn streak(
         }
         end = from.pred_opt();
     }
-    Ok(horizon::streak(today, closed))
+    Ok(closed)
 }
 
 /// The nearest checkpoint over every running or coming horizon.
@@ -783,6 +804,39 @@ pub fn edit(
     h.updated_at = now;
     tx.put_horizon(&mut h)?;
     written.horizons.insert(0, h);
+    Ok(written)
+}
+
+/// `horizon.reorder`: the listed horizons take positions 0, 1, … in the
+/// given order and every other live horizon (ended ones included) follows in
+/// its current order, in one transaction. Each horizon whose position
+/// changes is written (version bumped) and returned, in the new order.
+pub fn reorder(tx: &WriteTx<'_>, ids: &[String], now: DateTime<Utc>) -> Result<Written, Error> {
+    if ids.is_empty() {
+        return Err(Error::validation("ids", "list at least one horizon"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut ordered = Vec::with_capacity(ids.len());
+    for id in ids {
+        if !seen.insert(id.as_str()) {
+            return Err(Error::validation("ids", "a horizon is listed twice"));
+        }
+        ordered.push(find(tx, id)?);
+    }
+    ordered.extend(
+        tx.horizons(true)?
+            .into_iter()
+            .filter(|h| !seen.contains(h.id.as_str())),
+    );
+    let mut written = Written::default();
+    for (position, mut h) in (0..).zip(ordered) {
+        if h.position != position {
+            h.position = position;
+            h.updated_at = now;
+            tx.put_horizon(&mut h)?;
+            written.horizons.push(h);
+        }
+    }
     Ok(written)
 }
 
