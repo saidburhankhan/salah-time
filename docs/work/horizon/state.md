@@ -108,7 +108,7 @@ counts, lines removed) to the planning session. Never merge to main.
   days[].running. Then phase 5 (QML splits), then install.
 - Phase 4e 10d297c: the app and widget use horizon.reorder, progress_fraction,
   final_review_due, days.running and history counts_text. ./scripts/test exit 0. PHASE 4 DONE.
-- PAUSED at 95% of the 5h window (2026-12-03 ~23:10). Next, after the 02:00 reset:
+- Phase 5 started 2026-12-04 02:20 after the reset: 5a widget files and 5b app group 1 (report view, Main, Review, Checkpoint, HorizonDetail, GoalRow) are running; 5c (FilterBar, ProjectsSettings, EntryForm, SessionPrompt, GeneralTable, EntryFields) comes after 5b.
   phase 5, split the QML files over 400 lines with no behaviour change. Use 2–3 narrow Sonnet
   workers by file group: (a) BarWidget.qml + plugin; (b) HorizonReportView, Main, ReviewPage;
   (c) FilterBar, CheckpointPage, ProjectsSettings, EntryForm. Split points are in review.md
