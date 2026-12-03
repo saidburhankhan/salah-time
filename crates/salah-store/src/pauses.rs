@@ -32,7 +32,8 @@ impl Store {
         }
     }
 
-    /// Projects whose sessions leave all-work goals and totals.
+    /// Projects whose sessions leave the all-work totals (`in_all_work = 0`).
+    /// Goals read their own exclude lists instead.
     pub fn excluded_from_all_work(&self) -> Result<BTreeSet<String>, Error> {
         Ok(self
             .all("SELECT id FROM projects WHERE in_all_work = 0", [], |r| {

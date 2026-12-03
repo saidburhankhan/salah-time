@@ -15,7 +15,7 @@ use crate::{
 use chrono::{Duration, NaiveDate, Timelike};
 use salah_domain::{
     error::Error,
-    goal::{Direction, Goal, Period, Scope, State, Target, TargetKind},
+    goal::{Assignment, Direction, Goal, Period, State},
     horizon::{Colour, Horizon, OutcomeTest, day_colour},
     range::{Bucket, BucketPoint, buckets, goal_points, resolve},
     tracking::Session,
@@ -204,74 +204,17 @@ pub struct Series {
     pub sessions: Vec<SeriesSession>,
 }
 
-/// Whether a session's stored assignment matches one target. A removed epic
-/// matches nothing (as the goal queries).
-fn hits(
-    store: &Store,
-    live_epics: &mut HashMap<String, bool>,
-    s: &Session,
-    t: &Target,
-) -> Result<bool, Error> {
-    Ok(match t.kind {
-        TargetKind::Project => s.project_id.as_deref() == Some(t.id.as_str()),
-        TargetKind::Routine => s.item_id.as_deref() == Some(t.id.as_str()),
-        TargetKind::Epic => {
-            if s.epic_id.as_deref() != Some(t.id.as_str()) {
-                false
-            } else if let Some(live) = live_epics.get(&t.id) {
-                *live
-            } else {
-                let live = store.epic(&t.id)?.is_some_and(|e| e.deleted_at.is_none());
-                live_epics.insert(t.id.clone(), live);
-                live
-            }
-        }
-    })
-}
-
-/// Any include target (all work without one) and no exclude target.
-fn in_scope(
-    store: &Store,
-    live_epics: &mut HashMap<String, bool>,
-    s: &Session,
-    scope: &Scope,
-) -> Result<bool, Error> {
-    if scope.none {
-        return Ok(false);
-    }
-    let mut included = scope.include.is_empty();
-    for t in &scope.include {
-        if hits(store, live_epics, s, t)? {
-            included = true;
-            break;
-        }
-    }
-    if !included {
-        return Ok(false);
-    }
-    for t in &scope.exclude {
-        if hits(store, live_epics, s, t)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
 /// The session counts toward some goal live on its day (with the scope of
-/// that goal's period).
-fn counted(
-    store: &Store,
-    live_epics: &mut HashMap<String, bool>,
-    goals: &[Goal],
-    s: &Session,
-) -> Result<bool, Error> {
+/// that goal's period), by the domain matcher the goal values use.
+fn counted(goals: &[Goal], s: &Session) -> Result<bool, Error> {
     let day = s.block.day;
     for g in goals {
         if g.starts_on > day || g.ends_on.is_some_and(|end| end < day) {
             continue;
         }
-        let scope = g.scope_at(g.period.bounds(day)?.0);
-        if in_scope(store, live_epics, s, &scope)? {
+        if g.scope_at(g.period.bounds(day)?.0)
+            .counts(Assignment::of(s))
+        {
             return Ok(true);
         }
     }
@@ -414,7 +357,6 @@ pub(crate) fn tally(
     let mut by_day = BTreeMap::<NaiveDate, i64>::new();
     let mut hours = [0_i64; 24];
     let mut offsets = HashMap::<NaiveDate, i32>::new();
-    let mut live_epics = HashMap::new();
     let mut listed = Vec::new();
     // Sessions in `stats`-sized windows (only through today: nothing later
     // is finished).
@@ -428,7 +370,7 @@ pub(crate) fn tally(
         let scope = report_scope(store, &chunk, &filter)?;
         for row in store.report_sessions(&scope, None)? {
             let s = &row.session;
-            if !counted(store, &mut live_epics, &own, s)? {
+            if !counted(&own, s)? {
                 continue;
             }
             let minutes = s.minutes.unwrap_or(0);

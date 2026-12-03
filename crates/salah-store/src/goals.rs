@@ -1,10 +1,11 @@
-use crate::{Store, WriteTx, codec};
+use crate::{Store, WriteTx, codec, reports::FINISHED_LIVE};
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{Row, params};
 use salah_domain::{
     error::Error,
     goal::{
-        Goal, Period, Scope, ScopeRow, ScopeView, Target, TargetKind, TargetView, Tier, tier_for,
+        Assignment, Goal, Period, Scope, ScopeRow, ScopeView, Target, TargetKind, TargetView, Tier,
+        tier_for,
     },
 };
 use std::collections::HashMap;
@@ -102,10 +103,10 @@ fn matches(targets: &[Target], args: &mut Vec<String>, negated: bool) -> String 
     }
 }
 
-/// Live, finished sessions with their stored assignment matching `scope`:
-/// any include target (each session once; all work without includes) and no
-/// exclude target. Parameters: ?1 from, ?2 to, ?3 the metric (if any), then
-/// the targets.
+/// Live, finished sessions ([`FINISHED_LIVE`], as reports read them) whose
+/// stored assignment SQL pre-matches to `scope`, with that assignment (the
+/// epic only while live) for [`Scope::counts`] to decide. Parameters: ?1 from,
+/// ?2 to, ?3 the metric (if any), then the targets.
 fn sample_query(scope: &Scope, metric: Option<&str>) -> (String, Vec<String>) {
     let mut args = vec![String::new(), String::new()];
     // CROSS JOIN fixes SQLite's outer loop on the matched sessions. Each
@@ -144,13 +145,35 @@ fn sample_query(scope: &Scope, metric: Option<&str>) -> (String, Vec<String>) {
     }
     (
         format!(
-            "SELECT s.day, {value}, MAX(COALESCE(s.minutes, 1), 1)
+            "SELECT s.day, {value}, MAX(COALESCE(s.minutes, 1), 1), s.project_id,
+                    (SELECT e.id FROM epics e WHERE e.id=s.epic_id AND e.deleted_at IS NULL),
+                    s.item_id
              FROM sessions s INDEXED BY {index} {source}
-             WHERE s.day BETWEEN ?1 AND ?2{owner}
-               AND s.deleted_at IS NULL AND (s.started_at IS NULL OR s.ended_at IS NOT NULL)"
+             WHERE s.day BETWEEN ?1 AND ?2{owner} AND {FINISHED_LIVE}"
         ),
         args,
     )
+}
+
+/// One pre-matched goal sample with the session's stored assignment.
+#[derive(Debug)]
+struct Sample {
+    day: NaiveDate,
+    value: f64,
+    weight: f64,
+    project_id: Option<String>,
+    epic_id: Option<String>,
+    item_id: Option<String>,
+}
+
+impl Sample {
+    fn assignment(&self) -> Assignment<'_> {
+        Assignment {
+            project_id: self.project_id.as_deref(),
+            epic_id: self.epic_id.as_deref(),
+            item_id: self.item_id.as_deref(),
+        }
+    }
 }
 
 impl Store {
@@ -367,11 +390,45 @@ impl Store {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<(NaiveDate, f64, f64)>, Error> {
-        let (sql, mut args) = sample_query(scope, g.metric_id.as_deref());
+        self.scope_samples(scope, g.metric_id.as_deref(), from, to)
+    }
+
+    fn scope_samples(
+        &self,
+        scope: &Scope,
+        metric: Option<&str>,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<(NaiveDate, f64, f64)>, Error> {
+        Ok(self
+            .prematched_samples(scope, metric, from, to)?
+            .into_iter()
+            .filter(|s| scope.counts(s.assignment()))
+            .map(|s| (s.day, s.value, s.weight))
+            .collect())
+    }
+
+    /// The SQL pre-filter of [`Store::goal_samples`], before the domain
+    /// matcher decides.
+    fn prematched_samples(
+        &self,
+        scope: &Scope,
+        metric: Option<&str>,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<Sample>, Error> {
+        let (sql, mut args) = sample_query(scope, metric);
         args[0] = codec::day(from);
         args[1] = codec::day(to);
         self.all(&sql, rusqlite::params_from_iter(args), |r| {
-            Ok((codec::get_day(r, "day")?, r.get(1)?, r.get(2)?))
+            Ok(Sample {
+                day: codec::get_day(r, "day")?,
+                value: r.get(1)?,
+                weight: r.get(2)?,
+                project_id: r.get(3)?,
+                epic_id: r.get(4)?,
+                item_id: r.get(5)?,
+            })
         })
     }
 
@@ -790,5 +847,238 @@ mod tests {
                 "{plan:?}"
             );
         }
+    }
+    /// Rule 1: the SQL pre-filter of goal values selects exactly the sessions
+    /// the domain matcher counts among the sessions reports read.
+    #[test]
+    fn goal_sql_matches_the_domain_matcher_on_report_sessions() {
+        use crate::reports::SessionScope;
+        use chrono::{DateTime, TimeZone};
+        use salah_domain::{
+            day::{BlockKey, BoundaryId},
+            epic::{Epic, EpicStatus},
+            item::Repeat,
+            tracking::{Item, Project, Session, SessionValue},
+        };
+        let at = |h: u32| -> DateTime<Utc> { Utc.with_ymd_and_hms(2031, 5, 12, h, 0, 0).unwrap() };
+        let day = |d: u32| NaiveDate::from_ymd_opt(2031, 5, d).unwrap();
+        let project = |id: &str, in_all_work: bool| Project {
+            id: id.into(),
+            name: id.into(),
+            color: "#fff".into(),
+            note: None,
+            archived: false,
+            in_all_work,
+            tag_ids: vec![],
+            created_at: at(1),
+            updated_at: at(1),
+            deleted_at: None,
+            version: 1,
+        };
+        let epic = |id: &str, deleted: bool| Epic {
+            id: id.into(),
+            project_id: "career".into(),
+            name: id.into(),
+            note: None,
+            status: EpicStatus::Active,
+            finished_at: None,
+            position: 0,
+            created_at: at(1),
+            updated_at: at(1),
+            deleted_at: deleted.then(|| at(2)),
+            version: 1,
+        };
+        let item = |id: &str, project: Option<&str>, epic: Option<&str>, repeat: Repeat| Item {
+            id: id.into(),
+            title: id.into(),
+            project_id: project.map(Into::into),
+            epic_id: epic.map(Into::into),
+            metric_ids: None,
+            block: Some(BoundaryId::Fajr),
+            repeat,
+            weekdays: None,
+            day: Some(day(12)),
+            end_day: None,
+            planned_minutes: None,
+            outcome_test: false,
+            position: 0,
+            created_at: at(1),
+            updated_at: at(1),
+            deleted_at: None,
+            version: 1,
+        };
+        // (id, day, project, epic, item, minutes, focus, finished, deleted)
+        type Seed<'a> = (
+            &'a str,
+            u32,
+            Option<&'a str>,
+            Option<&'a str>,
+            Option<&'a str>,
+            Option<i64>,
+            Option<f64>,
+            bool,
+            bool,
+        );
+        #[rustfmt::skip]
+        let seeds: [Seed; 12] = [
+            ("cv", 12, Some("career"), Some("cv"), Some("task"), Some(30), Some(4.), true, false),
+            ("gone", 13, Some("career"), Some("gone"), None, Some(20), Some(2.), true, false),
+            ("quran", 13, Some("quran"), None, Some("hifz"), Some(15), Some(3.), true, false),
+            ("tick", 14, Some("quran"), None, Some("hifz"), None, Some(5.), true, false),
+            ("kill", 14, Some("kill"), None, None, Some(40), None, true, false),
+            ("loose", 15, None, None, Some("inbox"), Some(10), Some(1.), true, false),
+            ("archived", 15, Some("old"), None, None, Some(25), None, true, false),
+            // A task moved below from career to quran: its settled session
+            // keeps career, the one inside the settle buffer is re-stamped.
+            ("settled", 12, Some("career"), None, Some("moved"), Some(12), Some(3.), true, false),
+            ("restamped", 17, Some("career"), None, Some("moved"), Some(18), None, true, false),
+            ("deleted", 16, Some("career"), None, None, Some(50), Some(4.), true, true),
+            ("running", 16, Some("career"), None, None, None, None, false, false),
+            ("outside", 19, Some("career"), None, None, Some(60), Some(4.), true, false),
+        ];
+        let mut store = Store::open_in_memory().unwrap();
+        store
+            .write(|x| {
+                x.put_project(&project("career", true))?;
+                x.put_project(&project("quran", true))?;
+                x.put_project(&project("kill", false))?;
+                x.put_project(&project("old", true))?;
+                x.put_epic(&epic("cv", false))?;
+                x.put_epic(&epic("gone", true))?;
+                x.put_item(&item("task", Some("career"), Some("cv"), Repeat::Daily))?;
+                x.put_item(&item("hifz", Some("quran"), None, Repeat::Daily))?;
+                x.put_item(&item("moved", Some("career"), None, Repeat::None))?;
+                x.put_item(&item("inbox", None, None, Repeat::None))?;
+                for (id, d, project, epic, item, minutes, focus, finished, deleted) in seeds {
+                    x.put_session(&Session {
+                        id: id.into(),
+                        item_id: item.map(Into::into),
+                        project_id: project.map(Into::into),
+                        epic_id: epic.map(Into::into),
+                        block: BlockKey {
+                            day: day(d),
+                            start: BoundaryId::Fajr,
+                        },
+                        started_at: (!finished).then(|| at(3)),
+                        ended_at: None,
+                        minutes,
+                        note: None,
+                        values: focus
+                            .map(|value| SessionValue {
+                                metric_id: "focus".into(),
+                                value,
+                            })
+                            .into_iter()
+                            .collect(),
+                        created_at: at(1),
+                        updated_at: at(1),
+                        deleted_at: deleted.then(|| at(4)),
+                        version: 1,
+                    })?;
+                }
+                // The move with a settle buffer from the 15th.
+                let moved = item("moved", Some("quran"), None, Repeat::None);
+                x.put_item(&moved)?;
+                assert_eq!(x.restamp_sessions(&moved, day(15), at(5))?, ["restamped"]);
+                Ok(())
+            })
+            .unwrap();
+        // Archived after its work (archiving writes its pause span too).
+        store
+            .conn
+            .execute_batch(
+                "UPDATE projects SET archived=1 WHERE id='old';
+                 INSERT INTO project_pauses (project_id, from_day, to_day) VALUES ('old', '2031-05-16', NULL);",
+            )
+            .unwrap();
+        let (from, to) = (day(12), day(18));
+        let sessions = store
+            .report_sessions(
+                &SessionScope {
+                    from,
+                    to,
+                    project: None,
+                    epic: None,
+                    tag: None,
+                    item: None,
+                    measures: Default::default(),
+                },
+                None,
+            )
+            .unwrap();
+        let p = Target::project;
+        let scopes = [
+            Scope::default(),
+            Scope::new(vec![], vec![p("kill")]).unwrap(),
+            Scope::new(vec![], vec![Target::epic("gone"), Target::routine("moved")]).unwrap(),
+            Scope::new(vec![p("career")], vec![]).unwrap(),
+            Scope::new(vec![p("career")], vec![Target::epic("gone")]).unwrap(),
+            Scope::new(vec![p("old")], vec![]).unwrap(),
+            Scope::new(vec![Target::epic("cv")], vec![]).unwrap(),
+            Scope::new(vec![Target::epic("gone")], vec![]).unwrap(),
+            Scope::new(vec![Target::routine("hifz")], vec![]).unwrap(),
+            Scope::new(vec![Target::routine("moved")], vec![]).unwrap(),
+            Scope::new(
+                vec![p("quran"), Target::epic("cv")],
+                vec![Target::routine("task")],
+            )
+            .unwrap(),
+            Scope::nothing(),
+        ];
+        let sorted = |mut v: Vec<(NaiveDate, f64, f64)>| {
+            v.sort_by(|a, b| (a.0, a.1, a.2).partial_cmp(&(b.0, b.1, b.2)).unwrap());
+            v
+        };
+        let mut counted = 0;
+        for scope in &scopes {
+            for metric in [None, Some("focus")] {
+                let domain = sorted(
+                    sessions
+                        .iter()
+                        .map(|r| &r.session)
+                        .filter(|s| scope.counts(Assignment::of(s)))
+                        .filter_map(|s| {
+                            let weight = s.minutes.unwrap_or(1).max(1) as f64;
+                            let value = match metric {
+                                None => s.minutes.unwrap_or(0) as f64,
+                                Some(id) => s.values.iter().find(|v| v.metric_id == id)?.value,
+                            };
+                            Some((s.block.day, value, weight))
+                        })
+                        .collect(),
+                );
+                let sql = sorted(
+                    store
+                        .prematched_samples(scope, metric, from, to)
+                        .unwrap()
+                        .into_iter()
+                        .map(|s| (s.day, s.value, s.weight))
+                        .collect(),
+                );
+                assert_eq!(sql, domain, "{scope:?} {metric:?}");
+                let values = sorted(store.scope_samples(scope, metric, from, to).unwrap());
+                assert_eq!(values, domain, "{scope:?} {metric:?}");
+                counted += domain.len();
+            }
+        }
+        assert!(counted > 0);
+        // The cases the seed is for: the removed epic counts nowhere, the
+        // moved task counts toward each project by its stored stamp.
+        let minutes = |scope: Scope| -> f64 {
+            store
+                .scope_samples(&scope, None, from, to)
+                .unwrap()
+                .iter()
+                .map(|s| s.1)
+                .sum()
+        };
+        assert_eq!(
+            minutes(Scope::new(vec![Target::epic("gone")], vec![]).unwrap()),
+            0.
+        );
+        assert_eq!(minutes(Scope::new(vec![p("career")], vec![]).unwrap()), 62.);
+        assert_eq!(minutes(Scope::new(vec![p("quran")], vec![]).unwrap()), 33.);
+        assert_eq!(minutes(Scope::new(vec![p("old")], vec![]).unwrap()), 25.);
+        assert_eq!(minutes(Scope::default()), 170.);
     }
 }

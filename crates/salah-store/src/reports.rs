@@ -136,6 +136,11 @@ const PAGE_ORDER: &str = "s.day DESC, strftime('%Y-%m-%dT%H:%M:%fZ', COALESCE(s.
 /// assignment its task had when the work was recorded, re-stamped by task moves
 /// inside the settle buffer). A soft-deleted epic reads as no epic. Include
 /// soft-deleted tasks for their titles.
+/// The sessions every report and goal reads: live and finished (a log
+/// without a start, or a timed session that has ended).
+pub(crate) const FINISHED_LIVE: &str =
+    "s.deleted_at IS NULL AND (s.started_at IS NULL OR s.ended_at IS NOT NULL)";
+
 pub(crate) const ASSIGNED_SESSIONS: &str = "(SELECT s.id, s.item_id, i.title AS item_title,
     s.project_id, e.id AS epic_id,
     s.day, s.block, s.started_at, s.ended_at, s.minutes, s.note,
@@ -160,8 +165,7 @@ impl Query {
     pub(crate) fn scoped(scope: &SessionScope<'_>) -> Self {
         let mut query = Self {
             sql: format!(
-                "SELECT s.* FROM {ASSIGNED_SESSIONS} s WHERE s.deleted_at IS NULL
-                AND (s.started_at IS NULL OR s.ended_at IS NOT NULL)
+                "SELECT s.* FROM {ASSIGNED_SESSIONS} s WHERE {FINISHED_LIVE}
                 AND s.day BETWEEN ? AND ?"
             ),
             args: vec![codec::day(scope.from).into(), codec::day(scope.to).into()],

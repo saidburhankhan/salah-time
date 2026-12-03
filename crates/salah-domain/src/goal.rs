@@ -97,6 +97,39 @@ impl Target {
             id: id.into(),
         }
     }
+
+    /// The session's stored assignment names this target.
+    pub fn matches(&self, session: Assignment<'_>) -> bool {
+        let id = match self.kind {
+            TargetKind::Project => session.project_id,
+            TargetKind::Epic => session.epic_id,
+            TargetKind::Routine => session.item_id,
+        };
+        id == Some(self.id.as_str())
+    }
+}
+
+/// A session's stored assignment as goals read it: its project, epic and
+/// task as stamped on the session (a moved task's sessions keep theirs unless
+/// the move re-stamped them inside the settle buffer). `epic_id` is set only
+/// while that epic is live: a removed epic matches nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Assignment<'a> {
+    pub project_id: Option<&'a str>,
+    pub epic_id: Option<&'a str>,
+    pub item_id: Option<&'a str>,
+}
+
+impl<'a> Assignment<'a> {
+    /// A session read with its live epic only (the store's report sessions
+    /// already drop a removed epic).
+    pub fn of(session: &'a crate::tracking::Session) -> Self {
+        Self {
+            project_id: session.project_id.as_deref(),
+            epic_id: session.epic_id.as_deref(),
+            item_id: session.item_id.as_deref(),
+        }
+    }
 }
 
 /// The sessions a goal counts: those matching any include target (each
@@ -144,6 +177,15 @@ impl Scope {
     /// its excludes).
     pub fn all_work(&self) -> bool {
         self.include.is_empty() && !self.none
+    }
+
+    /// The one rule for which sessions a goal counts: any include target
+    /// (all work without one) and no exclude target; nothing with empty
+    /// Counts. The store's goal query may pre-filter by SQL, but this decides.
+    pub fn counts(&self, session: Assignment<'_>) -> bool {
+        !self.none
+            && (self.include.is_empty() || self.include.iter().any(|t| t.matches(session)))
+            && !self.exclude.iter().any(|t| t.matches(session))
     }
 
     /// The one include target of a single-scope goal.
@@ -460,6 +502,39 @@ mod tests {
 
     fn d(s: &str) -> NaiveDate {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn a_scope_counts_any_include_and_no_exclude_by_the_stored_assignment() {
+        let session = |project, epic, item| Assignment {
+            project_id: project,
+            epic_id: epic,
+            item_id: item,
+        };
+        let career_task = session(Some("career"), Some("cv"), Some("task"));
+        let loose = session(None, None, None);
+        let all = Scope::default();
+        assert!(all.counts(career_task) && all.counts(loose));
+        let all_but_career = Scope::new(vec![], vec![Target::project("career")]).unwrap();
+        assert!(!all_but_career.counts(career_task));
+        assert!(all_but_career.counts(loose));
+        let either = Scope::new(
+            vec![Target::project("quran"), Target::epic("cv")],
+            vec![Target::routine("task")],
+        )
+        .unwrap();
+        assert!(either.counts(session(Some("career"), Some("cv"), None)));
+        assert!(!either.counts(career_task), "the exclude wins");
+        assert!(either.counts(session(Some("quran"), None, Some("other"))));
+        assert!(!either.counts(loose));
+        let routine = Scope::new(vec![Target::routine("task")], vec![]).unwrap();
+        assert!(routine.counts(career_task));
+        assert!(!routine.counts(session(Some("career"), None, Some("other"))));
+        // A removed epic reaches the matcher as no epic.
+        let epic = Scope::new(vec![Target::epic("cv")], vec![]).unwrap();
+        assert!(!epic.counts(session(Some("career"), None, Some("task"))));
+        assert!(!Scope::nothing().counts(career_task));
+        assert!(!Scope::nothing().counts(loose));
     }
 
     #[test]

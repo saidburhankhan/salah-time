@@ -180,6 +180,10 @@ ALTER TABLE projects ADD COLUMN in_all_work INTEGER NOT NULL DEFAULT 1
   the all-work totals (no history row).
 - Since v10 goals keep their own exclude lists (§4): the flag only **prefills** a new
   all-work goal's exclude list. Changing the flag later leaves existing goals alone.
+- One meaning, no second source of truth: the flag defines the all-work *totals*;
+  a goal's `goal_scope` excludes alone decide what that goal counts (matched by
+  `Scope::counts` in `salah-domain`; the store's goal SQL only pre-filters). Goal
+  values never read `in_all_work`.
 - Edited with the project (`project.edit`, CLI `salah project edit <id> --all-work
   false`).
 

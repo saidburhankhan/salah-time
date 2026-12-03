@@ -12,7 +12,9 @@ pub struct Project {
     pub color: String,
     pub note: Option<String>,
     pub archived: bool,
-    /// Whether the project's sessions count toward all-work goals and totals.
+    /// Whether the project's sessions count toward the all-work totals
+    /// (stats, review, insights, reports). Goals never read it: it only
+    /// prefills a new all-work goal's exclude list, which is then the goal's own.
     #[serde(default = "default_true")]
     pub in_all_work: bool,
     #[serde(default)]
