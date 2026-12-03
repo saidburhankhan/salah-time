@@ -766,17 +766,15 @@ fn close(
     Ok(g)
 }
 
-/// Ends a goal with its horizon on `day`: a day goal ends that day, a week
-/// or month goal with the period containing it (so `ends_on` stays a period
-/// end); a goal that starts after `day` ends with its first period. An ended
-/// goal that reaches past `day` is cut back the same way.
+/// Ends a goal with its horizon on `day` (`Period::end_with`). An ended goal
+/// that reaches past `day` is cut back the same way.
 pub(crate) fn end_with_horizon(
     tx: &WriteTx<'_>,
     mut g: Goal,
     day: NaiveDate,
     now: DateTime<Utc>,
 ) -> Result<Goal, Error> {
-    let end = g.period.bounds(day.max(g.starts_on))?.1;
+    let end = g.period.end_with(g.starts_on, day)?;
     if g.ends_on.is_some_and(|e| e <= end) {
         return Ok(g);
     }

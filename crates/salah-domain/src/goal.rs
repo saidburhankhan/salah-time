@@ -40,6 +40,14 @@ impl Period {
         }
         Ok((from, to))
     }
+
+    /// The last day of a goal starting on `starts_on` whose horizon ends on
+    /// `day`: a day goal ends that day, a week or month goal with the period
+    /// containing it (so a goal's end is always a period end); a goal that
+    /// starts after `day` ends with its first period.
+    pub fn end_with(self, starts_on: NaiveDate, day: NaiveDate) -> Result<NaiveDate, Error> {
+        Ok(self.bounds(day.max(starts_on))?.1)
+    }
 }
 
 fn date_error() -> Error {
@@ -467,6 +475,56 @@ mod tests {
         assert_eq!(month("2032-02-15"), (d("2032-02-01"), d("2032-02-29")));
         assert_eq!(month("2031-12-31"), (d("2031-12-01"), d("2031-12-31")));
         assert_eq!(month("9999-12-31"), (d("9999-12-01"), d("9999-12-31")));
+    }
+
+    #[test]
+    fn a_goal_ends_at_the_end_of_the_period_containing_its_horizons_end() {
+        let end = |period: Period, starts: &str, day: &str| period.end_with(d(starts), d(day));
+        // Mid-week (Wednesday) and mid-month: the whole period still counts.
+        assert_eq!(
+            end(Period::Day, "2031-04-07", "2031-05-07").unwrap(),
+            d("2031-05-07")
+        );
+        assert_eq!(
+            end(Period::Week, "2031-04-07", "2031-05-07").unwrap(),
+            d("2031-05-11")
+        );
+        assert_eq!(
+            end(Period::Month, "2031-04-01", "2031-05-07").unwrap(),
+            d("2031-05-31")
+        );
+        // Ending on a period's own last day keeps that day.
+        assert_eq!(
+            end(Period::Week, "2031-04-07", "2031-05-11").unwrap(),
+            d("2031-05-11")
+        );
+        assert_eq!(
+            end(Period::Month, "2031-04-01", "2031-04-30").unwrap(),
+            d("2031-04-30")
+        );
+        // Ending on a period's first day still takes the whole period.
+        assert_eq!(
+            end(Period::Week, "2031-04-07", "2031-05-12").unwrap(),
+            d("2031-05-18")
+        );
+        assert_eq!(
+            end(Period::Month, "2031-04-01", "2032-02-01").unwrap(),
+            d("2032-02-29")
+        );
+        // A goal not started by then ends with its first period.
+        assert_eq!(
+            end(Period::Day, "2031-05-14", "2031-05-07").unwrap(),
+            d("2031-05-14")
+        );
+        assert_eq!(
+            end(Period::Week, "2031-05-12", "2031-05-07").unwrap(),
+            d("2031-05-18")
+        );
+        assert_eq!(
+            end(Period::Month, "2031-06-01", "2031-05-07").unwrap(),
+            d("2031-06-30")
+        );
+        assert!(end(Period::Week, "2031-04-07", "9999-12-31").is_err());
     }
 
     fn tier(floor: Option<f64>, target: f64, ceiling: Option<f64>) -> Tier {

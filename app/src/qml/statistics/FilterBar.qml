@@ -256,7 +256,8 @@ ColumnLayout {
         if (!validDate(customFrom) || !validDate(customTo)) {
             var end = validDate(rangeTo) ? rangeTo : (backend.todayDay || Qt.formatDate(new Date(), "yyyy-MM-dd"))
             var last = new Date(end + "T12:00:00")
-            var first = new Date(last.getTime() - 29 * 86400000)
+            var first = new Date(last)
+            first.setDate(first.getDate() - 29)
             customTo = Qt.formatDate(last, "yyyy-MM-dd")
             customFrom = Qt.formatDate(first, "yyyy-MM-dd")
         }

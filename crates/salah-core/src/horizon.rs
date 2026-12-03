@@ -829,6 +829,9 @@ pub fn remove(
     let mut h = find(tx, id)?;
     ensure_version("horizon", &h.id, h.version, expected)?;
     let mut written = Written::default();
+    // Read the reviews while the horizon is live: the review query skips
+    // removed horizons.
+    let reviews = tx.checkpoint_reviews(Some(&h.id))?;
     h.updated_at = now;
     h.deleted_at = Some(now);
     tx.put_horizon(&mut h)?;
@@ -839,7 +842,7 @@ pub fn remove(
         tx.close_goal(&g)?;
         written.removed.push(g.id);
     }
-    for mut r in tx.checkpoint_reviews(Some(&h.id))? {
+    for mut r in reviews {
         r.updated_at = now;
         r.deleted_at = Some(now);
         tx.put_checkpoint_review(&mut r)?;

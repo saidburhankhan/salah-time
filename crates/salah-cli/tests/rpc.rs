@@ -677,3 +677,9 @@ mod goal_scopes;
 
 #[path = "rpc/horizon_projects.rs"]
 mod horizon_projects;
+
+#[path = "rpc/horizon_edges.rs"]
+mod horizon_edges;
+
+#[path = "rpc/horizon_time_edges.rs"]
+mod horizon_time_edges;
