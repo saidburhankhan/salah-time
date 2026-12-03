@@ -25,6 +25,14 @@ Known follow-up: `block_days` defaults to 100 even for short horizons (a 40-day
 horizon's Block report becomes available only after it ends); consider defaulting
 to min(100, length).
 
+## Queue (2026-12-03, user additions via the planning session)
+
+Running: goal include/exclude scopes backend (migration 010, fix item 7); Horizons card
+view/edit mode (app). Then, in order: goal-scope app UI ("Counts"/"Except"); Reports
+redesign (fix item 8: day report on Today under the calendar; Reports = horizon cards ->
+per-horizon page with Week/Month/All charts; backend series where missing). Committed
+not installed: 7728924 (block = length when shorter). Backup before each install.
+
 ## Next
 
 1. User live check: Horizons page (sidebar), rename "Horizon", add others, attach
