@@ -8,23 +8,29 @@
 
 ## Now
 
-**Correction 2026-12-03 (user): horizons are MANY**, created like projects (name,
-start, length or open, outcome, attached projects, each with its own Day N,
-checkpoints, reports and review). See `multi-horizon-fix.md`. The installed build
-(b582502) has one global horizon and is superseded; live DB is v8 with no horizon rows.
+Correction 2026-12-03 implemented and installed: MANY named horizons (own start,
+length or open, checkpoint interval, outcome, Day N, checkpoints, Block/Horizon
+reports and reviews), full CRUD for horizons, attachments and checkpoint reviews
+(edits always allowed), excused days removed. Commits 4a3761d (backend, migration 009)
+and 14a227e (app/widget: Horizons page, project-editor attachments, selectors on
+Reports/Checkpoint, review edit/delete, no excuse UI).
 
-In progress: backend worker — docs (plan/data-model/protocol), migration 009, core,
-protocol, CLI, fixtures. Lead decisions in its brief: `status.horizons` list + nearest
-`next_checkpoint`; one review per horizon checkpoint; final `renew` creates a successor
-horizon from the day after L, `end` closes the horizon at L; day colour/streak over the
-union of attached projects; `report.block/horizon` take `horizon_id`.
+Live (2026-12-03): schema v9, 160 sessions; the user's horizon from 2026-12-03 is now
+"Horizon" (open-ended, Day 1); the 1 excused day was dropped (kept in backups).
+Backups: `~/salah-backups/2026-12-03-pre-multi-horizon/` (v8 `salah.db`, `config/`)
+and runner `~/.local/share/salah/salah.db.bak-v8-1796263392918800796`; earlier v7
+backups in `~/salah-backups/2026-12-03-pre-horizon/`.
+
+Known follow-up: `block_days` defaults to 100 even for short horizons (a 40-day
+horizon's Block report becomes available only after it ends); consider defaulting
+to min(100, length).
 
 ## Next
 
-1. Integrate backend; then app/widget worker (Settings → Horizons list, project editor
-   picks horizons, Reports/Checkpoint horizon selector, bar Day N of the first horizon
-   + nearest checkpoint).
-2. Full checks, backup live DB, install, journal check. Do not merge to `main`.
+1. User live check: Horizons page (sidebar), rename "Horizon", add others, attach
+   projects; Reports/Checkpoint; widget popup lines. `omarchy restart shell` if the bar
+   does not show Day N.
+2. Fix observed failures; merge `horizon` to `main` only when the user says so.
 
 ## Interfaces
 
@@ -39,11 +45,8 @@ union of attached projects; `report.block/horizon` take `horizon_id`.
 
 ## Verification
 
-- 42f030a: `./scripts/test` exit 0 ("All Salah tests passed": cargo, plugin JS, app
-  tests incl. socket tests), `cargo clippy --offline --all-targets -- -D warnings`
-  clean, `git diff --check` clean.
-- Install: `./scripts/install`, `omarchy plugin validate` exit 0, `salah.service`
-  restarted, `salah status --json` ok, `journalctl --user` shows no Salah/QML warnings
-  after the hot reload.
-- Offscreen screenshots of every new screen against a seeded scratch instance were
-  reviewed (scratchpad `shots/`, `shots22/`).
+- 14a227e: `./scripts/test` exit 0 (cargo 307+, plugin JS, app tests incl. socket),
+  clippy `-D warnings` clean, `git diff --check` clean.
+- Install: plugin validate 0, service restarted, `salah status --json` shows
+  `horizons` [Horizon, Day 1], journal: no Salah/QML warnings after the reload.
+- Offscreen screenshots reviewed: scratchpad `shots-mh/`.

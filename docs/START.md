@@ -21,7 +21,7 @@ the final user report. Workers own only the slice assigned to them.
 | Work item | Status | Next | Updated |
 |---|---|---|---|
 | `tracking-ui` | Shipped, merged to `main`, installed | User live check of the 25 Nov features; fix only observed failures | 2026-11-25 |
-| `horizon` | Built and installed on branch `horizon` (not merged) | User sets up the horizon and live-checks; then merge to `main` | 2026-12-03 |
+| `horizon` | Many horizons + CRUD built and installed on branch `horizon` (not merged) | User live check; merge to `main` only when the user says so | 2026-12-03 |
 
 The JSON-RPC protocol reference is `docs/protocol-v1.md` (living document; update it with every
 protocol change).
