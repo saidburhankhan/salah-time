@@ -325,47 +325,9 @@ Column {
     }
   }
 
-  Column {
-    visible: !!root.itemAttempt || root.taskAdded
+  QuickAddRetry {
+    adder: root
     width: parent.width
-    spacing: Style.space(3)
-
-    Text {
-      width: parent.width
-      textFormat: Text.PlainText
-      text: {
-        if (root.submitting) return root.strings.t(root.taskAdded ? "creation.savingResources" : "creation.savingTask")
-        if (root.itemAttempt) return root.strings.t("creation.itemConfirmationFailed")
-        var failed = root.resourceBatch && root.resourceBatch.failed[0]
-        if (!failed) return ""
-        var summary = root.strings.t("creation.resourceSaveFailed")
-        return failed.error ? summary + " " + failed.error : summary
-      }
-      color: root.foreground
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.bodySmall
-      wrapMode: Text.Wrap
-      maximumLineCount: 3
-      elide: Text.ElideRight
-    }
-
-    Row {
-      visible: !root.submitting
-      spacing: Style.space(5)
-
-      SheetButton {
-        text: root.strings.t(root.taskAdded ? "creation.retryResources" : "creation.retryTask")
-        onClicked: {
-          if (root.taskAdded) root.retryResources()
-          else root.submit(false)
-        }
-      }
-
-      SheetButton {
-        text: root.strings.t("creation.dismiss")
-        onClicked: root.dismiss()
-      }
-    }
   }
 
   Text {

@@ -204,89 +204,9 @@ Rectangle {
 
     // ---- log target -------------------------------------------------------
 
-    Column {
-      visible: panel.logMode && panel.targets.length === 0
-      width: parent.width
-      spacing: Style.space(6)
-
-      Text {
-        width: parent.width
-        textFormat: Text.PlainText
-        text: panel.strings.t("session.nothingToLog")
-        color: panel.mutedForeground
-        font.family: panel.fontFamily
-        font.pixelSize: Style.font.bodySmall
-        wrapMode: Text.WordWrap
-      }
-
-      Button {
-        text: panel.strings.t("session.openApp")
-        bordered: true
-        foreground: panel.foreground
-        fontFamily: panel.fontFamily
-        fontSize: Style.font.bodySmall
-        onClicked: panel.openAppRequested()
-      }
-    }
-
-    Repeater {
-      model: panel.logMode ? [
-        { "caption": panel.strings.t("session.today"), "rows": panel.itemTargets },
-        { "caption": panel.strings.t("session.projects"), "rows": panel.projectTargets }
-      ] : []
-
-      Column {
-        required property var modelData
-        visible: modelData.rows.length > 0
-        width: form.width
-        spacing: Style.space(3)
-
-        Text {
-          textFormat: Text.PlainText
-          text: modelData.caption
-          color: panel.mutedForeground
-          font.family: panel.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-
-        Flow {
-          width: parent.width
-          spacing: Style.space(4)
-
-          Repeater {
-            model: modelData.rows
-
-            Button {
-              required property var modelData
-              readonly property string key: modelData.kind + ":" + modelData.id
-              text: modelData.label
-              // An em space keeps room for the project colour dot.
-              iconText: modelData.color !== "" ? " " : ""
-              iconSize: Style.font.caption
-              leftAlign: true
-              selected: panel.targetKey === key
-              bordered: true
-              foreground: panel.foreground
-              fontFamily: panel.fontFamily
-              fontSize: Style.font.bodySmall
-              horizontalPadding: Style.space(6)
-              verticalPadding: Style.space(2)
-              width: Math.min(implicitWidth, form.width)
-              onClicked: panel.selectTarget(key)
-
-              Rectangle {
-                visible: modelData.color !== ""
-                x: parent._reservedContentLeftInset
-                anchors.verticalCenter: parent.verticalCenter
-                width: Style.space(7)
-                height: width
-                radius: width / 2
-                color: modelData.color !== "" ? modelData.color : "transparent"
-              }
-            }
-          }
-        }
-      }
+    SessionTargetPicker {
+      editor: panel
+      width: form.width
     }
 
     CreationChipRow {
