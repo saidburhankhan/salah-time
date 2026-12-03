@@ -7,8 +7,9 @@ import "../reports"
 // Reports: one card per horizon (report.horizons) with Day N / length, this
 // week's red / yellow / green days, streak and next checkpoint; ended
 // horizons are folded below. A card opens that horizon's report page
-// (report.series) with its Week / Month / All range. The day report lives on
-// Today, under the calendar.
+// (report.series) with its Day / Week / Month / Block / All / Custom range,
+// remembered per horizon while the app runs. The day report lives on Today,
+// under the calendar.
 ScrollView {
     id: page
     objectName: "reportsPage"
@@ -17,6 +18,9 @@ ScrollView {
     // The open horizon ("" shows the list) and the range it opens on.
     property string openId: ""
     property bool showEnded: false
+    // Per horizon id: the range and position it was last shown on
+    // ({range, anchor, customFrom, customTo, groupBy}); in memory only.
+    property var memory: ({})
     readonly property var cards: backend.horizonCards || []
     readonly property var live: cards.filter(c => !(c.horizon || {}).ended_on)
     readonly property var ended: cards.filter(c => !!(c.horizon || {}).ended_on)
@@ -28,21 +32,30 @@ ScrollView {
         backend.loadHorizonCards()
         backend.loadCheckpointPending()
     }
-    // From the Horizons page: a horizon's report on Week, or on All (its
-    // current block) for "block".
+    // From the Horizons page: a horizon's report on its current Block for
+    // "block", else where it was last left (Week the first time).
     function openForHorizon(id, kind) {
-        openHorizon(String(id), kind === "block" ? "all" : "week")
+        openHorizon(String(id), kind === "block" ? "block" : "")
     }
-    function openHorizon(id, range) {
+    // `range` forces a range at its current position; "" restores the
+    // remembered one, else `fallback` (Week).
+    function openHorizon(id, range, fallback) {
+        var saved = memory[id]
+        var state = range ? Object.assign({}, saved || {}, { range: range, anchor: "" })
+            : saved || { range: fallback || "week", anchor: "" }
         openId = id
-        if (horizonLoader.item) {
-            horizonLoader.item.range = range || "week"
-            horizonLoader.item.anchor = ""
-        } else {
-            horizonLoader.pendingRange = range || "week"
-        }
+        if (horizonLoader.item) horizonLoader.item.restore(state)
+        else horizonLoader.pendingState = state
+    }
+    function rememberRange(id, state) {
+        if (!id) return
+        var next = Object.assign({}, memory)
+        next[id] = state
+        memory = next
     }
     function closeHorizon() { openId = "" }
+    // Esc: clears the open report's selected bar; true when there was one.
+    function clearSelection() { return !!horizonLoader.item && horizonLoader.item.clearSelection() }
 
     onVisibleChanged: if (visible) open()
     Connections {
@@ -109,7 +122,7 @@ ScrollView {
                     required property var modelData
                     win: page.win
                     entry: modelData
-                    onOpened: id => page.openHorizon(id, "week")
+                    onOpened: id => page.openHorizon(id, "", "week")
                 }
             }
             ChoiceChip {
@@ -126,7 +139,7 @@ ScrollView {
                     required property var modelData
                     win: page.win
                     entry: modelData
-                    onOpened: id => page.openHorizon(id, "all")
+                    onOpened: id => page.openHorizon(id, "", "all")
                 }
             }
         }
@@ -134,7 +147,7 @@ ScrollView {
         // One horizon's report.
         Loader {
             id: horizonLoader
-            property string pendingRange: "week"
+            property var pendingState: ({ range: "week", anchor: "" })
             Layout.fillWidth: true
             active: page.visible && page.openId !== ""
             sourceComponent: HorizonReportView {
@@ -142,8 +155,13 @@ ScrollView {
                 tip: page.tip
                 horizonId: page.openId
                 listed: (page.openCard || {}).horizon || ({})
-                range: horizonLoader.pendingRange
+                range: horizonLoader.pendingState.range || "week"
+                anchor: horizonLoader.pendingState.anchor || ""
+                customFrom: horizonLoader.pendingState.customFrom || ""
+                customTo: horizonLoader.pendingState.customTo || ""
+                groupBy: horizonLoader.pendingState.groupBy || ""
                 onBack: page.closeHorizon()
+                onRemember: (id, state) => page.rememberRange(id, state)
             }
         }
         Item { Layout.preferredHeight: 12 }

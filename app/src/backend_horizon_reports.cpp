@@ -1,6 +1,7 @@
 // Horizon reports and the checkpoint review: report.day (Today's day report,
 // kept with the day it was asked for), report.horizons (the Reports page's
-// cards), report.series (one horizon's report page, kept with its request),
+// cards), report.series (one horizon's report page and its selected bar,
+// each kept with its request),
 // and checkpoint.pending / reviews / review / edit / remove. A `changed`
 // notification reloads each with the same parameters.
 #include "backend.h"
@@ -120,8 +121,10 @@ void Backend::loadHorizonSeries(const QString &horizonId, const QString &from, c
                                 const QString &interval) {
     const QDate first = QDate::fromString(from.trimmed(), Qt::ISODate);
     const QDate last = QDate::fromString(to.trimmed(), Qt::ISODate);
-    if (horizonId.isEmpty() || !first.isValid() || !last.isValid() || last < first || first.daysTo(last) >= 730
-        || (interval != QLatin1String("day") && interval != QLatin1String("week")))
+    // report.series takes up to a century (a long horizon's All) by day,
+    // week or month.
+    if (horizonId.isEmpty() || !first.isValid() || !last.isValid() || last < first || first.daysTo(last) >= 36600
+        || (interval != QLatin1String("day") && interval != QLatin1String("week") && interval != QLatin1String("month")))
         return;
     m_seriesParams = QJsonObject{{QStringLiteral("horizon_id"), horizonId},
                                  {QStringLiteral("from"), first.toString(Qt::ISODate)},
@@ -140,6 +143,39 @@ void Backend::loadHorizonSeries(const QString &horizonId, const QString &from, c
         }
         emit horizonSeriesChanged();
     });
+}
+
+// The selected bar's own read: its days by day (hours, sessions of a day).
+void Backend::loadHorizonBucket(const QString &horizonId, const QString &from, const QString &to) {
+    const QDate first = QDate::fromString(from.trimmed(), Qt::ISODate);
+    const QDate last = QDate::fromString(to.trimmed(), Qt::ISODate);
+    if (horizonId.isEmpty() || !first.isValid() || !last.isValid() || last < first || first.daysTo(last) >= 36600)
+        return;
+    m_bucketParams = QJsonObject{{QStringLiteral("horizon_id"), horizonId},
+                                 {QStringLiteral("from"), first.toString(Qt::ISODate)},
+                                 {QStringLiteral("to"), last.toString(Qt::ISODate)},
+                                 {QStringLiteral("interval"), QStringLiteral("day")}};
+    const QJsonObject params = m_bucketParams;
+    const quint64 request = ++m_bucketRequest;
+    m_client.rpcRead(QStringLiteral("report.series"), params, [this, request, params](const CoreClient::Result &result) {
+        if (request != m_bucketRequest) return;
+        if (const auto *data = std::get_if<Dto::Json>(&result.value); result.ok && data) {
+            m_horizonBucket = data->json.toVariantMap();
+            m_horizonBucket.insert(QStringLiteral("_request"), params.toVariantMap());
+        } else {
+            m_horizonBucket.clear();
+            if (!result.ok && result.error.rpcCode != -32601 && !m_client.offline()) fail(result.error.message);
+        }
+        emit horizonBucketChanged();
+    });
+}
+
+void Backend::clearHorizonBucket() {
+    ++m_bucketRequest;
+    m_bucketParams = {};
+    if (m_horizonBucket.isEmpty()) return;
+    m_horizonBucket.clear();
+    emit horizonBucketChanged();
 }
 
 void Backend::loadCheckpointPending() {
@@ -180,6 +216,10 @@ void Backend::refreshHorizonReports(const QStringList &scopes) {
                           m_seriesParams.value(QStringLiteral("from")).toString(),
                           m_seriesParams.value(QStringLiteral("to")).toString(),
                           m_seriesParams.value(QStringLiteral("interval")).toString());
+    if (!m_bucketParams.isEmpty())
+        loadHorizonBucket(m_bucketParams.value(QStringLiteral("horizon_id")).toString(),
+                          m_bucketParams.value(QStringLiteral("from")).toString(),
+                          m_bucketParams.value(QStringLiteral("to")).toString());
     if (m_checkpointLoaded) loadCheckpointPending();
 }
 

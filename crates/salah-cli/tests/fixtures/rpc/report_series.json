@@ -1,5 +1,5 @@
 {
-  "id": 7,
+  "id": 8,
   "jsonrpc": "2.0",
   "result": {
     "by_hour": [
@@ -381,11 +381,11 @@
           "red": 0,
           "yellow": 0
         },
-        "floor": 40.0,
+        "floor": 55.0,
         "from": "2031-05-15",
         "minutes": 0,
         "over": false,
-        "target": 40.0,
+        "target": 100.0,
         "to": "2031-05-15"
       },
       {
@@ -397,11 +397,11 @@
           "red": 0,
           "yellow": 0
         },
-        "floor": 40.0,
+        "floor": 55.0,
         "from": "2031-05-16",
         "minutes": 0,
         "over": false,
-        "target": 40.0,
+        "target": 100.0,
         "to": "2031-05-16"
       },
       {
@@ -413,11 +413,11 @@
           "red": 0,
           "yellow": 0
         },
-        "floor": 40.0,
+        "floor": 55.0,
         "from": "2031-05-17",
         "minutes": 0,
         "over": false,
-        "target": 40.0,
+        "target": 100.0,
         "to": "2031-05-17"
       },
       {
@@ -429,14 +429,15 @@
           "red": 0,
           "yellow": 0
         },
-        "floor": 40.0,
+        "floor": 55.0,
         "from": "2031-05-18",
         "minutes": 0,
         "over": false,
-        "target": 40.0,
+        "target": 100.0,
         "to": "2031-05-18"
       }
     ],
+    "sessions": [],
     "tests": [],
     "to": "2031-05-18"
   }

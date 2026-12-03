@@ -16,6 +16,8 @@ Rectangle {
     property var pointColours: []
     property string summaryText: ""
     property var labelOf: null
+    // Optional `axisFormat(value)` for the y axis top (e.g. "1h 30m").
+    property var axisFormat: null
     // The y axis top: a scale's maximum, otherwise the data's.
     property real ceiling: 0
     readonly property var points: series.points || []
@@ -112,22 +114,22 @@ Rectangle {
     }
     Label {
         visible: !chart.tableMode
-        x: 12
+        x: typeof chart.axisFormat === "function" ? 2 : 12
         y: 44
-        width: 30
+        width: typeof chart.axisFormat === "function" ? 44 : 30
         horizontalAlignment: Text.AlignRight
         textFormat: Text.PlainText
-        text: chart.format(chart.yTop).split(" ")[0]
+        text: typeof chart.axisFormat === "function" ? chart.axisFormat(chart.yTop) : chart.format(chart.yTop).split(" ")[0]
         color: chart.win.muted
         font.family: chart.win.mono
         font.pixelSize: 10
     }
     Label {
         visible: !chart.tableMode
-        x: 12
+        x: typeof chart.axisFormat === "function" ? 2 : 12
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 18
-        width: 30
+        width: typeof chart.axisFormat === "function" ? 44 : 30
         horizontalAlignment: Text.AlignRight
         text: "0"
         color: chart.win.muted

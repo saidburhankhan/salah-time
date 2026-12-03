@@ -6,6 +6,8 @@ import "../controls"
 // One pick list of a goal's scope ("Counts" or "Except"): the chosen
 // projects, epics and routines as removable chips, and a "Choose" list of
 // every live one grouped by project, with a search field once it is long.
+// `alwaysOpen` (Counts) shows that list from the start as toggle chips,
+// with no header or Choose button.
 // Entries are GoalView ScopeEntry maps {kind, id, label, project_id}; the
 // picker never writes them itself, it asks with `edited(entries)`.
 ColumnLayout {
@@ -17,7 +19,9 @@ ColumnLayout {
     property var entries: []
     // Entries chosen in the other list: a target may not be in both.
     property var blocked: []
+    property bool alwaysOpen: false
     property bool choosing: false
+    readonly property bool open: alwaysOpen || choosing
     property string query: ""
     signal edited(var entries)
     spacing: 6
@@ -67,6 +71,14 @@ ColumnLayout {
             list.push({ name: qsTr("No project"), color: "", options: loose })
         return list
     }
+    // Chosen entries no option offers (a removed epic, an archived
+    // project): the open list shows them as removable chips above it.
+    readonly property var orphans: {
+        var keys = {}
+        groups.forEach(function(group) { group.options.forEach(function(option) { keys[key(option)] = true }) })
+        return (entries || []).filter(function(entry) { return !keys[key(entry)] })
+    }
+    readonly property var chipEntries: alwaysOpen ? orphans : (entries || [])
     readonly property int optionCount: groups.reduce(function(sum, group) { return sum + group.options.length }, 0)
     readonly property bool searchable: optionCount > 12
     // A group whose name matches keeps all its options.
@@ -84,6 +96,7 @@ ColumnLayout {
     }
 
     RowLayout {
+        visible: !picker.alwaysOpen
         Layout.fillWidth: true
         spacing: 8
         Label {
@@ -119,11 +132,11 @@ ColumnLayout {
         }
     }
     Flow {
-        visible: (picker.entries || []).length > 0
+        visible: picker.chipEntries.length > 0
         Layout.fillWidth: true
         spacing: 6
         Repeater {
-            model: picker.entries || []
+            model: picker.chipEntries
             ChoiceChip {
                 required property var modelData
                 objectName: "goalScopeChip_" + picker.name + "_" + String(modelData.id)
@@ -137,7 +150,8 @@ ColumnLayout {
         }
     }
     Rectangle {
-        visible: picker.choosing
+        objectName: "goalScopeChooser_" + picker.name
+        visible: picker.open
         Layout.fillWidth: true
         Layout.preferredHeight: chooser.implicitHeight + 20
         radius: theme.radius

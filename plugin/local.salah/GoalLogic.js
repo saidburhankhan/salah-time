@@ -71,6 +71,19 @@ function scopeLabel(goal, ctx) {
   return text(strings.allWork)
 }
 
+// The chip's tooltip: what the goal counts, "Counts: Quran + Literature"
+// or "All work except Work, KillingTime" (all work needs no prefix).
+function countsText(goal, ctx) {
+  var strings = ctx.strings || {}
+  var label = scopeLabel(goal, ctx)
+  var scope = goal.scope
+  var included = scope && typeof scope === "object" ? labels(scope.include).length > 0
+    : !!(goal.scope_label || goal.item_id || goal.epic_id || goal.project_id)
+  if (!included) return label
+  var counts = text(strings.counts) || "Counts: %1"
+  return counts.replace("%1", label)
+}
+
 function metricInfo(goal, ctx) {
   var id = text(goal.metric_id)
   if (id === "") return null
@@ -116,6 +129,7 @@ function chipFor(goal, ctx) {
     id: text(goal.id),
     period: goal.period === "week" || goal.period === "month" ? goal.period : "day",
     label: label,
+    counts: countsText(goal, ctx),
     amount: amount,
     fraction: fraction,
     state: stateOf(goal, progress),
@@ -126,7 +140,7 @@ function chipFor(goal, ctx) {
 
 // Today's goals first, then this week's, then this month's, keeping the server position order
 // within each group. `ctx`: {projects, epics, items, metrics, strings:{allWork,
-// except, task, epic, project, none, sumOverflow, minuteUnit}}.
+// except, counts, task, epic, project, none, sumOverflow, minuteUnit}}.
 // Returns {chips: first MAX_CHIPS, more: count hidden}.
 function goalChips(goals, ctx, max) {
   var limit = max === undefined ? MAX_CHIPS : max

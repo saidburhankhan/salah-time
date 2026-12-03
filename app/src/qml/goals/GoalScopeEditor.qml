@@ -4,9 +4,14 @@ import QtQuick.Layouts
 import "../controls"
 
 // A goal's scope: "Counts" (include) and "Except" (exclude) pick lists.
-// No Counts entries means all work; the Except list then starts with the
-// projects that do not count as work (`in_all_work: false`), which the user
-// may clear. `excludeTouched` tells whether that list is still the prefill.
+// Counts is open: every project with its epics and routines is a toggle
+// chip, no "Choose" first. All work is never silent: it is an explicit
+// toggle, and until Counts has an entry or All work is on the scope is not
+// `chosen` (the forms keep their save button disabled and a hint says
+// why). Turning All work on clears Counts and starts Except with the
+// projects that do not count as work (`in_all_work: false`), which the
+// user may clear; Except stays a compact list with its entries visible.
+// `excludeTouched` tells whether that list is still the prefill.
 ColumnLayout {
     id: editor
     property var win
@@ -15,9 +20,13 @@ ColumnLayout {
     property bool excludeTouched: false
     // The Except list is the automatic not-work prefill (untouched).
     property bool prefilled: false
+    // The explicit All work toggle (no Counts entries).
+    property bool allWork: false
+    // The user changed Counts or All work since the last load.
+    property bool touched: false
     // Shown under the lists, e.g. "Changes apply from this period."
     property string note: ""
-    readonly property bool allWork: include.length === 0
+    readonly property bool chosen: include.length > 0 || allWork
     spacing: 8
 
     function notWork() {
@@ -31,23 +40,36 @@ ColumnLayout {
                      project_id: entry.project_id === null || entry.project_id === undefined ? null : String(entry.project_id) }
         })
     }
-    // A new goal (`fresh`) on all work starts with the prefill; an existing
-    // goal shows its own lists.
+    // A new goal (`fresh`) starts with the given Counts (possibly none:
+    // nothing chosen yet); an existing goal shows its own lists, All work
+    // on when it counts no entries.
     function load(includeList, excludeList, fresh) {
         include = copy(includeList)
         excludeTouched = false
-        prefilled = !!fresh && include.length === 0
-        exclude = prefilled ? notWork() : copy(excludeList)
+        touched = false
+        prefilled = false
+        allWork = !fresh && include.length === 0
+        exclude = fresh ? [] : copy(excludeList)
     }
     function setInclude(list) {
-        var wasAll = include.length === 0
         include = copy(list)
-        if (excludeTouched)
+        touched = true
+        if (include.length > 0 && allWork)
+            setAllWork(false)
+    }
+    function setAllWork(on) {
+        touched = true
+        if (on === allWork)
             return
-        if (include.length === 0 && !wasAll && exclude.length === 0) {
-            exclude = notWork()
-            prefilled = true
-        } else if (include.length > 0 && wasAll && prefilled) {
+        allWork = on
+        if (on) {
+            include = []
+            if (!excludeTouched || exclude.length === 0) {
+                exclude = notWork()
+                prefilled = true
+                excludeTouched = false
+            }
+        } else if (prefilled && !excludeTouched) {
             exclude = []
             prefilled = false
         }
@@ -63,16 +85,56 @@ ColumnLayout {
         function onSettingsChanged() { if (editor.prefilled && !editor.excludeTouched) editor.exclude = editor.notWork() }
     }
 
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+        Label {
+            text: qsTr("Counts")
+            textFormat: Text.PlainText
+            color: editor.win.text
+            font.pixelSize: 13
+            font.weight: Font.Medium
+        }
+        Label {
+            objectName: "goalScopeCountsSummary"
+            Layout.fillWidth: true
+            text: editor.allWork ? qsTr("every project, minus the Except list")
+                : editor.include.length === 1 ? qsTr("1 chosen") : qsTr("%1 chosen").arg(editor.include.length)
+            textFormat: Text.PlainText
+            color: editor.win.muted
+            font.pixelSize: 12
+            elide: Text.ElideRight
+        }
+        ChoiceChip {
+            objectName: "goalScopeAllWork"
+            win: editor.win
+            implicitHeight: 30
+            selected: editor.allWork
+            text: (editor.allWork ? "✓  " : "") + qsTr("All work")
+            onClicked: editor.setAllWork(!editor.allWork)
+        }
+    }
     ScopePicker {
         objectName: "goalScopeCounts"
+        visible: !editor.allWork
         Layout.fillWidth: true
         win: editor.win
         name: "include"
         title: qsTr("Counts")
-        emptyText: qsTr("All work")
+        alwaysOpen: true
         entries: editor.include
         blocked: editor.exclude
         onEdited: entries => editor.setInclude(entries)
+    }
+    Label {
+        objectName: "goalScopeHint"
+        visible: !editor.chosen
+        Layout.fillWidth: true
+        text: qsTr("Choose what this goal counts, or turn on All work.")
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: "#c49a45"
+        font.pixelSize: 12
     }
     ScopePicker {
         objectName: "goalScopeExcept"

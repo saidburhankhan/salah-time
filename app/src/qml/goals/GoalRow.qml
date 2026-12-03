@@ -67,8 +67,10 @@ Rectangle {
     readonly property bool validTarget: Number.isFinite(editTarget) && editTarget > 0
         && (editFloor === null || (Number.isFinite(editFloor) && editFloor >= 0 && editFloor <= editTarget))
         && (editCeiling === null || (Number.isFinite(editCeiling) && editCeiling >= editTarget))
+    // What it counts is chosen: Counts entries or the explicit All work.
+    readonly property bool validScope: !goal.scope || scopeEditor.chosen
     function commitEdit() {
-        if (!validTarget)
+        if (!validTarget || !validScope)
             return
         editing = false
         var oldFloor = atMost || goal.floor === undefined ? null : goal.floor
@@ -280,7 +282,7 @@ Rectangle {
                 implicitHeight: 34
                 primary: true
                 text: qsTr("Save")
-                enabled: row.validTarget
+                enabled: row.validTarget && row.validScope
                 onClicked: row.commitEdit()
             }
             AppButton {

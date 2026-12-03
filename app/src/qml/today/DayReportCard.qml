@@ -2,13 +2,15 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../reports"
+import "../statistics"
 import "../reports/ReportText.js" as ReportText
 import "../goals/GoalText.js" as GoalText
 
 // The day report under the calendar: report.day for the calendar's selected
 // day, one block per horizon running that day (name, Day N), then each of
 // its day goals: what it counts and its kind, the value against floor /
-// standard / ceiling as a tier bar in the state colour, and the amounts.
+// standard / ceiling as a tier bar in the state colour, and the amounts;
+// under them its counted minutes by start hour as bars.
 ReportSection {
     id: card
     objectName: "todayDayReport"
@@ -95,8 +97,9 @@ ReportSection {
                         Layout.fillWidth: true
                         spacing: 6
                         Label {
+                            objectName: "todayDayGoalCounts"
                             Layout.fillWidth: true
-                            text: GoalText.scopeText(goalRow.modelData)
+                            text: ReportText.scopeCountsText(goalRow.modelData)
                                 + (goalRow.modelData.kind ? "  ·  " + ReportText.kindText(goalRow.modelData.kind) : "")
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
@@ -128,6 +131,27 @@ ReportSection {
                         font.pixelSize: 10
                     }
                 }
+            }
+            // When in the day its counted work happened: bars by start hour
+            // (a chart by default; Table is the secondary view).
+            DayColumnChart {
+                id: hourChart
+                readonly property var hours: block.modelData.by_hour || []
+                objectName: "todayDayHours_" + block.modelData.id
+                visible: hours.some(h => Number(h.minutes) > 0)
+                Layout.fillWidth: true
+                Layout.preferredHeight: 150
+                win: card.win
+                title: qsTr("%1 by hour").arg(card.win.durationText(Number(block.modelData.minutes || 0)))
+                legend: []
+                border.color: "transparent"
+                color: "transparent"
+                days: hours.map(h => ({ day: h.hour, minutes: Number(h.minutes || 0), planned_minutes: 0 }))
+                barColour: row => ReportText.dayTint(block.modelData.colour, block.modelData.over, card.win.selectedBorder)
+                labelOf: (row, index) => index % 6 === 0 ? String(row.day).padStart(2, "0") : ""
+                tooltipOf: row => String(row.day).padStart(2, "0") + ":00  ·  " + card.win.durationText(row.minutes)
+                tableHeads: [qsTr("HOUR"), qsTr("TIME")]
+                tableOf: row => [String(row.day).padStart(2, "0") + ":00", card.win.formatMinutes(row.minutes)]
             }
         }
     }

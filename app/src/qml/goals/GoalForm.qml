@@ -5,8 +5,8 @@ import "../controls"
 import "GoalText.js" as GoalText
 
 // Adds a goal to a horizon (`horizonId`, required: every goal lives in one
-// horizon): what it counts ("Counts" and "Except" pick lists; none counted
-// is all work), period, minutes or a metric, direction, an optional kind
+// horizon): what it counts ("Counts", open from the start, or an explicit
+// All work, and "Except"; nothing chosen keeps Add disabled), period, minutes or a metric, direction, an optional kind
 // (growth, maintenance, process, limit) and the tier (floor, target, ceiling
 // in one row; no floor for an at-most goal). Nothing is required except a
 // target above zero; floor and ceiling are optional, with floor <= target <=
@@ -25,6 +25,10 @@ ColumnLayout {
     property string projectId: ""
     property string epicId: ""
     property string itemId: ""
+    // Without a starting scope, Counts starts with these entries: the
+    // projects the horizon's other active goals count (none in a horizon
+    // without goals, so the user must choose).
+    property var prefillInclude: []
     // The metrics a goal on that starting scope may use (its asked metrics,
     // or the built-ins for all work). Another scope asks the server's rule:
     // the metrics every counted entry asks.
@@ -44,7 +48,7 @@ ColumnLayout {
     readonly property bool atMost: direction === "at_most"
     readonly property var floorValue: atMost ? null : boundValue(floorField.text)
     readonly property var ceilingValue: boundValue(ceilingField.text)
-    readonly property bool canSubmit: !pending && horizonId !== "" && metricAvailable && Number.isFinite(targetValue()) && targetValue() > 0
+    readonly property bool canSubmit: !pending && horizonId !== "" && scopeEditor.chosen && metricAvailable && Number.isFinite(targetValue()) && targetValue() > 0
         && (floorValue === null || (Number.isFinite(floorValue) && floorValue >= 0 && floorValue <= targetValue()))
         && (ceilingValue === null || (Number.isFinite(ceilingValue) && ceilingValue >= targetValue()))
     signal added()
@@ -98,7 +102,12 @@ ColumnLayout {
         }
         return (ids || []).map(function(id) { return win.metricById(id) }).filter(function(m) { return !!m && !m.archived })
     }
-    function resetScope() { scopeEditor.load(startEntries(projectId, epicId, itemId), [], true) }
+    function resetScope() {
+        var start = startEntries(projectId, epicId, itemId)
+        scopeEditor.load(start.length ? start : prefillInclude, [], true)
+    }
+    // Sibling goals may load after the form: refresh an untouched prefill.
+    onPrefillIncludeChanged: if (!scopeEditor.touched) resetScope()
     onProjectIdChanged: resetScope()
     onEpicIdChanged: resetScope()
     onItemIdChanged: resetScope()

@@ -85,6 +85,10 @@ pub struct DayHorizon {
     pub over: bool,
     /// Its day goals with that day's tier, value and state.
     pub goals: Vec<GoalView>,
+    /// Minutes of the sessions its goals count that day (as `report.series`).
+    pub minutes: i64,
+    /// Those minutes by local start hour (24 rows; timed sessions only).
+    pub by_hour: Vec<HourMinutes>,
 }
 
 /// `report.day`.
@@ -340,12 +344,15 @@ pub fn day(
             } else {
                 (None, false)
             };
+            let counted = series::tally(store, config, &h.id, day, day.min(today), false)?;
             horizons.push(DayHorizon {
                 horizon: horizon_day(h, day),
                 running,
                 colour,
                 over,
                 goals,
+                minutes: counted.by_day.values().sum(),
+                by_hour: series::hour_rows(&counted.hours),
             });
         }
         Ok(DayReport {

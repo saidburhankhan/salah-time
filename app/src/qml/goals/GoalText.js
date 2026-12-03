@@ -126,6 +126,48 @@ function scopeText(goal, fallback) {
     return fallback === undefined ? qsTr("All work") : fallback
 }
 
+// What a goal counts as a row line: "Counts: Quran + Literature", or
+// "All work except Work, KillingTime" (all work needs no prefix).
+function countsText(goal) {
+    var scope = goal ? goal.scope : null
+    var included = scope && typeof scope === "object" ? scopeList(scope, "include").length > 0
+        : !!(goal && goal.scope_label)
+    var text = scopeText(goal)
+    return included ? qsTr("Counts: %1").arg(text) : text
+}
+
+// The projects some goals count through their Counts lists (a project, an
+// epic's or a routine's project), once each and by name, as project scope
+// entries: a new goal's Counts prefill. All-work goals add none.
+// `nameOf(id)` names a live project and returns "" for a gone or archived
+// one, which is left out.
+function countedProjects(goals, nameOf) {
+    var seen = {}
+    var out = []
+    Array.prototype.slice.call(goals || []).forEach(function(goal) {
+        var entries = goal && goal.scope ? scopeList(goal.scope, "include")
+            : goal && goal.project_id ? [{ kind: "project", id: goal.project_id, project_id: goal.project_id }] : []
+        entries.forEach(function(entry) {
+            var id = String((entry.kind === "project" ? entry.id : entry.project_id) || "")
+            if (id === "" || seen[id])
+                return
+            seen[id] = true
+            var name = String(nameOf(id) || "")
+            if (name !== "")
+                out.push({ kind: "project", id: id, label: name, project_id: id })
+        })
+    })
+    return out.sort(function(a, b) { return a.label.localeCompare(b.label) })
+}
+
+// Any of these goals counts all work (no Counts entries).
+function anyAllWork(goals) {
+    return Array.prototype.slice.call(goals || []).some(function(goal) {
+        return !!goal && (goal.scope ? scopeList(goal.scope, "include").length === 0
+            : !goal.scope_label && !goal.project_id && !goal.epic_id && !goal.item_id)
+    })
+}
+
 // Include entries in more than one project: reports list the goal under each.
 function shared(goal) { return !!(goal && goal.scope && goal.scope.shared) }
 

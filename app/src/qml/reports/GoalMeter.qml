@@ -2,9 +2,10 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../goals/GoalText.js" as GoalText
+import "ReportText.js" as ReportText
 
 // One goal with its period's value against floor / standard / ceiling: a
-// state dot, what it counts, a tier bar and the amount in the state colour;
+// state dot, what it counts ("Counts: Quran" / "All work except Work"), a tier bar and the amount in the state colour;
 // below, period, kind and the tiers. Used on the horizon cards and in the
 // Day / Week / Month reports.
 ColumnLayout {
@@ -31,7 +32,7 @@ ColumnLayout {
         Label {
             objectName: "goalMeterTitle"
             Layout.fillWidth: true
-            text: GoalText.scopeText(meter.goal)
+            text: ReportText.scopeCountsText(meter.goal)
             textFormat: Text.PlainText
             elide: Text.ElideRight
             color: meter.win.text

@@ -1,10 +1,12 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 import "GoalLogic.js" as GoalLogic
 
-// Compact goal progress chips for the panel header. Renders nothing when the
-// status has no goals.
+// Compact goal progress chips for the panel header; hovering one tells what
+// it counts ("Counts: Quran", "All work except Work"). Renders nothing when
+// the status has no goals.
 Item {
   id: chips
 
@@ -18,6 +20,7 @@ Item {
     strings: {
       allWork: host.tr.t("goal.allWork"),
       except: host.tr.t("goal.except"),
+      counts: host.tr.t("goal.counts"),
       task: host.tr.t("goal.task"),
       epic: host.tr.t("goal.epic"),
       project: host.tr.t("goal.project"),
@@ -95,6 +98,19 @@ Item {
             font.family: chips.fontFamily
             font.pixelSize: Style.font.bodySmall
           }
+        }
+
+        MouseArea {
+          id: chipHover
+          anchors.fill: parent
+          hoverEnabled: true
+          acceptedButtons: Qt.NoButton
+        }
+
+        PanelToolTip {
+          visible: chipHover.containsMouse && chip.modelData.counts !== ""
+          text: chip.modelData.counts
+          fontFamily: chips.fontFamily
         }
 
         Rectangle {

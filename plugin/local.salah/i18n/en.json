@@ -162,6 +162,7 @@
   "session.running": "running",
   "goal.allWork": "All work",
   "goal.except": "except %1",
+  "goal.counts": "Counts: %1",
   "goal.task": "Task",
   "goal.epic": "Epic",
   "goal.project": "Project",

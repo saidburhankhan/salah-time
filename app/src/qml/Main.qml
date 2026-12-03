@@ -244,6 +244,7 @@ ApplicationWindow {
         if (quickVisible) { quickVisible = false; return true }
         if (dragging) { finishDrag(true); return true }
         if (backlogDrag.active) { backlogDrag.finish(true); return true }
+        if (reportsPage.visible && reportsPage.clearSelection()) return true
         if (statisticsPage.visible && statisticsPage.tab === "charts")
             statisticsPage.clearTrendHighlight()
         return false

@@ -18,6 +18,33 @@ function dayTint(colour, over, fallback) {
     }
 }
 
+// What a goal counts, for every goal row in the reports: "Counts: Quran +
+// Literature", "Counts: Career except Epic X", "All work except Work,
+// KillingTime", "All work". Falls back to `scope_label`.
+function scopeCountsText(goal) {
+    var scope = goal ? goal.scope : null
+    if (scope && typeof scope === "object") {
+        var labels = function(key) {
+            // A list from C++ is array-like, not always an Array.
+            var list = scope[key] || [], out = []
+            for (var i = 0; i < Number(list.length || 0); i++) {
+                var label = String((list[i] || {}).label || "")
+                if (label !== "") out.push(label)
+            }
+            return out
+        }
+        var included = labels("include")
+        var excluded = labels("exclude")
+        var base = included.length ? qsTr("Counts: %1").arg(included.join(" + ")) : qsTr("All work")
+        return excluded.length ? qsTr("%1 except %2").arg(base).arg(excluded.join(", ")) : base
+    }
+    if (goal && goal.scope_label) {
+        var label = String(goal.scope_label)
+        return label.indexOf(qsTr("All work")) === 0 ? label : qsTr("Counts: %1").arg(label)
+    }
+    return qsTr("All work")
+}
+
 function kindText(kind) {
     switch (String(kind || "")) {
     case "growth": return qsTr("Growth")

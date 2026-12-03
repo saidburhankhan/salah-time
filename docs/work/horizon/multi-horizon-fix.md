@@ -156,7 +156,87 @@ A horizon is an object the user creates, like a project:
    - **Reports (item 8) follows this model:** Today shows each running horizon
      with its goals; a horizon's report page charts its goals.
    - Update plan.md, data-model.md, protocol-v1.md, README, fixtures and tests.
-10. **Unchanged:** tiered goals, day colour rules, streak, session→project link,
+10. **More report ranges (user, 2026-12-03).** The per-horizon report page range
+   switch becomes: **Day · Week · Month · Block (100 days) · All (whole horizon,
+   e.g. 1000 days) · Custom**.
+   - Day: that day's goals, hours by hour of day, sessions list.
+   - Custom: pick from-date and to-date (inside or outside the horizon's span,
+     clipped to its start and today); every section works on that range, with
+     bars per day up to ~60 days, per week up to ~1 year, else per month.
+   - Previous / next steps by the range's own length (Custom moves by its length).
+   - The chosen range is remembered per horizon while the app runs.
+   - Same five sections for every range; empty ones show one line.
+11. **Choosing projects must be obvious (user, 2026-12-03: "there is no place to
+   attach a project … it's just recording all").** The user's first live goal was
+   saved as all work because Counts was a collapsed "All work · Choose" line.
+   - In the goal form, **Counts is open by default**: the project list (and epics /
+     routines under each) is visible as toggle chips without pressing "Choose".
+   - **No silent all work.** A new goal needs either at least one Counts entry or
+     an explicit "All work" chip/toggle; "Add goal" stays disabled until one is
+     chosen, with a one-line hint.
+   - **A horizon remembers its projects:** a new goal in a horizon starts with
+     Counts = the projects the horizon's other active goals count (editable); the
+     first goal starts empty.
+   - **Every goal row shows what it counts**: "Counts: Quran" / "All work except
+     Work" on the horizon card, report pages and widget chip tooltip.
+   - **The horizon card shows its projects** as chips under the title ("Quran,
+     Literature" or "All work"), derived from its goals.
+12. **Charts first, and one set of button rules (user, 2026-12-03: hours per day
+   must be a graph, not a table; the horizon card's Edit / End / Delete / Report /
+   Block in one row with one colour is "horrible").**
+   - **Charts:** every report range (Day, Week, Month, Block, All, Custom) and the
+     Today day report show **hours per day as a bar chart** by default (Day:
+     hours by hour of day). Table is a small secondary toggle, never the default,
+     never the only view. Verify on a copy of the LIVE database, not only seeded
+     data, that the chart renders (the user saw a table only).
+   - **Design rules** — write them in `docs/design.md` and apply them to every page
+     (Horizons, goal rows, Checkpoint, Reports, Review, widget popup):
+     1. **One primary action per card**, filled accent colour, bottom-right: "Review
+        checkpoint" when one is due, otherwise none. Accent (yellow) is used only
+        for the primary action and "needs attention".
+     2. **Navigation is the card itself**: click the horizon title/card → its report.
+        Remove the separate "Report" and "Block" buttons (Block is a range on the
+        report page).
+     3. **Edit** is a small neutral icon/text button top-right of the card.
+     4. **Rare and destructive actions live in Edit mode**, not on the card: reorder
+        (↑↓ or drag), End, Delete. Inside the form: Save (primary) and Cancel on the
+        right; End (neutral outline) and Delete (red text, separated on the left)
+        at the bottom, each with a confirm.
+     5. **Colour has one meaning each**: green / yellow / red / blue are goal and
+        day states only, never button colours; red on a button means destructive
+        only; everything else is neutral.
+     6. **Same action, same place, same look** on every page: goal rows get the
+        same pattern (row click = history/report, edit icon top-right, End/Delete
+        inside the goal's edit form).
+   - Before/after screenshots of Horizons, goal row, Checkpoint and Reports in the
+     report to the user.
+13. **Range and grouping are separate controls; bars are clickable (user,
+   2026-12-03, screenshots of the live Week and Month pages).**
+   - **Bugs seen live (Month → "Hours per week"):**
+     - Week bars are labelled "1 Dec, 7 Dec, 14 Dec …": mixed start days. A week
+       bar is labelled by its range, "30 Nov – 6 Dec" (short form "30 Nov–6"),
+       Monday-first like the rest of the app; a week cut by the range edge is
+       marked partial.
+     - The floor/standard ticks on a week bar show the DAILY values (45m / 1h). A
+       bucket's ticks are the sum for that bucket: daily goals × the bucket's days
+       (inside the horizon) plus week/month goals pro-rated, the same rule as the
+       accepted line rule.
+     - Y axis: one time format everywhere ("0", "45m", "1h 30m", "2h 15m"), scaled
+       to the bucket totals.
+     - Goal trend with one point shows a lone dot and one label: show the point
+       with its value and the target line labelled, or "1 period so far".
+   - **Two separate controls on the report page:**
+     - **Range** (what period): Day · Week · Month · Block · All · Custom, with
+       prev/next.
+     - **Show by** (bar size): Hour · Day · Week · Month. Only sensible options
+       are enabled (Day range → Hour; Week → Day; Month → Day or Week; Block/All/
+       Custom → Day, Week or Month). Default: Day for Week/Month, Week for Block,
+       Month for All longer than a year.
+   - **Selected bar:** click a bar to select that day/week/month; a details panel
+     under the chart shows that bucket's goals (minutes vs floor/standard/ceiling,
+     state), its sessions (for a day) and its hour-of-day bars. Click again or Esc
+     clears it. Double-click a day bar opens the Day range on that day.
+14. **Unchanged:** tiered goals, day colour rules, streak, session→project link,
    settle days, outcome-test flag, goal Counts / Except lists.
 
 ## Done when

@@ -7,7 +7,9 @@ import QtQuick.Controls
 // column, `showLines` draws each row's `floor` and `target` as ticks across
 // its column, `labelOf(row, index)`, `tooltipOf(row)` and `tableOf(row)` /
 // `tableHeads` replace the day texts, and `legend` ([{color, text}]) the
-// tracked / planned legend.
+// tracked / planned legend. A click on a column emits `barClicked(row,
+// index)`, a double click `barDoubleClicked`; `selectedIndex` outlines one.
+// The axis reads "0", "45m", "1h", "1h 30m".
 Rectangle {
     id: chart
     objectName: "dayChart"
@@ -24,6 +26,10 @@ Rectangle {
     property var tableHeads: null
     property var legend: null
     property bool showLines: false
+    // The outlined column, -1 for none.
+    property int selectedIndex: -1
+    signal barClicked(var row, int index)
+    signal barDoubleClicked(var row, int index)
     readonly property real maximum: {
         var top = 30
         for (var i = 0; i < days.length; i++)
@@ -49,10 +55,12 @@ Rectangle {
     border.color: win ? win.border : "#34312a"
 
     function axisText(minutes) {
+        if (minutes <= 0)
+            return "0"
         if (minutes < 60)
             return minutes + "m"
         var rest = minutes % 60
-        return Math.floor(minutes / 60) + "h" + (rest ? String(rest).padStart(2, "0") : "")
+        return Math.floor(minutes / 60) + "h" + (rest ? " " + rest + "m" : "")
     }
     function dayLabel(index) {
         if (typeof labelOf === "function") return labelOf(days[index], index)
@@ -153,9 +161,9 @@ Rectangle {
                     color: "#302e29"
                 }
                 Label {
-                    x: -52
+                    x: -56
                     y: -7
-                    width: 44
+                    width: 50
                     horizontalAlignment: Text.AlignRight
                     color: chart.win.muted
                     font.family: chart.win.mono
@@ -176,6 +184,16 @@ Rectangle {
                     width: (plot.width - Math.max(0, chart.days.length - 1) * 2) / Math.max(1, chart.days.length)
                     height: plot.height
                     Rectangle {
+                        objectName: "chartSelectedColumn"
+                        visible: chart.selectedIndex === column.index
+                        anchors.fill: parent
+                        anchors.topMargin: -4
+                        radius: 4
+                        color: "#14ffffff"
+                        border.width: 1
+                        border.color: chart.win.muted
+                    }
+                    Rectangle {
                         anchors.bottom: parent.bottom
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.max(3, Math.min(42, parent.width - 3))
@@ -186,7 +204,7 @@ Rectangle {
                     Rectangle {
                         anchors.bottom: parent.bottom
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.max(2, Math.min(30, parent.width - 7))
+                        width: Math.max(2, Math.min(30, parent.width > 12 ? parent.width - 7 : parent.width - 1))
                         height: plot.height * Number(column.modelData.minutes || 0) / chart.maximum
                         radius: 3
                         color: typeof chart.barColour === "function" ? chart.barColour(column.modelData) : theme.accent
@@ -215,8 +233,11 @@ Rectangle {
                         text: chart.dayLabel(column.index)
                     }
                     MouseArea {
+                        objectName: "chartColumn_" + column.index
                         anchors.fill: parent
                         hoverEnabled: true
+                        onClicked: chart.barClicked(column.modelData, column.index)
+                        onDoubleClicked: chart.barDoubleClicked(column.modelData, column.index)
                         onEntered: {
                             if (!chart.tip)
                                 return

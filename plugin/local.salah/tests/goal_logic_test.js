@@ -166,3 +166,22 @@ test("a scope without its except string still reads, and a missing scope falls b
   assert.equal(logic.goalChips([scoped], ctx).chips[0].label, "All work except Work")
   assert.equal(logic.goalChips([goal({ scope_label: "Quran + Literature" })], ctx).chips[0].label, "Quran + Literature")
 })
+
+test("the chip tooltip tells what each goal counts", () => {
+  const entry = (kind, id, label) => ({ kind, id, label, project_id: id })
+  const quran = goal({ scope: { include: [entry("project", "q", "Quran")], exclude: [] } })
+  const except = goal({ scope: { include: [], exclude: [entry("project", "w", "Work"), entry("project", "k", "KillingTime")] } })
+  const plain = goal({ scope: { include: [], exclude: [] } })
+  const legacy = goal({ scope_label: "Quran + Literature" })
+  const all = { ...ctx, strings: { ...strings, except: "except %1", counts: "Counts: %1" } }
+  const counts = logic.goalChips([quran, except, plain, legacy], all, 10).chips.map(chip => chip.counts)
+  assert.deepEqual([...counts], ["Counts: Quran", "All work except Work, KillingTime", "All work",
+    "Counts: Quran + Literature"])
+  // A metric goal's tooltip names its scope, not the metric.
+  const metric = goal({ metric_id: "pages", scope: { include: [entry("project", "q", "Quran")], exclude: [] } })
+  const chip = logic.goalChips([metric], all).chips[0]
+  assert.equal(chip.label, "Quran · Pages")
+  assert.equal(chip.counts, "Counts: Quran")
+  // Without the translated string the English default still reads.
+  assert.equal(logic.goalChips([quran], ctx).chips[0].counts, "Counts: Quran")
+})

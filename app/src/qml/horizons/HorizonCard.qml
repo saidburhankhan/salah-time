@@ -10,8 +10,9 @@ import "../goals/GoalText.js" as GoalText
 // One horizon on the Horizons page, the home of its goals: where it stands
 // (Day N of its length or when it starts, the current block), its outcome
 // and next checkpoint, links to its reports and to a due checkpoint review,
-// its active goals (state colour, value against floor / target / ceiling)
-// and the projects those goals count (derived, read-only); then move up /
+// the projects its goals count as chips under the title (derived,
+// read-only), its active goals (what each counts, state colour, value
+// against floor / target / ceiling); then move up /
 // down, Edit, End or Reopen, and Delete. Edit opens the horizon form and
 // its goals with edit / end / delete and history, ended goals folded, and
 // an Add goal form whose goals land in this horizon.
@@ -32,6 +33,17 @@ Pane {
     readonly property var activeGoals: goals.filter(g => !GoalText.ended(g, backend.todayDay))
     readonly property var endedGoals: goals.filter(g => GoalText.ended(g, backend.todayDay))
     readonly property var projects: horizon.projects || []
+    // The chips under the title: one "All work" chip when an active goal
+    // counts all work (its Except list named), else the derived projects.
+    readonly property var allWorkGoals: activeGoals.filter(g => GoalText.anyAllWork([g]))
+    readonly property var projectChips: allWorkGoals.length
+        ? [{ id: "all", name: GoalText.scopeText(allWorkGoals[0]), color: "" }]
+        : Array.prototype.slice.call(projects).map(p => ({ id: String(p.id), name: String(p.name || ""), color: String(p.color || "") }))
+    // A new goal's Counts: the projects the other active goals count.
+    readonly property var siblingProjects: GoalText.countedProjects(activeGoals, function(id) {
+        var p = win.projectById(id)
+        return p && !p.archived ? String(p.name || "") : ""
+    })
     readonly property var builtinMetrics: (backend.metrics || []).filter(m => m.builtin && !m.archived)
     property bool editing: false
     property bool adding: false
@@ -164,6 +176,58 @@ Pane {
             }
         }
 
+        // The projects its goals count, in their colours: derived, never
+        // edited here. A goal counting all work shows one "All work" chip
+        // instead of every project.
+        Flow {
+            objectName: "horizonProjects_" + card.horizonId
+            Layout.fillWidth: true
+            spacing: 6
+            Repeater {
+                model: card.projectChips
+                Rectangle {
+                    id: projectChip
+                    required property var modelData
+                    readonly property color tint: String(modelData.color || "") !== "" ? String(modelData.color) : card.win.muted
+                    objectName: "horizonProjectChip_" + card.horizonId + "_" + String(modelData.id)
+                    property string text: String(modelData.name || "")
+                    implicitWidth: chipRow.implicitWidth + 16
+                    implicitHeight: 24
+                    radius: 12
+                    color: Qt.rgba(tint.r, tint.g, tint.b, 0.14)
+                    border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.55)
+                    Row {
+                        id: chipRow
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Rectangle {
+                            visible: String(projectChip.modelData.id) !== "all"
+                            width: 8
+                            height: 8
+                            radius: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: projectChip.tint
+                        }
+                        Label {
+                            text: projectChip.text
+                            textFormat: Text.PlainText
+                            color: card.win.text
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+            }
+            Label {
+                objectName: "horizonNoProjects_" + card.horizonId
+                visible: card.projectChips.length === 0
+                height: 24
+                verticalAlignment: Text.AlignVCenter
+                text: qsTr("No projects yet: they come from its goals")
+                textFormat: Text.PlainText
+                color: card.win.muted
+                font.pixelSize: 12
+            }
+        }
         Label {
             visible: !!card.horizon.outcome
             Layout.fillWidth: true
@@ -267,7 +331,10 @@ Pane {
                 implicitHeight: 32
                 primary: true
                 text: qsTr("+  Add goal")
-                onClicked: card.adding = true
+                onClicked: {
+                    goalForm.reset()
+                    card.adding = true
+                }
             }
         }
 
@@ -333,6 +400,7 @@ Pane {
                     win: card.win
                     horizonId: card.horizonId
                     metricChoices: card.builtinMetrics
+                    prefillInclude: card.siblingProjects
                     onAdded: card.adding = false
                     onCancelled: card.adding = false
                 }
@@ -353,20 +421,6 @@ Pane {
         Repeater {
             model: card.editing && card.showEnded ? card.endedGoals : []
             GoalEntry {}
-        }
-
-        // The projects its goals count: derived, never edited here.
-        Label {
-            objectName: "horizonProjects_" + card.horizonId
-            Layout.fillWidth: true
-            Layout.topMargin: 2
-            text: card.projects.length
-                ? qsTr("Projects: %1").arg(card.projects.map(p => String(p.name || "")).join("  ·  "))
-                : qsTr("Projects: none yet (they come from its goals)")
-            textFormat: Text.PlainText
-            wrapMode: Text.WordWrap
-            color: card.win.muted
-            font.pixelSize: 12
         }
 
         Label {
@@ -390,7 +444,7 @@ Pane {
         GoalRow {
             win: card.win
             goal: entry.modelData
-            scopeText: GoalText.scopeText(entry.modelData)
+            scopeText: GoalText.countsText(entry.modelData)
             showHistoryButton: true
             historyOpen: backend.goalHistoryId === String(entry.modelData.id)
             onHistoryToggled: card.toggleHistory(entry.modelData)
