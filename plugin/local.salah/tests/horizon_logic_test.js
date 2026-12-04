@@ -50,8 +50,9 @@ test("fixture: bar mark and panel lines from status.get", () => {
   ])
   assert.equal(sum.more, "")
   assert.equal(sum.state, "yellow")
-  assert.equal(logic.summaryText(sum), "Streak 14 · Quran checkpoint in 86 d\nQuran · Day 14 / 250 · checkpoint 100 in 86 d"
-    + "\nLater · starts in 48 d · ∞ · checkpoint 100 in 147 d")
+  assert.equal(sum.line, "Streak 14 · Quran checkpoint in 86 d")
+  assert.equal(sum.lines.map(l => l.text).join("\n"),
+    "Quran · Day 14 / 250 · checkpoint 100 in 86 d\nLater · starts in 48 d · ∞ · checkpoint 100 in 147 d")
 })
 
 test("a horizon with final_review_due shows the hint next to Day N", () => {
@@ -97,7 +98,6 @@ test("no horizon shows nothing; before every Day 1 only the countdown lines", ()
   const none = Object.assign(plain(fixture("status_goals")), { horizons: [], next_checkpoint: null, day_colour: null })
   assert.equal(logic.barMark(none, strings), null)
   assert.equal(logic.summary(none, strings), null)
-  assert.equal(logic.summaryText(null), "")
   const early = plain(status)
   early.horizons = [Object.assign({}, quran, { day: null, block: null, starts_in: 3, next_checkpoint: null })]
   early.next_checkpoint = null
@@ -107,7 +107,7 @@ test("no horizon shows nothing; before every Day 1 only the countdown lines", ()
   assert.equal(sum.started, false)
   assert.equal(sum.line, "")
   assert.equal(sum.state, "")
-  assert.equal(logic.summaryText(sum), "Quran · starts in 3 d · 250 d")
+  assert.equal(sum.lines.map(l => l.text).join("\n"), "Quran · starts in 3 d · 250 d")
 })
 
 test("at most three horizon lines, then +n more", () => {
@@ -116,7 +116,6 @@ test("at most three horizon lines, then +n more", () => {
   const sum = logic.summary(many, strings)
   assert.deepEqual(plain(sum.lines.map((l) => l.id)), ["h0", "h1", "h2"])
   assert.equal(sum.more, "+2 more")
-  assert.match(logic.summaryText(sum), /\n\+2 more$/)
 })
 
 test("over is green with the over tint; a null colour is neutral", () => {

@@ -3,7 +3,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "GoalLogic.js" as GoalLogic
-import "HorizonLogic.js" as HorizonLogic
 
 // The bar face: the prayer countdown button, the "+" bump button and the two
 // colour dots painted into the label's gaps.
@@ -36,12 +35,8 @@ Item {
     tooltipText: (host.localizedNextName !== ""
       ? host.tr.t("bar.tooltip").arg(host.localizedNextName).arg(host.nextTime).arg(host.remainingLong)
       : host.tr.t("bar.unavailable"))
-      + (host.dueReminders.length
-        ? "\n" + host.tr.tn("reminder.count", host.dueReminders.length)
-          .arg(Commons.I18n.formatNumber(host.dueReminders.length)) : "")
       + (host.runningTimer
         ? "\n" + host.tr.t("bar.runningTooltip").arg(host.runningTitle).arg(host.runningTotalMinutes) : "")
-      + (HorizonLogic.summaryText(host.horizonSummary) !== "" ? "\n" + HorizonLogic.summaryText(host.horizonSummary) : "")
     pressFeedbackButtons: Qt.NoButton
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.MiddleButton) host.syncLocation(true)

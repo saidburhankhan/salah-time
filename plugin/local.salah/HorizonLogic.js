@@ -124,15 +124,6 @@ function summary(status, strings) {
   }
 }
 
-// Every line of the summary as plain text (the bar tooltip).
-function summaryText(sum) {
-  if (!sum) return ""
-  var out = sum.line !== "" ? [sum.line] : []
-  list(sum.lines).forEach(function(l) { out.push(l.text) })
-  if (sum.more !== "") out.push(sum.more)
-  return out.join("\n")
-}
-
 function trimmed(value) {
   return String(Math.round(value * 10) / 10)
 }
